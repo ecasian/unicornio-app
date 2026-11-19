@@ -20,7 +20,7 @@ export class CreateUserDto {
   @Matches(/^[a-z0-9._-]{3,40}$/)
   username!: string;
   @IsString()
-  @MinLength(12)
+  @MinLength(6)
   @MaxLength(128)
   password!: string;
   @IsArray()
@@ -31,6 +31,14 @@ export class CreateUserDto {
   @IsOptional()
   @IsInt()
   repartidorId?: number;
+  @IsOptional()
+  @IsInt()
+  sucursalId?: number;
+}
+
+export class AuthorizeBranchDeviceDto {
+  @IsInt()
+  sucursalId!: number;
 }
 
 export class SetActiveDto {
@@ -48,7 +56,7 @@ export class SetRolesDto {
 
 export class ResetPasswordDto {
   @IsString()
-  @MinLength(12)
+  @MinLength(6)
   @MaxLength(128)
   password!: string;
 }

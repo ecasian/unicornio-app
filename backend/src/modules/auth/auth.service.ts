@@ -11,6 +11,17 @@ import type { AuthenticatedRequest, AuthenticatedUser } from './auth.security.js
 
 const SESSION_LIFETIME_MS = 8 * 60 * 60 * 1000;
 const RATE_WINDOW_MINUTES = 15;
+const BRANCH_DEVICE_LIFETIME_MS = 90 * 24 * 60 * 60 * 1000;
+const BRANCH_CAPTURE_ROLE = 'CAPTURISTA_SUCURSAL';
+
+function validateNewSecret(secret: string, branchAccount: boolean): void {
+  if (branchAccount && !/^\d{6}$/.test(secret)) {
+    throw new BadRequestException('El PIN debe tener exactamente seis dígitos');
+  }
+  if (!branchAccount && (secret.length < 12 || secret.length > 128)) {
+    throw new BadRequestException('La contraseña debe tener entre 12 y 128 caracteres');
+  }
+}
 const RATE_LIMIT = 10;
 const CSRF_RATE_LIMIT = 100;
 const ADMIN_ROSTER_LOCK_NAMESPACE = 1398034245;
@@ -44,6 +55,10 @@ export class AuthService implements OnModuleInit {
 
   cookieName(): string {
     return this.publicOrigin().startsWith('https://') ? '__Host-unicornio_session' : 'unicornio_session';
+  }
+
+  private deviceCookieName(): string {
+    return this.publicOrigin().startsWith('https://') ? '__Host-unicornio_equipo' : 'unicornio_equipo';
   }
 
   private csrfCookieName(): string {
@@ -174,6 +189,7 @@ export class AuthService implements OnModuleInit {
       username: user.username,
       nombre: user.nombre,
       repartidorId: user.repartidorId,
+      ...(user.sucursalId ? { sucursalId: user.sucursalId } : {}),
       roles: user.roles.map(({ rol }) => rol.codigo),
       permissions: [...new Set(user.roles.flatMap(({ rol }) => rol.permisos.map(({ permiso }) => permiso.codigo)))],
     };
@@ -189,7 +205,18 @@ export class AuthService implements OnModuleInit {
     const user = await this.prisma.usuarioInterno.findUnique({ where: identifier.includes('@') ? { email: identifier } : { username: identifier } });
     const accountKey = user ? `user:${user.id}` : `unknown:${identifier}`;
     await this.consumeLoginAttempt(accountKey, ip);
-    const passwordMatches = user ? await verifyPassword(password, user.passwordHash) : (await burnPasswordCheck(password), false);
+    const branchId = user?.sucursalId ?? undefined;
+    const deviceToken = branchId ? cookieValue(request, this.deviceCookieName()) : undefined;
+    const device = deviceToken ? await this.prisma.equipoSucursal.findFirst({
+      where: { tokenHash: sha256(deviceToken), sucursalId: branchId, revocadoAt: null, venceAt: { gt: new Date() }, sucursal: { activo: true } },
+      select: { id: true },
+    }) : null;
+    if (device) {
+      await this.consumeRateLimit(`branch-pin-user\0${user!.id}`, RATE_LIMIT);
+      await this.consumeRateLimit(`branch-pin-device\0${device.id}`, 40);
+    }
+    const canVerify = user && (!branchId || (device && /^\d{6}$/.test(password)));
+    const passwordMatches = canVerify ? await verifyPassword(password, user.passwordHash) : (await burnPasswordCheck(password), false);
     if (!user || !user.activo || !passwordMatches) {
       await this.prisma.eventoAuditoria.create({ data: { accion: 'AUTH_LOGIN_FAILED', ruta: '/api/auth/login', metodo: 'POST', resultado: 'DENIED', requestId: auditRequestId(request) } });
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
@@ -203,10 +230,18 @@ export class AuthService implements OnModuleInit {
         await tx.$queryRaw`SELECT id FROM "UsuarioInterno" WHERE id = ${user.id} FOR UPDATE`;
         const currentUser = await tx.usuarioInterno.findUnique({ where: { id: user.id }, select: { passwordHash: true, activo: true } });
         if (!currentUser?.activo || currentUser.passwordHash !== user.passwordHash) throw new UnauthorizedException('Usuario o contraseña incorrectos');
+        if (device) {
+          await tx.$queryRaw`SELECT id FROM "EquipoSucursal" WHERE id = ${device.id} FOR UPDATE`;
+          const authorized = await tx.equipoSucursal.findFirst({
+            where: { id: device.id, sucursalId: branchId, revocadoAt: null, venceAt: { gt: new Date() }, sucursal: { activo: true } },
+            select: { id: true },
+          });
+          if (!authorized) throw new UnauthorizedException('Usuario o contraseña incorrectos');
+        }
         if (currentToken) await tx.sesion.updateMany({ where: { tokenHash: sha256(currentToken), revokedAt: null }, data: { revokedAt: new Date() } });
         await tx.intentoAcceso.deleteMany({ where: { claveHash: sha256(`account-ip\0${accountKey}\0${ip}`) } });
         await tx.sesion.create({ data: {
-          tokenHash: sha256(sessionToken), csrfHash: sha256(csrfToken), usuarioId: user.id,
+          tokenHash: sha256(sessionToken), csrfHash: sha256(csrfToken), usuarioId: user.id, equipoSucursalId: device?.id,
           expiresAt: new Date(Date.now() + SESSION_LIFETIME_MS),
         } });
         await tx.eventoAuditoria.create({ data: { actorUsuarioId: user.id, accion: 'AUTH_LOGIN', ruta: '/api/auth/login', metodo: 'POST', resultado: 'SUCCESS', requestId: auditRequestId(request) } });
@@ -235,10 +270,17 @@ export class AuthService implements OnModuleInit {
     if (!token) return null;
     const session = await this.prisma.sesion.findFirst({
       where: { tokenHash: sha256(token), usuarioId: { not: null }, revokedAt: null, expiresAt: { gt: new Date() } },
-      select: { id: true, usuarioId: true },
+      select: { id: true, usuarioId: true, equipoSucursal: { include: { sucursal: { select: { activo: true } } } } },
     });
     if (!session?.usuarioId) return null;
-    return { user: await this.publicUser(session.usuarioId), sessionId: session.id };
+    const user = await this.publicUser(session.usuarioId);
+    if (user.sucursalId) {
+      const device = session.equipoSucursal;
+      const deviceToken = cookieValue(request, this.deviceCookieName());
+      if (!device || !deviceToken || !safeHashEquals(device.tokenHash, sha256(deviceToken))
+        || device.sucursalId !== user.sucursalId || device.revocadoAt || device.venceAt <= new Date() || !device.sucursal.activo) return null;
+    }
+    return { user, sessionId: session.id };
   }
 
   async logout(request: AuthenticatedRequest, response: Response): Promise<{ ok: true }> {
@@ -254,7 +296,8 @@ export class AuthService implements OnModuleInit {
 
   async listUsers() {
     return this.prisma.usuarioInterno.findMany({
-      select: { id: true, nombre: true, username: true, activo: true, repartidorId: true, createdAt: true, updatedAt: true, roles: { select: { rol: { select: { codigo: true, nombre: true } } } } },
+      where: { eliminadoAt: null },
+      select: { id: true, nombre: true, username: true, activo: true, repartidorId: true, sucursalId: true, createdAt: true, updatedAt: true, roles: { select: { rol: { select: { codigo: true, nombre: true } } } } },
       orderBy: { id: 'asc' },
     });
   }
@@ -263,12 +306,22 @@ export class AuthService implements OnModuleInit {
     return this.prisma.rol.findMany({ include: { permisos: { include: { permiso: true } } }, orderBy: { codigo: 'asc' } });
   }
 
-  async createUser(data: { nombre: string; username: string; password: string; roles: string[]; repartidorId?: number }, actorId: number, requestId?: string) {
+  async createUser(data: { nombre: string; username: string; password: string; roles: string[]; repartidorId?: number; sucursalId?: number }, actorId: number, requestId?: string) {
+    const branchAccount = data.roles.includes(BRANCH_CAPTURE_ROLE);
+    if (branchAccount && (data.roles.length !== 1 || !data.sucursalId || data.repartidorId !== undefined)) {
+      throw new BadRequestException('La cuenta de captura requiere una sucursal y solo su rol propio');
+    }
+    if (!branchAccount && data.sucursalId !== undefined) throw new BadRequestException('La asignación de sucursal solo aplica a capturistas');
+    validateNewSecret(data.password, branchAccount);
     const passwordHash = await hashPassword(data.password);
     return this.prisma.$transaction(async (tx) => {
       await this.lockAdminRoster(tx);
       const roles = await tx.rol.findMany({ where: { codigo: { in: data.roles } } });
       if (roles.length !== new Set(data.roles).size) throw new BadRequestException('Rol no reconocido');
+      if (branchAccount) {
+        const branch = await tx.sucursal.findUnique({ where: { id: data.sucursalId } });
+        if (!branch?.activo) throw new BadRequestException('La sucursal asignada no existe o está inactiva');
+      }
       if (data.roles.includes('REPARTIDOR')) {
         if (!data.repartidorId) throw new BadRequestException('El rol Repartidor requiere una asignación');
         const assigned = await tx.repartidor.findUnique({ where: { id: data.repartidorId } });
@@ -282,11 +335,12 @@ export class AuthService implements OnModuleInit {
           username: data.username.trim().toLowerCase(),
           passwordHash,
           repartidorId: data.repartidorId,
+          sucursalId: data.sucursalId,
           roles: { create: roles.map(({ id }) => ({ rolId: id })) },
         },
         select: { id: true, nombre: true, username: true, activo: true, repartidorId: true },
       });
-      await tx.eventoAuditoria.create({ data: { actorUsuarioId: actorId, accion: 'USER_CREATED', ruta: '/api/auth/users', metodo: 'POST', resultado: 'SUCCESS', requestId, metadata: { userId: user.id, roleCodes: data.roles } } });
+      await tx.eventoAuditoria.create({ data: { actorUsuarioId: actorId, accion: 'USER_CREATED', ruta: '/api/auth/users', metodo: 'POST', resultado: 'SUCCESS', requestId, metadata: { userId: user.id, roleCodes: data.roles, sucursalId: data.sucursalId } } });
       await recordMutationSucceededInTransaction(tx);
       return user;
     }).catch((error: unknown) => {
@@ -303,7 +357,7 @@ export class AuthService implements OnModuleInit {
     return this.prisma.$transaction(async (tx) => {
       await this.lockAdminRoster(tx);
       const target = await tx.usuarioInterno.findUnique({ where: { id }, include: { roles: { include: { rol: true } } } });
-      if (!target) throw new NotFoundException('Usuario no encontrado');
+      if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
       if (!activo && target.activo && target.roles.some(({ rol }) => rol.codigo === 'ADMIN_GENERAL')) {
         const adminCount = await tx.usuarioInterno.count({ where: { activo: true, roles: { some: { rol: { codigo: 'ADMIN_GENERAL' } } } } });
         if (adminCount <= 1) throw new ConflictException('No se puede desactivar al último administrador general');
@@ -322,7 +376,10 @@ export class AuthService implements OnModuleInit {
       const roles = await tx.rol.findMany({ where: { codigo: { in: roleCodes } } });
       if (roles.length !== new Set(roleCodes).size) throw new BadRequestException('Rol no reconocido');
       const target = await tx.usuarioInterno.findUnique({ where: { id }, include: { roles: { include: { rol: true } } } });
-      if (!target) throw new NotFoundException('Usuario no encontrado');
+      if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
+      if (target.sucursalId || roleCodes.includes(BRANCH_CAPTURE_ROLE)) {
+        throw new BadRequestException('Las cuentas de captura tienen un rol fijo y se asignan al crearlas');
+      }
       if (roleCodes.includes('REPARTIDOR') && !target.repartidorId) throw new BadRequestException('El rol Repartidor requiere una asignación');
       if (roleCodes.includes('REPARTIDOR')) {
         const assigned = await tx.repartidor.findUnique({ where: { id: target.repartidorId! } });
@@ -343,15 +400,82 @@ export class AuthService implements OnModuleInit {
   }
 
   async resetPassword(id: number, password: string, actorId: number, requestId?: string) {
+    const account = await this.prisma.usuarioInterno.findUnique({ where: { id }, select: { sucursalId: true, eliminadoAt: true } });
+    if (!account || account.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
+    validateNewSecret(password, Boolean(account.sucursalId));
     const passwordHash = await hashPassword(password);
     return this.prisma.$transaction(async (tx) => {
-      const target = await tx.usuarioInterno.findUnique({ where: { id }, select: { id: true } });
-      if (!target) throw new NotFoundException('Usuario no encontrado');
+      await this.lockAdminRoster(tx);
+      const target = await tx.usuarioInterno.findUnique({ where: { id }, select: { id: true, eliminadoAt: true } });
+      if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
       await tx.usuarioInterno.update({ where: { id }, data: { passwordHash } });
       await tx.sesion.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       await tx.eventoAuditoria.create({ data: { actorUsuarioId: actorId, accion: 'USER_PASSWORD_RESET', ruta: `/api/auth/users/${id}/password`, metodo: 'PATCH', resultado: 'SUCCESS', requestId, metadata: { userId: id } } });
       await recordMutationSucceededInTransaction(tx);
       return { id, passwordUpdated: true };
+    });
+  }
+
+  async removeInactiveUser(id: number, actorId: number, requestId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockAdminRoster(tx);
+      const target = await tx.usuarioInterno.findUnique({ where: { id } });
+      if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
+      if (id === actorId || target.activo) throw new ConflictException('Desactiva la cuenta antes de eliminarla');
+      const now = new Date();
+      await tx.usuarioInterno.update({ where: { id }, data: { eliminadoAt: now, repartidorId: null, passwordHash: '' } });
+      await tx.sesion.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: now } });
+      await tx.eventoAuditoria.create({ data: {
+        actorUsuarioId: actorId, accion: 'USER_REMOVED', ruta: `/api/auth/users/${id}`, metodo: 'DELETE',
+        resultado: 'SUCCESS', requestId, metadata: { userId: id },
+      } });
+      await recordMutationSucceededInTransaction(tx);
+      return { id };
+    });
+  }
+
+  async listBranchDevices() {
+    return this.prisma.equipoSucursal.findMany({
+      where: { revocadoAt: null, venceAt: { gt: new Date() } },
+      select: { id: true, sucursalId: true, sucursal: { select: { nombre: true } }, createdAt: true, venceAt: true },
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  async authorizeBranchDevice(sucursalId: number, actorId: number, response: Response, requestId?: string) {
+    const token = randomBytes(32).toString('base64url');
+    const device = await this.prisma.$transaction(async (tx) => {
+      const branch = await tx.sucursal.findUnique({ where: { id: sucursalId } });
+      if (!branch?.activo) throw new NotFoundException('Sucursal activa no encontrada');
+      const created = await tx.equipoSucursal.create({
+        data: { sucursalId, tokenHash: sha256(token), venceAt: new Date(Date.now() + BRANCH_DEVICE_LIFETIME_MS) },
+        select: { id: true, sucursalId: true },
+      });
+      await tx.eventoAuditoria.create({ data: {
+        actorUsuarioId: actorId, accion: 'BRANCH_DEVICE_AUTHORIZED', ruta: '/api/auth/branch-devices', metodo: 'POST',
+        resultado: 'SUCCESS', requestId, metadata: { equipoId: created.id, sucursalId },
+      } });
+      await recordMutationSucceededInTransaction(tx);
+      return created;
+    });
+    response.cookie(this.deviceCookieName(), token, {
+      httpOnly: true, secure: this.publicOrigin().startsWith('https://'), sameSite: 'lax', path: '/', maxAge: BRANCH_DEVICE_LIFETIME_MS,
+    });
+    return device;
+  }
+
+  async revokeBranchDevice(id: number, actorId: number, requestId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const updated = await tx.equipoSucursal.updateMany({ where: { id, revocadoAt: null }, data: { revocadoAt: now } });
+      if (!updated.count) throw new NotFoundException('Equipo autorizado no encontrado');
+      await tx.sesion.updateMany({ where: { equipoSucursalId: id, revokedAt: null }, data: { revokedAt: now } });
+      await tx.eventoAuditoria.create({ data: {
+        actorUsuarioId: actorId, accion: 'BRANCH_DEVICE_REVOKED', ruta: `/api/auth/branch-devices/${id}`, metodo: 'DELETE',
+        resultado: 'SUCCESS', requestId, metadata: { equipoId: id },
+      } });
+      await recordMutationSucceededInTransaction(tx);
+      return { id };
     });
   }
 

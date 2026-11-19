@@ -37,6 +37,7 @@ const roleLabels: Record<string, string> = {
   ADMIN_GENERAL: 'Administrador general',
   ADMIN_SUCURSALES: 'Administrador de sucursales',
   REPARTIDOR: 'Repartidor',
+  CAPTURISTA_SUCURSAL: 'Capturista de sucursal',
   OPERADOR_PRODUCCION: 'Operador de producción',
 };
 
@@ -226,6 +227,7 @@ export function LoginPage() {
         <label className="mt-6 block text-sm font-semibold text-slate-800" htmlFor="username">Usuario</label>
         <input id="username" type="text" autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} className="mt-2 min-h-12 w-full rounded-lg border border-slate-300 px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700" />
         <label className="mt-5 block text-sm font-semibold text-slate-800" htmlFor="password">Contraseña</label>
+        <p className="mt-1 text-xs text-slate-600">Personal de sucursal: usa tu PIN en el equipo autorizado.</p>
         <div className="relative mt-2">
           <input id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="min-h-12 w-full rounded-lg border border-slate-300 py-2 pl-3 pr-14 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700" />
           <button type="button" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={showPassword} onMouseDown={(event) => event.preventDefault()} onClick={() => setShowPassword((visible) => !visible)} className="absolute inset-y-1 right-1 grid min-h-10 min-w-11 place-items-center rounded-md text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">
@@ -251,10 +253,10 @@ export function HomePage() {
       description: 'Registra la llegada, captura cantidades físicas por sabor y confirma el levantamiento de una tienda.',
     },
     (user.permissions.includes('inventario-sucursales:manage') || user.permissions.includes('inventario-sucursales:read') || user.permissions.includes('abastecimiento:manage')) && {
-      title: 'Revisar inventario y preparar abastecimiento',
+      title: user.sucursalId ? 'Capturar inventario de mi sucursal' : 'Revisar inventario y preparar abastecimiento',
       to: user.permissions.includes('abastecimiento:manage') ? '/sucursales/propuesta-abastecimiento'
         : user.permissions.includes('inventario-sucursales:manage') ? '/inventario-sucursales' : '/inventario-sucursales/consulta',
-      description: 'Consulta snapshots confirmados por turno y, si tu perfil lo permite, prepara una propuesta diaria.',
+      description: user.sucursalId ? 'Selecciona el turno, registra los litros físicos y confirma el cierre.' : 'Consulta snapshots confirmados por turno y, si tu perfil lo permite, prepara una propuesta diaria.',
     },
     user.permissions.includes('produccion:read') && {
       title: 'Consultar producción', to: '/produccion',

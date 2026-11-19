@@ -50,6 +50,10 @@ model UsuarioInterno {
   roles        UsuarioRol[]
   sesiones     Sesion[]
   auditoria    EventoAuditoria[]
+  sucursalId   Int?
+  sucursal     Sucursal?          @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  eliminadoAt  DateTime?
+  cierresConfirmados ReporteInventarioSucursal[] @relation("CierreConfirmadoPor")
 }
 
 model Rol {
@@ -97,7 +101,22 @@ model Sesion {
   lastSeenAt DateTime        @default(now())
   usuario    UsuarioInterno? @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
 
+  equipoSucursalId Int?
+  equipoSucursal   EquipoSucursal? @relation(fields: [equipoSucursalId], references: [id], onDelete: Restrict)
+
   @@index([usuarioId, expiresAt, revokedAt])
+  @@index([equipoSucursalId])
+}
+
+model EquipoSucursal {
+  id          Int       @id @default(autoincrement())
+  sucursalId  Int
+  tokenHash   String    @unique
+  createdAt   DateTime  @default(now())
+  venceAt     DateTime
+  revocadoAt  DateTime?
+  sucursal    Sucursal  @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  sesiones    Sesion[]
 }
 
 model EventoAuditoria {
@@ -181,6 +200,8 @@ model Sucursal {
   updatedAt DateTime @updatedAt
   necesidades NecesidadSucursal[]
   reportesInventario ReporteInventarioSucursal[]
+  cuentasInternas UsuarioInterno[]
+  equipos EquipoSucursal[]
   stockObjetivos StockObjetivoSucursal[]
   propuestasAbastecimiento PropuestaAbastecimiento[]
 }
@@ -260,6 +281,8 @@ model ReporteInventarioSucursal {
   turno TurnoInventarioSucursal?
   estado EstadoInventarioSucursal @default(BORRADOR)
   confirmadoAt DateTime?
+  confirmadoPorId Int?
+  confirmadoPor UsuarioInterno? @relation("CierreConfirmadoPor", fields: [confirmadoPorId], references: [id], onDelete: Restrict)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)

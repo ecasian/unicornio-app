@@ -11,6 +11,7 @@ export type AuthenticatedUser = {
   username: string;
   nombre: string;
   repartidorId: number | null;
+  sucursalId?: number;
   roles: string[];
   permissions: string[];
 };

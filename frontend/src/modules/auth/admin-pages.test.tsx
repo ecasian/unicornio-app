@@ -138,6 +138,46 @@ describe('administración de acceso', () => {
     expect(container.textContent).toContain('La cuenta inicia sesión; la ficha identifica al repartidor');
   });
 
+  it('permite ver y ocultar solo el valor digitado al crear o restablecer', async () => {
+    listedUsers = [{ id: 9, nombre: 'Cuenta prueba', username: 'cuenta-prueba', activo: true, repartidorId: null, roles: [] }];
+    await render(<AdminUsersPage />);
+    const initial = container.querySelector<HTMLInputElement>('form input[type="password"]')!;
+    const reset = container.querySelector<HTMLInputElement>('article input[type="password"]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(initial, 'initial-local-test');
+      initial.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(reset, 'reset-local-test');
+      reset.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const toggle = (scope: string) => [...container.querySelectorAll<HTMLButtonElement>(`${scope} button`)]
+      .find((button) => /^(Mostrar|Ocultar) contraseña$/.test(button.textContent ?? ''))!;
+    await act(async () => toggle('form').click());
+    expect(initial.type).toBe('text');
+    expect(reset.type).toBe('password');
+    await act(async () => toggle('article').click());
+    expect(reset.type).toBe('text');
+    await act(async () => toggle('article').click());
+    expect(reset.type).toBe('password');
+    expect(reset.value).toBe('reset-local-test');
+    expect(created).toHaveLength(0);
+  });
+
+  it('el administrador general confirma la eliminación únicamente de una cuenta inactiva', async () => {
+    listedUsers = [{ id: 9, nombre: 'Activa', username: 'activa', activo: true, roles: [] },
+      { id: 10, nombre: 'Inactiva', username: 'inactiva', activo: false, roles: [] }];
+    await renderWithCourierRead(<AdminUsersPage />);
+    const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent === label)!;
+    const [activeArticle, inactiveArticle] = container.querySelectorAll('article');
+    expect(activeArticle.textContent).not.toContain('Eliminar cuenta');
+    expect(inactiveArticle.textContent).toContain('Eliminar cuenta');
+    await act(async () => button('Eliminar cuenta').click());
+    expect(created).toHaveLength(0);
+    await act(async () => button('Confirmar eliminación').click());
+    await flush();
+    expect(created).toContainEqual({ url: '/api/auth/users/10', method: 'DELETE', body: undefined });
+  });
+
   it('muestra auditoría histórica sin atribuir actor ficticio', async () => {
     await render(<AuditPage />);
     expect(container.textContent).toContain('MUTATION_REQUESTED');

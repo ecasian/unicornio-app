@@ -250,11 +250,25 @@ topología de staging deberá mantenerlo accesible solo desde el proxy privado.
 | --- | --- |
 | `ADMIN_GENERAL` | Todos los permisos; puede administrar usuarios y roles, y consultar auditoría. |
 | `ADMIN_SUCURSALES` | Lectura/gestión de sucursales, inventarios por turno y propuestas de abastecimiento. |
+| `CAPTURISTA_SUCURSAL` | Captura y consulta de inventario por turno de su sucursal asignada. Acceso individual con PIN en navegador autorizado. |
 | `REPARTIDOR` | Lectura de clientes, catálogo y stock objetivo de clientes; registrar visitas y existencias; solo el `Repartidor` asignado a su usuario. |
 | `OPERADOR_PRODUCCION` | Lectura/registro de Producción y YogurtBase; lectura de catálogo, sucursales, inventarios y abastecimiento aprobado. |
 
 La matriz de permisos es persistente en `Rol`, `Permiso` y `RolPermiso`; el
 backend resuelve permiso por método/ruta y deniega rutas no registradas.
+La cuenta de captura pertenece a una sola sucursal y tiene un PIN de seis dígitos.
+Un administrador autoriza el navegador de la sucursal en Cuentas y permisos.
+La credencial del navegador vence a los 90 días, se guarda por hash y es revocable.
+Cerrar sesión conserva la autorización del navegador para la siguiente persona.
+El backend comprueba la cuenta y el navegador en cada sesión de captura y aplica
+límites persistentes de intentos. Los cierres conservan turno, fecha y persona
+que confirmó. Los históricos sin autor conservan ese dato ausente.
+
+Eliminar una cuenta inactiva revoca sus sesiones, invalida su contraseña o PIN
+y libera su ficha de reparto cuando existe. La cuenta sale del listado y no
+puede reactivarse. Su identidad y nombre de usuario se conservan para auditoría
+y cierres previos, y el nombre queda reservado.
+
 Frontend oculta opciones no autorizadas, protege rutas profundas y muestra
 403. Cambiar roles, desactivar usuario o restablecer contraseña revoca sesiones
 activas. No se permite desactivar ni quitar el rol al último administrador

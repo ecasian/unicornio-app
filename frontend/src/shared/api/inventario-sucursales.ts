@@ -18,6 +18,7 @@ export type InventarioReporte = {
   fecha: string;
   estado: 'BORRADOR' | 'CONFIRMADO';
   confirmadoAt: string | null;
+  confirmadoPor?: { id: number; nombre: string };
   createdAt: string;
   updatedAt: string;
   detalles: InventarioDetalle[];
@@ -27,6 +28,7 @@ export type InventarioResumen = {
   fecha: string;
   turno: TurnoInventario;
   timezone: string;
+  sucursalesEnBorrador?: { id: number; nombre: string; activo: boolean }[];
   sucursalesPendientes: { id: number; nombre: string; activo: boolean }[];
   sucursales: InventarioReporte[];
   consolidado: { saborId: number; sabor: string; litros: string }[];

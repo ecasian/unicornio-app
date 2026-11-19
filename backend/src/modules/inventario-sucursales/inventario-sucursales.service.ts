@@ -1,13 +1,15 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EstadoInventarioSucursal, Prisma, TurnoInventarioSucursal } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
+import type { AuthenticatedUser } from '../auth/auth.security.js';
 import { recordMutationSucceededInTransaction } from '../auth/audit-transaction.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { GuardarInventarioDto } from './dto.js';
 import { horarioSucursal } from './turnos.js';
 
 const reportInclude = {
+  confirmadoPor: { select: { id: true, nombre: true } },
   sucursal: { select: { id: true, nombre: true, activo: true } },
   detalles: { include: { sabor: { select: { id: true, nombre: true } } }, orderBy: { saborId: 'asc' as const } },
 };
@@ -30,16 +32,23 @@ export class InventarioSucursalesService {
     return new Date(`${fecha}T00:00:00.000Z`);
   }
 
-  async captura() {
+  private assertBranch(sucursalId: number, assignedBranchId?: number): void {
+    if (assignedBranchId !== undefined && sucursalId !== assignedBranchId) {
+      throw new ForbiddenException('Solo puedes consultar o capturar el inventario de tu sucursal');
+    }
+  }
+
+  async captura(assignedBranchId?: number) {
     const window = this.businessDate();
     const [sucursales, sabores] = await Promise.all([
-      this.prisma.sucursal.findMany({ where: { activo: true }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } }),
+      this.prisma.sucursal.findMany({ where: { activo: true, id: assignedBranchId }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } }),
       this.prisma.sabor.findMany({ where: { activo: true }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } }),
     ]);
     return { fecha: window.fecha, timezone: window.timezone, sucursales: sucursales.map((sucursal) => ({ ...sucursal, horarios: horarioSucursal(sucursal.nombre) })), sabores };
   }
 
-  async reporte(sucursalId: number, fecha: string, turno: TurnoInventarioSucursal) {
+  async reporte(sucursalId: number, fecha: string, turno: TurnoInventarioSucursal, assignedBranchId?: number) {
+    this.assertBranch(sucursalId, assignedBranchId);
     const report = await this.prisma.reporteInventarioSucursal.findUnique({
       where: { sucursalId_fecha_turno: { sucursalId, fecha: this.day(fecha), turno } }, include: reportInclude,
     });
@@ -59,7 +68,8 @@ export class InventarioSucursalesService {
     return [...ids];
   }
 
-  async guardar(data: GuardarInventarioDto) {
+  async guardar(data: GuardarInventarioDto, assignedBranchId?: number) {
+    this.assertBranch(data.sucursalId, assignedBranchId);
     const fecha = this.day(data.fecha);
     if (!Object.values(TurnoInventarioSucursal).includes(data.turno)) throw new BadRequestException('turno debe ser MATUTINO o VESPERTINO');
     const saborIds = this.validateDetails(data.detalles);
@@ -93,17 +103,18 @@ export class InventarioSucursalesService {
     }
   }
 
-  async confirmar(id: number) {
+  async confirmar(id: number, actor?: Pick<AuthenticatedUser, 'id' | 'sucursalId'>) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "ReporteInventarioSucursal" WHERE "id" = ${id} FOR UPDATE`);
         if (!rows.length) throw new NotFoundException('Reporte de inventario no encontrado');
         const report = await tx.reporteInventarioSucursal.findUniqueOrThrow({ where: { id } });
+        this.assertBranch(report.sucursalId, actor?.sucursalId);
         if (report.estado === EstadoInventarioSucursal.CONFIRMADO) throw new ConflictException('Este inventario ya está confirmado');
         const detalleCount = await tx.detalleInventarioSucursal.count({ where: { reporteId: id } });
         if (detalleCount === 0) throw new BadRequestException('Agrega al menos un sabor con litros explícitos, incluso cero, antes de confirmar');
         const result = this.serializeReport(await tx.reporteInventarioSucursal.update({
-          where: { id }, data: { estado: EstadoInventarioSucursal.CONFIRMADO, confirmadoAt: new Date() }, include: reportInclude,
+          where: { id }, data: { estado: EstadoInventarioSucursal.CONFIRMADO, confirmadoAt: new Date(), ...(actor ? { confirmadoPorId: actor.id } : {}) }, include: reportInclude,
         }));
         await recordMutationSucceededInTransaction(tx);
         return result;
@@ -116,21 +127,21 @@ export class InventarioSucursalesService {
     }
   }
 
-  async consultar(fecha: string | undefined, turno: TurnoInventarioSucursal) {
+  async consultar(fecha: string | undefined, turno: TurnoInventarioSucursal, assignedBranchId?: number) {
     const window = this.businessDate(fecha);
     const date = this.day(window.fecha);
     if (!Object.values(TurnoInventarioSucursal).includes(turno)) throw new BadRequestException('turno debe ser MATUTINO o VESPERTINO');
-    const [branches, reports, latestGroups, legacyGroups] = await Promise.all([
-      this.prisma.sucursal.findMany({ select: { id: true, nombre: true, activo: true }, orderBy: { id: 'asc' } }),
+    const [branches, currentReports, latestGroups, legacyGroups] = await Promise.all([
+      this.prisma.sucursal.findMany({ ...(assignedBranchId ? { where: { id: assignedBranchId } } : {}), select: { id: true, nombre: true, activo: true }, orderBy: { id: 'asc' } }),
       this.prisma.reporteInventarioSucursal.findMany({
-        where: { fecha: date, turno, estado: EstadoInventarioSucursal.CONFIRMADO }, include: reportInclude,
+        where: { fecha: date, turno, sucursalId: assignedBranchId }, include: reportInclude,
         orderBy: { sucursalId: 'asc' },
       }),
       this.prisma.reporteInventarioSucursal.groupBy({
-        by: ['sucursalId'], where: { fecha: { lte: date }, turno, estado: EstadoInventarioSucursal.CONFIRMADO }, _max: { fecha: true },
+        by: ['sucursalId'], where: { fecha: { lte: date }, turno, ...(assignedBranchId ? { sucursalId: assignedBranchId } : {}), estado: EstadoInventarioSucursal.CONFIRMADO }, _max: { fecha: true },
       }),
       this.prisma.reporteInventarioSucursal.groupBy({
-        by: ['sucursalId'], where: { fecha: { lte: date }, turno: null, estado: EstadoInventarioSucursal.CONFIRMADO }, _max: { fecha: true },
+        by: ['sucursalId'], where: { fecha: { lte: date }, turno: null, ...(assignedBranchId ? { sucursalId: assignedBranchId } : {}), estado: EstadoInventarioSucursal.CONFIRMADO }, _max: { fecha: true },
       }),
     ]);
     const [latestReports, legacyReports] = await Promise.all([
@@ -143,6 +154,8 @@ export class InventarioSucursalesService {
         include: reportInclude,
       }) : Promise.resolve([]),
     ]);
+    const reports = currentReports.filter(({ estado }) => estado === EstadoInventarioSucursal.CONFIRMADO);
+    const drafts = currentReports.filter(({ estado }) => estado === EstadoInventarioSucursal.BORRADOR);
     const totals = new Map<number, { saborId: number; sabor: string; litros: Prisma.Decimal }>();
     for (const report of reports) for (const detail of report.detalles) {
       const total = totals.get(detail.saborId) ?? { saborId: detail.saborId, sabor: detail.sabor.nombre, litros: new Prisma.Decimal(0) };
@@ -150,6 +163,7 @@ export class InventarioSucursalesService {
       totals.set(detail.saborId, total);
     }
     const confirmedBranchIds = new Set(reports.map((report) => report.sucursalId));
+    const draftBranchIds = new Set(drafts.map((draft) => draft.sucursalId));
     const latestByBranch = new Map(latestReports.map((report) => [report.sucursalId, this.serializeReport(report)]));
     const legacyByBranch = new Map(legacyReports.map((report) => [report.sucursalId, this.serializeReport(report)]));
     return {
@@ -157,6 +171,7 @@ export class InventarioSucursalesService {
       turno,
       timezone: window.timezone,
       sucursalesPendientes: branches.filter(({ id }) => !confirmedBranchIds.has(id)),
+      sucursalesEnBorrador: branches.filter(({ id }) => draftBranchIds.has(id)),
       sucursales: reports.map((report) => this.serializeReport(report)),
       consolidado: [...totals.values()].sort((a, b) => a.sabor.localeCompare(b.sabor)).map(({ saborId, sabor, litros }) => ({ saborId, sabor, litros: litros.toString() })),
       ultimoInventarioConfirmadoPorSucursal: branches.map((sucursal) => ({ sucursalId: sucursal.id, sucursal: sucursal.nombre, activo: sucursal.activo, reporte: latestByBranch.get(sucursal.id) ?? null })),
@@ -169,6 +184,7 @@ export class InventarioSucursalesService {
 
   private serializeReport(report: {
     id: number; sucursalId: number; fecha: Date; turno: TurnoInventarioSucursal | null; estado: EstadoInventarioSucursal; confirmadoAt: Date | null; createdAt: Date; updatedAt: Date;
+    confirmadoPor?: { id: number; nombre: string } | null;
     sucursal?: { id: number; nombre: string; activo: boolean };
     detalles: { saborId: number; litros: Prisma.Decimal; sabor: { id: number; nombre: string } }[];
   }) {
@@ -180,6 +196,7 @@ export class InventarioSucursalesService {
       fecha: report.fecha.toISOString().slice(0, 10),
       estado: report.estado,
       confirmadoAt: report.confirmadoAt,
+      ...(report.confirmadoPor ? { confirmadoPor: report.confirmadoPor } : {}),
       createdAt: report.createdAt,
       updatedAt: report.updatedAt,
       detalles: report.detalles.map((detail) => ({ saborId: detail.saborId, sabor: detail.sabor.nombre, litros: detail.litros.toString() })),

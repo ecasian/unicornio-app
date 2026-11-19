@@ -37,10 +37,10 @@ describe('Inventario sucursales HTTP contract', () => {
     expect((await fetch(`${base}/captura`)).status).toBe(200);
     expect(service.captura).toHaveBeenCalledOnce();
     expect((await fetch(`${base}/reporte?sucursalId=3&fecha=2026-11-06&turno=MATUTINO`)).status).toBe(200);
-    expect(service.reporte).toHaveBeenCalledWith(3, '2026-11-06', 'MATUTINO');
+    expect(service.reporte).toHaveBeenCalledWith(3, '2026-11-06', 'MATUTINO', undefined);
     expect((await fetch(base)).status).toBe(400);
     expect((await fetch(`${base}?turno=MATUTINO`)).status).toBe(200);
-    expect(service.consultar).toHaveBeenCalledWith(undefined, 'MATUTINO');
+    expect(service.consultar).toHaveBeenCalledWith(undefined, 'MATUTINO', undefined);
   });
 
   it('validates ISO date, positive sucursal and decimal text without accepting negatives or duplicates', async () => {
@@ -69,6 +69,6 @@ describe('Inventario sucursales HTTP contract', () => {
     expect((await fetch(`${base}/reporte?sucursalId=1&fecha=2026-11-06&turno=NOCHE`)).status).toBe(400);
     expect((await fetch(`${base}/reporte?fecha=2026-11-06`)).status).toBe(400);
     expect((await fetch(`${base}/reportes/17/confirmacion`, { method: 'POST' })).status).toBe(201);
-    expect(service.confirmar).toHaveBeenCalledWith(17);
+    expect(service.confirmar).toHaveBeenCalledWith(17, undefined);
   });
 });

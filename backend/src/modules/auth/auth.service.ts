@@ -58,7 +58,7 @@ export class AuthService implements OnModuleInit {
   }
 
   private deviceCookieName(): string {
-    return this.publicOrigin().startsWith('https://') ? '__Host-unicornio_equipo' : 'unicornio_equipo';
+    return this.publicOrigin().startsWith('https://') ? '__Host-unicornio_equipo_personal' : 'unicornio_equipo_personal';
   }
 
   private csrfCookieName(): string {
@@ -205,17 +205,17 @@ export class AuthService implements OnModuleInit {
     const user = await this.prisma.usuarioInterno.findUnique({ where: identifier.includes('@') ? { email: identifier } : { username: identifier } });
     const accountKey = user ? `user:${user.id}` : `unknown:${identifier}`;
     await this.consumeLoginAttempt(accountKey, ip);
-    const branchId = user?.sucursalId ?? undefined;
-    const deviceToken = branchId ? cookieValue(request, this.deviceCookieName()) : undefined;
-    const device = deviceToken ? await this.prisma.equipoSucursal.findFirst({
-      where: { tokenHash: sha256(deviceToken), sucursalId: branchId, revocadoAt: null, venceAt: { gt: new Date() }, sucursal: { activo: true } },
+    const branchAccount = user ? await this.prisma.usuarioRol.count({ where: { usuarioId: user.id, rol: { codigo: BRANCH_CAPTURE_ROLE } } }) > 0 : false;
+    const deviceToken = branchAccount ? cookieValue(request, this.deviceCookieName()) : undefined;
+    const device = deviceToken ? await this.prisma.equipoPersonal.findFirst({
+      where: { tokenHash: sha256(deviceToken), usuarioId: user?.id, revocadoAt: null, venceAt: { gt: new Date() } },
       select: { id: true },
     }) : null;
     if (device) {
       await this.consumeRateLimit(`branch-pin-user\0${user!.id}`, RATE_LIMIT);
       await this.consumeRateLimit(`branch-pin-device\0${device.id}`, 40);
     }
-    const canVerify = user && (!branchId || (device && /^\d{6}$/.test(password)));
+    const canVerify = user && !user.eliminadoAt && (!branchAccount || (device && /^\d{6}$/.test(password)));
     const passwordMatches = canVerify ? await verifyPassword(password, user.passwordHash) : (await burnPasswordCheck(password), false);
     if (!user || !user.activo || !passwordMatches) {
       await this.prisma.eventoAuditoria.create({ data: { accion: 'AUTH_LOGIN_FAILED', ruta: '/api/auth/login', metodo: 'POST', resultado: 'DENIED', requestId: auditRequestId(request) } });
@@ -231,9 +231,9 @@ export class AuthService implements OnModuleInit {
         const currentUser = await tx.usuarioInterno.findUnique({ where: { id: user.id }, select: { passwordHash: true, activo: true } });
         if (!currentUser?.activo || currentUser.passwordHash !== user.passwordHash) throw new UnauthorizedException('Usuario o contraseña incorrectos');
         if (device) {
-          await tx.$queryRaw`SELECT id FROM "EquipoSucursal" WHERE id = ${device.id} FOR UPDATE`;
-          const authorized = await tx.equipoSucursal.findFirst({
-            where: { id: device.id, sucursalId: branchId, revocadoAt: null, venceAt: { gt: new Date() }, sucursal: { activo: true } },
+          await tx.$queryRaw`SELECT id FROM "EquipoPersonal" WHERE id = ${device.id} FOR UPDATE`;
+          const authorized = await tx.equipoPersonal.findFirst({
+            where: { id: device.id, usuarioId: user.id, revocadoAt: null, venceAt: { gt: new Date() } },
             select: { id: true },
           });
           if (!authorized) throw new UnauthorizedException('Usuario o contraseña incorrectos');
@@ -241,7 +241,7 @@ export class AuthService implements OnModuleInit {
         if (currentToken) await tx.sesion.updateMany({ where: { tokenHash: sha256(currentToken), revokedAt: null }, data: { revokedAt: new Date() } });
         await tx.intentoAcceso.deleteMany({ where: { claveHash: sha256(`account-ip\0${accountKey}\0${ip}`) } });
         await tx.sesion.create({ data: {
-          tokenHash: sha256(sessionToken), csrfHash: sha256(csrfToken), usuarioId: user.id, equipoSucursalId: device?.id,
+          tokenHash: sha256(sessionToken), csrfHash: sha256(csrfToken), usuarioId: user.id, equipoPersonalId: device?.id,
           expiresAt: new Date(Date.now() + SESSION_LIFETIME_MS),
         } });
         await tx.eventoAuditoria.create({ data: { actorUsuarioId: user.id, accion: 'AUTH_LOGIN', ruta: '/api/auth/login', metodo: 'POST', resultado: 'SUCCESS', requestId: auditRequestId(request) } });
@@ -270,15 +270,15 @@ export class AuthService implements OnModuleInit {
     if (!token) return null;
     const session = await this.prisma.sesion.findFirst({
       where: { tokenHash: sha256(token), usuarioId: { not: null }, revokedAt: null, expiresAt: { gt: new Date() } },
-      select: { id: true, usuarioId: true, equipoSucursal: { include: { sucursal: { select: { activo: true } } } } },
+      select: { id: true, usuarioId: true, equipoPersonal: true },
     });
     if (!session?.usuarioId) return null;
     const user = await this.publicUser(session.usuarioId);
-    if (user.sucursalId) {
-      const device = session.equipoSucursal;
+    if (user.roles.includes(BRANCH_CAPTURE_ROLE)) {
+      const device = session.equipoPersonal;
       const deviceToken = cookieValue(request, this.deviceCookieName());
       if (!device || !deviceToken || !safeHashEquals(device.tokenHash, sha256(deviceToken))
-        || device.sucursalId !== user.sucursalId || device.revocadoAt || device.venceAt <= new Date() || !device.sucursal.activo) return null;
+        || device.usuarioId !== user.id || device.revocadoAt || device.venceAt <= new Date()) return null;
     }
     return { user, sessionId: session.id };
   }
@@ -306,22 +306,19 @@ export class AuthService implements OnModuleInit {
     return this.prisma.rol.findMany({ include: { permisos: { include: { permiso: true } } }, orderBy: { codigo: 'asc' } });
   }
 
-  async createUser(data: { nombre: string; username: string; password: string; roles: string[]; repartidorId?: number; sucursalId?: number }, actorId: number, requestId?: string) {
+  async createUser(data: { nombre: string; username: string; password?: string; roles: string[]; repartidorId?: number; sucursalId?: number }, actorId: number, requestId?: string) {
     const branchAccount = data.roles.includes(BRANCH_CAPTURE_ROLE);
-    if (branchAccount && (data.roles.length !== 1 || !data.sucursalId || data.repartidorId !== undefined)) {
-      throw new BadRequestException('La cuenta de captura requiere una sucursal y solo su rol propio');
+    if (branchAccount && (data.roles.length !== 1 || data.sucursalId !== undefined || data.repartidorId !== undefined || data.password)) {
+      throw new BadRequestException('La empleada usa solo su rol propio y activa su PIN mediante una invitación');
     }
-    if (!branchAccount && data.sucursalId !== undefined) throw new BadRequestException('La asignación de sucursal solo aplica a capturistas');
-    validateNewSecret(data.password, branchAccount);
-    const passwordHash = await hashPassword(data.password);
+    if (!branchAccount && data.sucursalId !== undefined) throw new BadRequestException('La asignación de sucursal ya no aplica a empleadas');
+    if (!branchAccount && !data.password) throw new BadRequestException('La contraseña es obligatoria');
+    if (!branchAccount) validateNewSecret(data.password!, false);
+    const passwordHash = branchAccount ? '' : await hashPassword(data.password!);
     return this.prisma.$transaction(async (tx) => {
       await this.lockAdminRoster(tx);
       const roles = await tx.rol.findMany({ where: { codigo: { in: data.roles } } });
       if (roles.length !== new Set(data.roles).size) throw new BadRequestException('Rol no reconocido');
-      if (branchAccount) {
-        const branch = await tx.sucursal.findUnique({ where: { id: data.sucursalId } });
-        if (!branch?.activo) throw new BadRequestException('La sucursal asignada no existe o está inactiva');
-      }
       if (data.roles.includes('REPARTIDOR')) {
         if (!data.repartidorId) throw new BadRequestException('El rol Repartidor requiere una asignación');
         const assigned = await tx.repartidor.findUnique({ where: { id: data.repartidorId } });
@@ -335,7 +332,6 @@ export class AuthService implements OnModuleInit {
           username: data.username.trim().toLowerCase(),
           passwordHash,
           repartidorId: data.repartidorId,
-          sucursalId: data.sucursalId,
           roles: { create: roles.map(({ id }) => ({ rolId: id })) },
         },
         select: { id: true, nombre: true, username: true, activo: true, repartidorId: true },
@@ -377,7 +373,7 @@ export class AuthService implements OnModuleInit {
       if (roles.length !== new Set(roleCodes).size) throw new BadRequestException('Rol no reconocido');
       const target = await tx.usuarioInterno.findUnique({ where: { id }, include: { roles: { include: { rol: true } } } });
       if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
-      if (target.sucursalId || roleCodes.includes(BRANCH_CAPTURE_ROLE)) {
+      if (target.roles.some(({ rol }) => rol.codigo === BRANCH_CAPTURE_ROLE) || roleCodes.includes(BRANCH_CAPTURE_ROLE)) {
         throw new BadRequestException('Las cuentas de captura tienen un rol fijo y se asignan al crearlas');
       }
       if (roleCodes.includes('REPARTIDOR') && !target.repartidorId) throw new BadRequestException('El rol Repartidor requiere una asignación');
@@ -400,9 +396,9 @@ export class AuthService implements OnModuleInit {
   }
 
   async resetPassword(id: number, password: string, actorId: number, requestId?: string) {
-    const account = await this.prisma.usuarioInterno.findUnique({ where: { id }, select: { sucursalId: true, eliminadoAt: true } });
+    const account = await this.prisma.usuarioInterno.findUnique({ where: { id }, select: { roles: { include: { rol: true } }, eliminadoAt: true } });
     if (!account || account.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
-    validateNewSecret(password, Boolean(account.sucursalId));
+    validateNewSecret(password, account.roles.some(({ rol }) => rol.codigo === BRANCH_CAPTURE_ROLE));
     const passwordHash = await hashPassword(password);
     return this.prisma.$transaction(async (tx) => {
       await this.lockAdminRoster(tx);
@@ -434,46 +430,73 @@ export class AuthService implements OnModuleInit {
     });
   }
 
-  async listBranchDevices() {
-    return this.prisma.equipoSucursal.findMany({
-      where: { revocadoAt: null, venceAt: { gt: new Date() } },
-      select: { id: true, sucursalId: true, sucursal: { select: { nombre: true } }, createdAt: true, venceAt: true },
-      orderBy: { id: 'asc' },
-    });
-  }
-
-  async authorizeBranchDevice(sucursalId: number, actorId: number, response: Response, requestId?: string) {
+  async createInvitation(usuarioId: number, venceEnMinutos: number, actorId: number, requestId?: string) {
+    if (!Number.isInteger(venceEnMinutos) || venceEnMinutos < 5 || venceEnMinutos > 10080) {
+      throw new BadRequestException('El vencimiento debe estar entre 5 minutos y 7 días');
+    }
     const token = randomBytes(32).toString('base64url');
-    const device = await this.prisma.$transaction(async (tx) => {
-      const branch = await tx.sucursal.findUnique({ where: { id: sucursalId } });
-      if (!branch?.activo) throw new NotFoundException('Sucursal activa no encontrada');
-      const created = await tx.equipoSucursal.create({
-        data: { sucursalId, tokenHash: sha256(token), venceAt: new Date(Date.now() + BRANCH_DEVICE_LIFETIME_MS) },
-        select: { id: true, sucursalId: true },
-      });
+    const invite = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.usuarioInterno.findUnique({ where: { id: usuarioId }, include: { roles: { include: { rol: true } } } });
+      if (!user || !user.activo || user.eliminadoAt || !user.roles.some(({ rol }) => rol.codigo === BRANCH_CAPTURE_ROLE)) {
+        throw new NotFoundException('Empleada activa no encontrada');
+      }
+      const created = await tx.invitacionEmpleada.create({ data: {
+        usuarioId, tokenHash: sha256(token), venceAt: new Date(Date.now() + venceEnMinutos * 60_000),
+      }, select: { id: true, venceAt: true } });
       await tx.eventoAuditoria.create({ data: {
-        actorUsuarioId: actorId, accion: 'BRANCH_DEVICE_AUTHORIZED', ruta: '/api/auth/branch-devices', metodo: 'POST',
-        resultado: 'SUCCESS', requestId, metadata: { equipoId: created.id, sucursalId },
+        actorUsuarioId: actorId, accion: 'EMPLOYEE_INVITATION_CREATED', ruta: '/api/auth/invitations', metodo: 'POST', resultado: 'SUCCESS', requestId,
+        metadata: { invitacionId: created.id, usuarioId },
       } });
       await recordMutationSucceededInTransaction(tx);
       return created;
     });
-    response.cookie(this.deviceCookieName(), token, {
-      httpOnly: true, secure: this.publicOrigin().startsWith('https://'), sameSite: 'lax', path: '/', maxAge: BRANCH_DEVICE_LIFETIME_MS,
-    });
-    return device;
+    return { ...invite, url: `${this.publicOrigin()}/activar?token=${encodeURIComponent(token)}` };
   }
 
-  async revokeBranchDevice(id: number, actorId: number, requestId?: string) {
+  async previewInvitation(token: string) {
+    if (!/^[A-Za-z0-9_-]{40,60}$/.test(token)) throw new NotFoundException('Invitación inválida');
+    const invitation = await this.prisma.invitacionEmpleada.findUnique({ where: { tokenHash: sha256(token) }, include: { usuario: { select: { nombre: true, activo: true, eliminadoAt: true } } } });
+    if (!invitation || invitation.usadaAt || invitation.venceAt <= new Date() || !invitation.usuario.activo || invitation.usuario.eliminadoAt) {
+      throw new NotFoundException('Invitación usada o vencida');
+    }
+    return { nombre: invitation.usuario.nombre, venceAt: invitation.venceAt };
+  }
+
+  async activateInvitation(token: string, pin: string, response: Response, requestId?: string) {
+    if (!/^[A-Za-z0-9_-]{40,60}$/.test(token)) throw new NotFoundException('Invitación inválida');
+    validateNewSecret(pin, true);
+    const passwordHash = await hashPassword(pin);
+    const deviceToken = randomBytes(32).toString('base64url');
+    const result = await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM "InvitacionEmpleada" WHERE "tokenHash" = ${sha256(token)} FOR UPDATE`;
+      if (!rows.length) throw new NotFoundException('Invitación inválida');
+      const invitation = await tx.invitacionEmpleada.findUniqueOrThrow({ where: { id: rows[0].id }, include: { usuario: { include: { roles: { include: { rol: true } } } } } });
+      if (invitation.usadaAt || invitation.venceAt <= new Date() || !invitation.usuario.activo || invitation.usuario.eliminadoAt
+        || !invitation.usuario.roles.some(({ rol }) => rol.codigo === BRANCH_CAPTURE_ROLE)) throw new ConflictException('Invitación usada o vencida');
+      setAuditActor(invitation.usuarioId);
+      await tx.usuarioInterno.update({ where: { id: invitation.usuarioId }, data: { passwordHash } });
+      await tx.sesion.updateMany({ where: { usuarioId: invitation.usuarioId, revokedAt: null }, data: { revokedAt: new Date() } });
+      const device = await tx.equipoPersonal.create({ data: { usuarioId: invitation.usuarioId, tokenHash: sha256(deviceToken), venceAt: new Date(Date.now() + BRANCH_DEVICE_LIFETIME_MS) } });
+      await tx.invitacionEmpleada.update({ where: { id: invitation.id }, data: { usadaAt: new Date() } });
+      await tx.eventoAuditoria.create({ data: { actorUsuarioId: invitation.usuarioId, accion: 'EMPLOYEE_DEVICE_ACTIVATED', ruta: '/api/auth/invitations/activate', metodo: 'POST', resultado: 'SUCCESS', requestId, metadata: { equipoId: device.id, invitacionId: invitation.id } } });
+      await recordMutationSucceededInTransaction(tx);
+      return { username: invitation.usuario.username };
+    });
+    response.cookie(this.deviceCookieName(), deviceToken, { httpOnly: true, secure: this.publicOrigin().startsWith('https://'), sameSite: 'lax', path: '/', maxAge: BRANCH_DEVICE_LIFETIME_MS });
+    return result;
+  }
+
+  async listPersonalDevices() {
+    return this.prisma.equipoPersonal.findMany({ where: { revocadoAt: null, venceAt: { gt: new Date() } }, select: { id: true, usuarioId: true, usuario: { select: { nombre: true, username: true } }, createdAt: true, venceAt: true }, orderBy: { id: 'asc' } });
+  }
+
+  async revokePersonalDevice(id: number, actorId: number, requestId?: string) {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      const updated = await tx.equipoSucursal.updateMany({ where: { id, revocadoAt: null }, data: { revocadoAt: now } });
-      if (!updated.count) throw new NotFoundException('Equipo autorizado no encontrado');
-      await tx.sesion.updateMany({ where: { equipoSucursalId: id, revokedAt: null }, data: { revokedAt: now } });
-      await tx.eventoAuditoria.create({ data: {
-        actorUsuarioId: actorId, accion: 'BRANCH_DEVICE_REVOKED', ruta: `/api/auth/branch-devices/${id}`, metodo: 'DELETE',
-        resultado: 'SUCCESS', requestId, metadata: { equipoId: id },
-      } });
+      const updated = await tx.equipoPersonal.updateMany({ where: { id, revocadoAt: null }, data: { revocadoAt: now } });
+      if (!updated.count) throw new NotFoundException('Navegador autorizado no encontrado');
+      await tx.sesion.updateMany({ where: { equipoPersonalId: id, revokedAt: null }, data: { revokedAt: now } });
+      await tx.eventoAuditoria.create({ data: { actorUsuarioId: actorId, accion: 'EMPLOYEE_DEVICE_REVOKED', ruta: `/api/auth/personal-devices/${id}`, metodo: 'DELETE', resultado: 'SUCCESS', requestId, metadata: { equipoId: id } } });
       await recordMutationSucceededInTransaction(tx);
       return { id };
     });

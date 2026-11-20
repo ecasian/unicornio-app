@@ -17,13 +17,19 @@ const reportInclude = {
 @Injectable()
 export class InventarioSucursalesService {
   private readonly timezone: string;
+  private readonly demoDate?: string;
 
   constructor(private readonly prisma: PrismaService, config: ConfigService) {
     this.timezone = config.get<string>('BUSINESS_TIMEZONE')?.trim() || DEFAULT_BUSINESS_TIMEZONE;
+    const origin = config.get<string>('PUBLIC_ORIGIN') ?? '';
+    const database = config.get<string>('DATABASE_URL') ?? '';
+    const override = config.get<string>('LOCAL_DEMO_DATE');
+    if (override && config.get<string>('NODE_ENV') !== 'production' && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(origin)
+      && /\/auth_rbac_audit_test(?:\?|$)/.test(database)) this.demoDate = override;
   }
 
   private businessDate(fecha?: string) {
-    try { return resolveBusinessDate(fecha, this.timezone, new Date(), 'today'); }
+    try { return resolveBusinessDate(fecha ?? this.demoDate, this.timezone, new Date(), 'today'); }
     catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Fecha o zona horaria inválida'); }
   }
 
@@ -38,8 +44,35 @@ export class InventarioSucursalesService {
     }
   }
 
-  async captura(assignedBranchId?: number) {
+  private async assertClosure(user: AuthenticatedUser | undefined, sessionId: string | undefined, sucursalId: number, fecha: string, turno: TurnoInventarioSucursal, tx: Prisma.TransactionClient | PrismaService = this.prisma) {
+    if (!user?.roles.includes('CAPTURISTA_SUCURSAL')) return;
+    if (!sessionId) throw new ForbiddenException('Escanea el QR para abrir el cierre');
+    const session = await tx.sesion.findUnique({ where: { id: sessionId }, select: { usuarioId: true, equipoPersonalId: true, expiresAt: true, cierreSucursalId: true, cierreFecha: true, cierreTurno: true, revokedAt: true } });
+    if (!session || session.usuarioId !== user.id || !session.equipoPersonalId || session.revokedAt || session.expiresAt <= new Date()
+      || session.cierreSucursalId !== sucursalId || session.cierreFecha?.toISOString().slice(0, 10) !== fecha || session.cierreTurno !== turno) {
+      throw new ForbiddenException('El reporte no corresponde al cierre abierto con el QR');
+    }
+  }
+
+  async abrirCierre(sucursalId: number, turno: TurnoInventarioSucursal, user: AuthenticatedUser, sessionId?: string) {
+    if (!user.roles.includes('CAPTURISTA_SUCURSAL') || !sessionId) throw new ForbiddenException('Este acceso es para empleadas de sucursal');
+    if (!Object.values(TurnoInventarioSucursal).includes(turno)) throw new BadRequestException('Turno inválido');
+    const branch = await this.prisma.sucursal.findUnique({ where: { id: sucursalId }, select: { id: true, nombre: true, activo: true } });
+    if (!branch?.activo) throw new NotFoundException('Sucursal activa no encontrada');
+    const fecha = this.businessDate().fecha;
+    const updated = await this.prisma.sesion.updateMany({ where: { id: sessionId, usuarioId: user.id, revokedAt: null, expiresAt: { gt: new Date() }, equipoPersonalId: { not: null } }, data: { cierreSucursalId: sucursalId, cierreFecha: this.day(fecha), cierreTurno: turno } });
+    if (!updated.count) throw new ForbiddenException('La sesión personal ya no está autorizada');
+    return { sucursalId, sucursal: branch.nombre, fecha, turno, timezone: this.timezone };
+  }
+
+  async captura(assignedBranchId?: number, user?: AuthenticatedUser, sessionId?: string) {
     const window = this.businessDate();
+    if (user?.roles.includes('CAPTURISTA_SUCURSAL')) {
+      const context = sessionId ? await this.prisma.sesion.findUnique({ where: { id: sessionId }, select: { cierreSucursalId: true, cierreFecha: true, cierreTurno: true } }) : null;
+      if (!context?.cierreSucursalId || !context.cierreFecha || !context.cierreTurno) throw new ForbiddenException('Escanea el QR para abrir el cierre');
+      assignedBranchId = context.cierreSucursalId;
+      window.fecha = context.cierreFecha.toISOString().slice(0, 10);
+    }
     const [sucursales, sabores] = await Promise.all([
       this.prisma.sucursal.findMany({ where: { activo: true, id: assignedBranchId }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } }),
       this.prisma.sabor.findMany({ where: { activo: true }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } }),
@@ -47,8 +80,9 @@ export class InventarioSucursalesService {
     return { fecha: window.fecha, timezone: window.timezone, sucursales: sucursales.map((sucursal) => ({ ...sucursal, horarios: horarioSucursal(sucursal.nombre) })), sabores };
   }
 
-  async reporte(sucursalId: number, fecha: string, turno: TurnoInventarioSucursal, assignedBranchId?: number) {
+  async reporte(sucursalId: number, fecha: string, turno: TurnoInventarioSucursal, assignedBranchId?: number, user?: AuthenticatedUser, sessionId?: string) {
     this.assertBranch(sucursalId, assignedBranchId);
+    await this.assertClosure(user, sessionId, sucursalId, fecha, turno);
     const report = await this.prisma.reporteInventarioSucursal.findUnique({
       where: { sucursalId_fecha_turno: { sucursalId, fecha: this.day(fecha), turno } }, include: reportInclude,
     });
@@ -68,13 +102,14 @@ export class InventarioSucursalesService {
     return [...ids];
   }
 
-  async guardar(data: GuardarInventarioDto, assignedBranchId?: number) {
+  async guardar(data: GuardarInventarioDto, assignedBranchId?: number, user?: AuthenticatedUser, sessionId?: string) {
     this.assertBranch(data.sucursalId, assignedBranchId);
     const fecha = this.day(data.fecha);
     if (!Object.values(TurnoInventarioSucursal).includes(data.turno)) throw new BadRequestException('turno debe ser MATUTINO o VESPERTINO');
     const saborIds = this.validateDetails(data.detalles);
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await this.assertClosure(user, sessionId, data.sucursalId, data.fecha, data.turno, tx);
         const sucursal = await tx.sucursal.findUnique({ where: { id: data.sucursalId } });
         if (!sucursal || !sucursal.activo) throw new NotFoundException('Sucursal activa no encontrada');
         const sabores = await tx.sabor.findMany({ where: { id: { in: saborIds }, activo: true }, select: { id: true } });
@@ -103,19 +138,24 @@ export class InventarioSucursalesService {
     }
   }
 
-  async confirmar(id: number, actor?: Pick<AuthenticatedUser, 'id' | 'sucursalId'>) {
+  async confirmar(id: number, actor?: AuthenticatedUser, sessionId?: string) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "ReporteInventarioSucursal" WHERE "id" = ${id} FOR UPDATE`);
         if (!rows.length) throw new NotFoundException('Reporte de inventario no encontrado');
         const report = await tx.reporteInventarioSucursal.findUniqueOrThrow({ where: { id } });
         this.assertBranch(report.sucursalId, actor?.sucursalId);
-        if (report.estado === EstadoInventarioSucursal.CONFIRMADO) throw new ConflictException('Este inventario ya está confirmado');
+        if (actor?.roles.includes('CAPTURISTA_SUCURSAL') && !report.turno) throw new ForbiddenException('El reporte no corresponde al cierre abierto con el QR');
+        if (report.turno) await this.assertClosure(actor, sessionId, report.sucursalId, report.fecha.toISOString().slice(0, 10), report.turno, tx);
+        if (report.estado === EstadoInventarioSucursal.CONFIRMADO) throw new ConflictException('Este turno ya fue confirmado');
         const detalleCount = await tx.detalleInventarioSucursal.count({ where: { reporteId: id } });
         if (detalleCount === 0) throw new BadRequestException('Agrega al menos un sabor con litros explícitos, incluso cero, antes de confirmar');
         const result = this.serializeReport(await tx.reporteInventarioSucursal.update({
           where: { id }, data: { estado: EstadoInventarioSucursal.CONFIRMADO, confirmadoAt: new Date(), ...(actor ? { confirmadoPorId: actor.id } : {}) }, include: reportInclude,
         }));
+        if (actor?.roles.includes('CAPTURISTA_SUCURSAL') && sessionId) {
+          await tx.sesion.update({ where: { id: sessionId }, data: { revokedAt: new Date() } });
+        }
         await recordMutationSucceededInTransaction(tx);
         return result;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

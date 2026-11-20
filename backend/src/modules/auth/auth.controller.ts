@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
 import { CurrentUser, Public, RequirePermission } from './auth.security.js';
 import type { AuthenticatedRequest, AuthenticatedUser } from './auth.security.js';
-import { AuthorizeBranchDeviceDto, CreateUserDto, LoginDto, ResetPasswordDto, SetActiveDto, SetRolesDto } from './auth.dto.js';
+import { ActivateInvitationDto, CreateInvitationDto, CreateUserDto, InvitationTokenDto, LoginDto, ResetPasswordDto, SetActiveDto, SetRolesDto } from './auth.dto.js';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -22,6 +22,18 @@ export class AuthController {
   @HttpCode(200)
   login(@Body() body: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     return this.auth.login(body.username, body.password, request, response);
+  }
+
+  @Public()
+  @Post('invitations/preview')
+  @HttpCode(200)
+  previewInvitation(@Body() body: InvitationTokenDto) { return this.auth.previewInvitation(body.token); }
+
+  @Public()
+  @Post('invitations/activate')
+  @HttpCode(200)
+  activateInvitation(@Body() body: ActivateInvitationDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    return this.auth.activateInvitation(body.token, body.pin, response, (request as AuthenticatedRequest).auditRequestId);
   }
 
   @RequirePermission('auth:session')
@@ -77,19 +89,19 @@ export class AuthController {
   }
 
   @RequirePermission('usuarios:manage')
-  @Get('branch-devices')
-  listBranchDevices() { return this.auth.listBranchDevices(); }
-
-  @RequirePermission('usuarios:manage')
-  @Post('branch-devices')
-  authorizeBranchDevice(@Body() body: AuthorizeBranchDeviceDto, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest, @Res({ passthrough: true }) response: Response) {
-    return this.auth.authorizeBranchDevice(body.sucursalId, user.id, response, request.auditRequestId);
+  @Post('invitations')
+  createInvitation(@Body() body: CreateInvitationDto, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
+    return this.auth.createInvitation(body.usuarioId, body.venceEnMinutos, user.id, request.auditRequestId);
   }
 
   @RequirePermission('usuarios:manage')
-  @Delete('branch-devices/:id')
-  revokeBranchDevice(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
-    return this.auth.revokeBranchDevice(id, user.id, request.auditRequestId);
+  @Get('personal-devices')
+  listPersonalDevices() { return this.auth.listPersonalDevices(); }
+
+  @RequirePermission('usuarios:manage')
+  @Delete('personal-devices/:id')
+  revokePersonalDevice(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
+    return this.auth.revokePersonalDevice(id, user.id, request.auditRequestId);
   }
 
   @RequirePermission('auditoria:read')

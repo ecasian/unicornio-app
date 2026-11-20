@@ -37,6 +37,7 @@ export type InventarioResumen = {
 };
 
 export const inventarioSucursalesApi = {
+  openClosure: (sucursalId: number, turno: TurnoInventario) => request<{ sucursalId: number; sucursal: string; fecha: string; turno: TurnoInventario; timezone: string }>('/inventario-sucursales/cierre/abrir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sucursalId, turno }) }),
   captureCatalogs: () => request<InventarioCatalogos>('/inventario-sucursales/captura'),
   getReport: (sucursalId: number, fecha: string, turno: TurnoInventario) => request<{ fecha: string; turno: TurnoInventario; reporte: InventarioReporte | null }>(`/inventario-sucursales/reporte?sucursalId=${sucursalId}&fecha=${encodeURIComponent(fecha)}&turno=${turno}`),
   saveReport: (data: { fecha: string; sucursalId: number; turno: TurnoInventario; detalles: { saborId: number; litros: string }[] }) => request<InventarioReporte>('/inventario-sucursales/reportes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),

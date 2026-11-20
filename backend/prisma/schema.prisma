@@ -54,6 +54,8 @@ model UsuarioInterno {
   sucursal     Sucursal?          @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   eliminadoAt  DateTime?
   cierresConfirmados ReporteInventarioSucursal[] @relation("CierreConfirmadoPor")
+  invitaciones InvitacionEmpleada[]
+  equiposPersonales EquipoPersonal[]
 }
 
 model Rol {
@@ -103,9 +105,38 @@ model Sesion {
 
   equipoSucursalId Int?
   equipoSucursal   EquipoSucursal? @relation(fields: [equipoSucursalId], references: [id], onDelete: Restrict)
+  equipoPersonalId Int?
+  equipoPersonal EquipoPersonal? @relation(fields: [equipoPersonalId], references: [id], onDelete: Restrict)
+  cierreSucursalId Int?
+  cierreFecha DateTime? @db.Date
+  cierreTurno TurnoInventarioSucursal?
 
   @@index([usuarioId, expiresAt, revokedAt])
   @@index([equipoSucursalId])
+  @@index([equipoPersonalId])
+}
+
+model InvitacionEmpleada {
+  id Int @id @default(autoincrement())
+  usuarioId Int
+  tokenHash String @unique
+  createdAt DateTime @default(now())
+  venceAt DateTime
+  usadaAt DateTime?
+  usuario UsuarioInterno @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  @@index([usuarioId, venceAt])
+}
+
+model EquipoPersonal {
+  id Int @id @default(autoincrement())
+  usuarioId Int
+  tokenHash String @unique
+  createdAt DateTime @default(now())
+  venceAt DateTime
+  revocadoAt DateTime?
+  usuario UsuarioInterno @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  sesiones Sesion[]
+  @@index([usuarioId, revocadoAt])
 }
 
 model EquipoSucursal {

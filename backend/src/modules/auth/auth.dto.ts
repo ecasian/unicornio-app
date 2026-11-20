@@ -20,9 +20,9 @@ export class CreateUserDto {
   @Matches(/^[a-z0-9._-]{3,40}$/)
   username!: string;
   @IsString()
-  @MinLength(6)
+  @IsOptional()
   @MaxLength(128)
-  password!: string;
+  password?: string;
   @IsArray()
   @ArrayNotEmpty()
   @ArrayUnique()
@@ -39,6 +39,23 @@ export class CreateUserDto {
 export class AuthorizeBranchDeviceDto {
   @IsInt()
   sucursalId!: number;
+}
+
+export class CreateInvitationDto {
+  @IsInt()
+  usuarioId!: number;
+  @IsInt()
+  venceEnMinutos!: number;
+}
+
+export class InvitationTokenDto {
+  @IsString()
+  token!: string;
+}
+
+export class ActivateInvitationDto extends InvitationTokenDto {
+  @Matches(/^\d{6}$/)
+  pin!: string;
 }
 
 export class SetActiveDto {

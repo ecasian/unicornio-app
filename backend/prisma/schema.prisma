@@ -297,6 +297,7 @@ model DetallePropuestaAbastecimiento {
 enum EstadoInventarioSucursal {
   BORRADOR
   CONFIRMADO
+  SUSTITUIDO
 }
 
 enum TurnoInventarioSucursal {
@@ -314,13 +315,18 @@ model ReporteInventarioSucursal {
   confirmadoAt DateTime?
   confirmadoPorId Int?
   confirmadoPor UsuarioInterno? @relation("CierreConfirmadoPor", fields: [confirmadoPorId], references: [id], onDelete: Restrict)
+  // Corrección versionada: apunta al reporte que sustituye; el sustituido queda en estado SUSTITUIDO.
+  corrigeReporteId Int? @unique
+  motivoCorreccion String?
+  corrigeReporte ReporteInventarioSucursal? @relation("CorreccionesCierre", fields: [corrigeReporteId], references: [id], onDelete: Restrict)
+  corregidoPor ReporteInventarioSucursal? @relation("CorreccionesCierre")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   detalles DetalleInventarioSucursal[]
   propuestasAbastecimiento PropuestaAbastecimiento[]
 
-  @@unique([sucursalId, fecha, turno])
+  // Unicidad del reporte vigente por sucursal/fecha/turno: índice parcial ReporteInventarioSucursal_vigente_key (SQL).
   @@index([fecha, turno, estado])
   @@index([sucursalId, turno, fecha])
 }

@@ -20,6 +20,16 @@ const vespertino = 'VESPERTINO';
 const branchIds = [];
 const flavorIds = [];
 const reportIds = [];
+let fixtureUserId;
+
+async function expectReject(promise, pattern, label) {
+  try { await promise; } catch (error) {
+    const message = String(error?.message ?? error);
+    if (pattern && !pattern.test(message)) throw new Error(`${label}: mensaje inesperado: ${message}`, { cause: error });
+    return error;
+  }
+  throw new Error(`${label}: la operación se aceptó`);
+}
 const service = new InventarioSucursalesService(prisma, { get: () => 'America/Mexico_City' });
 
 try {
@@ -28,6 +38,13 @@ try {
   branchIds.push(centro.id, norte.id, sur.id, concurrente.id);
   const [fresa, nuez] = await Promise.all(['Fresa', 'Nuez'].map((name) => prisma.sabor.create({ data: { nombre: `DB ${suffix} ${name}` } })));
   flavorIds.push(fresa.id, nuez.id);
+  // Surtido de cada sucursal = sabores activos con StockObjetivoSucursal; el cierre exige todos.
+  await prisma.stockObjetivoSucursal.createMany({ data: [
+    { sucursalId: centro.id, saborId: fresa.id, litros: '10' }, { sucursalId: centro.id, saborId: nuez.id, litros: '0' },
+    { sucursalId: norte.id, saborId: fresa.id, litros: '8' },
+    { sucursalId: sur.id, saborId: fresa.id, litros: '5' }, { sucursalId: sur.id, saborId: nuez.id, litros: '5' },
+    { sucursalId: concurrente.id, saborId: fresa.id, litros: '3' },
+  ] });
 
   const legacy = await prisma.reporteInventarioSucursal.create({ data: { sucursalId: centro.id, fecha: new Date('2100-01-01T00:00:00Z'), turno: null, estado: 'CONFIRMADO', confirmadoAt: new Date('2100-01-01T20:00:00Z') } });
   reportIds.push(legacy.id);
@@ -40,7 +57,7 @@ try {
   if (edited.detalles.find((item) => item.saborId === fresa.id)?.litros !== '0') throw new Error('Explicit zero was not preserved');
   if (edited.detalles.find((item) => item.saborId === nuez.id)?.litros !== '2.5') throw new Error('Exact decimal was not preserved');
 
-  const evening = await service.guardar({ fecha, sucursalId: centro.id, turno: vespertino, detalles: [{ saborId: fresa.id, litros: '4.25' }] });
+  const evening = await service.guardar({ fecha, sucursalId: centro.id, turno: vespertino, detalles: [{ saborId: fresa.id, litros: '4.25' }, { saborId: nuez.id, litros: '0' }] });
   reportIds.push(evening.id);
   if (evening.id === first.id || evening.turno !== vespertino) throw new Error('Matutino and vespertino did not create independent snapshots');
   let duplicateShiftRejected = false;
@@ -124,7 +141,7 @@ try {
     service.guardar({ fecha: '2100-01-05', sucursalId: concurrente.id, turno: matutino, detalles: [{ saborId: fresa.id, litros: '1' }] }),
     service.guardar({ fecha: '2100-01-05', sucursalId: concurrente.id, turno: matutino, detalles: [{ saborId: fresa.id, litros: '2' }] }),
   ]);
-  const concurrentReport = await prisma.reporteInventarioSucursal.findUnique({ where: { sucursalId_fecha_turno: { fecha: new Date('2100-01-05T00:00:00Z'), sucursalId: concurrente.id, turno: matutino } } });
+  const concurrentReport = await prisma.reporteInventarioSucursal.findFirst({ where: { fecha: new Date('2100-01-05T00:00:00Z'), sucursalId: concurrente.id, turno: matutino, estado: { not: 'SUSTITUIDO' } } });
   if (!concurrentReport || race.filter((item) => item.status === 'fulfilled').length < 1) throw new Error('Concurrent draft creation did not leave a valid unique report');
   reportIds.push(concurrentReport.id);
   const duplicateCount = await prisma.reporteInventarioSucursal.count({ where: { fecha: new Date('2100-01-05T00:00:00Z'), sucursalId: concurrente.id, turno: matutino } });
@@ -148,10 +165,71 @@ try {
   catch { postRaceEditRejected = true; }
   if (!postRaceEditRejected) throw new Error('Concurrent confirmation allowed a later edit');
 
-  console.log('PASS: PostgreSQL exact Decimal values, explicit zeros, duplicate/negative validation, unique branch/date/shift, independent shifts, editable drafts, immutable confirmation, confirmed-only consolidation, pending branches, absent flavor distinction, history, row-lock concurrency and transaction rollback');
+
+  // --- Surtido obligatorio al confirmar ---
+  const sinSurtido = await prisma.sucursal.create({ data: { nombre: `DB ${suffix} Sin surtido` } });
+  branchIds.push(sinSurtido.id);
+  const vacio = await service.guardar({ fecha: '2100-01-09', sucursalId: sinSurtido.id, turno: matutino, detalles: [] });
+  reportIds.push(vacio.id);
+  await expectReject(service.confirmar(vacio.id), /no tiene sabores configurados/, 'Sucursal sin surtido');
+  await expectReject(service.guardar({ fecha: '2100-01-09', sucursalId: sinSurtido.id, turno: matutino, detalles: [{ saborId: fresa.id, litros: '1' }] }), /surtido/, 'Sabor fuera del surtido');
+  const incompleto = await service.guardar({ fecha: '2100-01-09', sucursalId: centro.id, turno: matutino, detalles: [{ saborId: fresa.id, litros: '1' }] });
+  reportIds.push(incompleto.id);
+  await expectReject(service.confirmar(incompleto.id), /Faltan: .*Nuez/, 'Cierre incompleto');
+
+  // --- Corrección versionada ---
+  const fixtureUser = await prisma.usuarioInterno.create({ data: { nombre: `Verificador inventario ${suffix}`, username: `verificador-inv-${suffix}`, passwordHash: '!sin-acceso', activo: false } });
+  fixtureUserId = fixtureUser.id;
+  const actor = { id: fixtureUser.id, username: fixtureUser.username, nombre: fixtureUser.nombre, repartidorId: null, roles: ['ADMIN_GENERAL'], permissions: ['inventario-sucursales:correct'] };
+  const completo = (fresaLitros) => [{ saborId: fresa.id, litros: fresaLitros }, { saborId: nuez.id, litros: '2.5' }];
+  await expectReject(service.corregir(incompleto.id, { detalles: completo('1'), motivo: 'Prueba de borrador' }, actor), /Solo se corrigen cierres confirmados/, 'Borrador no corregible');
+  await expectReject(service.corregir(first.id, { detalles: [{ saborId: fresa.id, litros: '1' }], motivo: 'Conteo equivocado' }, actor), /Faltan/, 'Corrección incompleta');
+  await expectReject(service.corregir(first.id, { detalles: completo('1'), motivo: '  ' }, actor), /motivo/, 'Motivo vacío');
+  await expectReject(service.corregir(legacy.id, { detalles: completo('1'), motivo: 'Histórico sin turno' }, actor), /sin turno/, 'Histórico sin turno');
+  const corrected = await service.corregir(first.id, { detalles: completo('1.25'), motivo: 'Conteo equivocado de fresa' }, actor);
+  reportIds.push(corrected.id);
+  if (corrected.corrigeReporteId !== first.id || corrected.estado !== 'CONFIRMADO' || corrected.confirmadoPor?.id !== fixtureUser.id || corrected.motivoCorreccion !== 'Conteo equivocado de fresa') {
+    throw new Error('La corrección no creó una versión confirmada enlazada con actor y motivo');
+  }
+  const originalAfter = await prisma.reporteInventarioSucursal.findUniqueOrThrow({ where: { id: first.id }, include: { detalles: { orderBy: { saborId: 'asc' } } } });
+  if (originalAfter.estado !== 'SUSTITUIDO' || originalAfter.confirmadoPorId !== null || originalAfter.detalles.find((item) => item.saborId === fresa.id)?.litros.toString() !== '0' || originalAfter.detalles.find((item) => item.saborId === nuez.id)?.litros.toString() !== '2.5') {
+    throw new Error('El cierre original no quedó SUSTITUIDO con sus detalles y su autor intactos');
+  }
+  const afterSummary = await service.consultar(fecha, matutino);
+  if (afterSummary.sucursales.find((item) => item.sucursalId === centro.id)?.id !== corrected.id) throw new Error('La consulta no usa la versión vigente');
+  if (afterSummary.consolidado.find((item) => item.saborId === fresa.id)?.litros !== '7.75') throw new Error('El consolidado sumó la versión sustituida');
+  const view = await service.reporte(centro.id, fecha, matutino);
+  if (view.reporte?.id !== corrected.id || view.versionesAnteriores[0]?.id !== first.id || view.versionesAnteriores[0]?.corregidoPorReporteId !== corrected.id) {
+    throw new Error('El reporte no muestra la versión vigente y su historial');
+  }
+  await expectReject(service.corregir(first.id, { detalles: completo('3'), motivo: 'Segunda corrección' }, actor), /ya fue corregido/, 'Original sustituido');
+  await expectReject(service.confirmar(first.id), /sustituido/, 'Confirmar sustituido');
+  await expectReject(service.guardar({ fecha, sucursalId: centro.id, turno: matutino, detalles: completo('9') }), /confirmado/, 'Editar tras corrección');
+  const twoCurrent = await expectReject(prisma.reporteInventarioSucursal.create({ data: { sucursalId: centro.id, fecha: new Date(`${fecha}T00:00:00Z`), turno: matutino, estado: 'CONFIRMADO' } }), null, 'Dos reportes vigentes');
+  if (twoCurrent.code !== 'P2002') throw new Error('El índice parcial no bloqueó un segundo reporte vigente');
+  await expectReject(prisma.reporteInventarioSucursal.create({ data: { sucursalId: norte.id, fecha: new Date('2100-01-10T00:00:00Z'), turno: matutino, estado: 'CONFIRMADO', corrigeReporteId: northDraft.id } }), /correccion_check/, 'Corrección sin motivo');
+  const raceFix = await Promise.allSettled([
+    service.corregir(corrected.id, { detalles: completo('2'), motivo: 'Carrera A' }, actor),
+    service.corregir(corrected.id, { detalles: completo('3'), motivo: 'Carrera B' }, actor),
+  ]);
+  const raceFixed = raceFix.filter((item) => item.status === 'fulfilled');
+  if (raceFixed.length !== 1) throw new Error(`Dos correcciones simultáneas de la misma versión: ${raceFixed.length} aceptadas`);
+  reportIds.push(raceFixed[0].value.id);
+  if (await prisma.reporteInventarioSucursal.count({ where: { sucursalId: centro.id, fecha: new Date(`${fecha}T00:00:00Z`), turno: matutino, estado: { not: 'SUSTITUIDO' } } }) !== 1) {
+    throw new Error('La carrera de correcciones dejó más de una versión vigente');
+  }
+
+  console.log('PASS: surtido obligatorio, corrección versionada con historial, índice de vigencia y carrera de correcciones; PostgreSQL exact Decimal values, explicit zeros, duplicate/negative validation, unique branch/date/shift, independent shifts, editable drafts, immutable confirmation, confirmed-only consolidation, pending branches, absent flavor distinction, history, row-lock concurrency and transaction rollback');
 } finally {
-  await prisma.detalleInventarioSucursal.deleteMany({ where: { reporteId: { in: reportIds } } });
-  await prisma.reporteInventarioSucursal.deleteMany({ where: { id: { in: reportIds } } });
+  const fixtureReports = { OR: [{ id: { in: reportIds } }, { sucursalId: { in: branchIds } }] };
+  await prisma.detalleInventarioSucursal.deleteMany({ where: { reporte: fixtureReports } });
+  // Las correcciones referencian a la versión anterior con RESTRICT: se borra desde la versión más reciente.
+  for (;;) {
+    const removed = await prisma.reporteInventarioSucursal.deleteMany({ where: { ...fixtureReports, corregidoPor: { is: null } } });
+    if (!removed.count) break;
+  }
+  await prisma.stockObjetivoSucursal.deleteMany({ where: { sucursalId: { in: branchIds } } });
+  if (fixtureUserId) await prisma.usuarioInterno.delete({ where: { id: fixtureUserId } });
   await prisma.sucursal.deleteMany({ where: { id: { in: branchIds } } });
   await prisma.sabor.deleteMany({ where: { id: { in: flavorIds } } });
   await prisma.$disconnect();

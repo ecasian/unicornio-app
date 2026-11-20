@@ -72,6 +72,7 @@ describe('permission matrix', () => {
     ['POST', '/api/inventario-sucursales/cierre/abrir', 'inventario-sucursales:manage'],
     ['PUT', '/api/inventario-sucursales/reportes', 'inventario-sucursales:manage'],
     ['POST', '/api/inventario-sucursales/reportes/4/confirmacion', 'inventario-sucursales:manage'],
+    ['POST', '/api/inventario-sucursales/reportes/4/correcciones', 'inventario-sucursales:correct'],
     ['GET', '/api/propuestas-abastecimiento', 'abastecimiento:read'],
     ['GET', '/api/propuestas-abastecimiento/4', 'abastecimiento:read'],
     ['POST', '/api/propuestas-abastecimiento', 'abastecimiento:manage'],

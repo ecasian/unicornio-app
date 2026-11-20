@@ -10,6 +10,7 @@ const service = {
   reporte: vi.fn(async (sucursalId: number, fecha: string, turno: string) => ({ fecha, reporte: { id: 1, sucursalId, turno } })),
   guardar: vi.fn(async (data: unknown) => data),
   confirmar: vi.fn(async (id: number) => ({ id, estado: 'CONFIRMADO' })),
+  corregir: vi.fn(async (id: number) => ({ id: id + 1, estado: 'CONFIRMADO', corrigeReporteId: id })),
   consultar: vi.fn(async (fecha: string | undefined, turno: string) => ({ fecha: fecha ?? '2026-11-06', turno, timezone: 'America/Mexico_City', sucursalesPendientes: [], sucursales: [], consolidado: [] })),
 };
 
@@ -70,5 +71,21 @@ describe('Inventario sucursales HTTP contract', () => {
     expect((await fetch(`${base}/reporte?fecha=2026-11-06`)).status).toBe(400);
     expect((await fetch(`${base}/reportes/17/confirmacion`, { method: 'POST' })).status).toBe(201);
     expect(service.confirmar).toHaveBeenCalledWith(17, undefined, undefined);
+  });
+
+  it('validates corrections: complete decimal rows and a reason, routed by report id', async () => {
+    const post = (body: unknown) => fetch(`${base}/reportes/17/correcciones`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const valid = { detalles: [{ saborId: 8, litros: '0' }, { saborId: 9, litros: '2.5' }], motivo: 'Se escaneó el QR de otra sucursal' };
+    expect((await post(valid)).status).toBe(201);
+    expect(service.corregir).toHaveBeenCalledWith(17, valid, undefined);
+    for (const body of [
+      { detalles: valid.detalles },
+      { ...valid, motivo: 'no' },
+      { ...valid, motivo: 'x'.repeat(501) },
+      { ...valid, detalles: [{ saborId: 8, litros: '-1' }] },
+      { ...valid, detalles: [{ saborId: 8, litros: '1' }, { saborId: 8, litros: '2' }] },
+      { ...valid, estado: 'BORRADOR' },
+    ]) expect((await post(body)).status).toBe(400);
+    expect(service.corregir).toHaveBeenCalledOnce();
   });
 });

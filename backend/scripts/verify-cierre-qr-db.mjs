@@ -16,6 +16,8 @@ if (process.env.PUBLIC_ORIGIN !== 'http://127.0.0.1:4174') throw new Error('PUBL
 
 const prisma = new PrismaService();
 await prisma.$connect();
+const branches = [];
+let sabor;
 try {
   const [{ database }] = await prisma.$queryRaw`SELECT current_database() AS database`;
   assert.equal(database, 'auth_rbac_audit_test');
@@ -30,12 +32,13 @@ try {
     employee = await auth.createUser({ nombre: 'DEMO Empleada QR', username, roles: ['CAPTURISTA_SUCURSAL'] }, admin.id);
   }
   assert.equal(employee.activo, true);
-  const branches = [];
-  for (const nombre of ['Carranza', 'San Fernando']) {
-    branches.push(await prisma.sucursal.upsert({ where: { nombre }, create: { nombre }, update: {}, select: { id: true, nombre: true } }));
+  const runId = randomUUID().slice(0, 8);
+  for (const nombre of [`Verificador QR ${runId} A`, `Verificador QR ${runId} B`]) {
+    branches.push(await prisma.sucursal.create({ data: { nombre }, select: { id: true, nombre: true } }));
   }
-  let sabor = await prisma.sabor.findFirst({ where: { nombre: 'Fresa DEMO QR' } });
-  sabor ??= await prisma.sabor.create({ data: { nombre: 'Fresa DEMO QR' } });
+  sabor = await prisma.sabor.create({ data: { nombre: `Fresa verificador QR ${runId}` } });
+  // El cierre exige el surtido de la sucursal: sabores activos con stock objetivo.
+  await prisma.stockObjetivoSucursal.createMany({ data: branches.map(({ id }) => ({ sucursalId: id, saborId: sabor.id, litros: '4' })) });
   const inviteId = randomUUID();
   const invite = await runWithAuditRequestContext({ requestId: inviteId, route: '/api/auth/invitations', method: 'POST', actorUserId: admin.id }, () => auth.createInvitation(employee.id, 60, admin.id, inviteId));
   const token = new URL(invite.url).searchParams.get('token');
@@ -62,6 +65,7 @@ try {
   const login = await auth.login(username, pin, request, response);
   assert.equal(login.user.roles.includes('CAPTURISTA_SUCURSAL'), true);
   assert.equal(login.user.permissions.includes('inventario-sucursales:read'), false);
+  const latestSession = () => prisma.sesion.findFirstOrThrow({ where: { usuarioId: employee.id, revokedAt: null, equipoPersonalId: { not: null } }, orderBy: { createdAt: 'desc' } });
   const session = await prisma.sesion.findFirstOrThrow({ where: { usuarioId: employee.id, revokedAt: null, equipoPersonalId: { not: null } }, orderBy: { createdAt: 'desc' } });
   let year = 2030;
   while (year < 2100 && await prisma.reporteInventarioSucursal.count({ where: { OR: [
@@ -90,6 +94,29 @@ try {
   assert.equal(second.fecha, `${year}-11-20`);
   const next = await nextInventory.guardar({ sucursalId: branches[1].id, fecha: second.fecha, turno: 'MATUTINO', detalles: [{ saborId: sabor.id, litros: '0' }] }, undefined, relogin.user, secondSession.id);
   assert.equal((await nextInventory.confirmar(next.id, relogin.user, secondSession.id)).confirmadoPor.id, employee.id);
+  // Un cierre por fecha y turno: ya cerró el matutino de este día en la sucursal B; no puede cerrarlo también en A.
+  const third = await auth.login(username, pin, request, response);
+  const thirdSession = await latestSession();
+  await assert.rejects(nextInventory.abrirCierre(branches[0].id, 'MATUTINO', third.user, thirdSession.id), /Ya confirmaste el cierre matutino/);
+  // Sí puede doblar turno: el vespertino del mismo día.
+  const doble = await nextInventory.abrirCierre(branches[1].id, 'VESPERTINO', third.user, thirdSession.id);
+  const dobleDraft = await nextInventory.guardar({ sucursalId: branches[1].id, fecha: doble.fecha, turno: 'VESPERTINO', detalles: [{ saborId: sabor.id, litros: '1.5' }] }, undefined, third.user, thirdSession.id);
+  assert.equal((await nextInventory.confirmar(dobleDraft.id, third.user, thirdSession.id)).confirmadoPor.id, employee.id);
+  // Defensa en la confirmación: dos sesiones abiertas en sucursales distintas para el mismo turno; solo una confirma.
+  process.env.LOCAL_DEMO_DATE = `${year}-11-21`;
+  const dayThree = new InventarioSucursalesService(prisma, config);
+  const fourth = await auth.login(username, pin, request, response);
+  const fourthSession = await latestSession();
+  const openA = await dayThree.abrirCierre(branches[0].id, 'MATUTINO', fourth.user, fourthSession.id);
+  const draftA = await dayThree.guardar({ sucursalId: branches[0].id, fecha: openA.fecha, turno: 'MATUTINO', detalles: [{ saborId: sabor.id, litros: '2' }] }, undefined, fourth.user, fourthSession.id);
+  const fifth = await auth.login(username, pin, request, response);
+  const fifthSession = await latestSession();
+  assert.notEqual(fifthSession.id, fourthSession.id);
+  const openB = await dayThree.abrirCierre(branches[1].id, 'MATUTINO', fifth.user, fifthSession.id);
+  const draftB = await dayThree.guardar({ sucursalId: branches[1].id, fecha: openB.fecha, turno: 'MATUTINO', detalles: [{ saborId: sabor.id, litros: '3' }] }, undefined, fifth.user, fifthSession.id);
+  await dayThree.confirmar(draftA.id, fourth.user, fourthSession.id);
+  await assert.rejects(dayThree.confirmar(draftB.id, fifth.user, fifthSession.id), /Ya confirmaste el cierre matutino/);
+  assert.equal((await prisma.reporteInventarioSucursal.findUniqueOrThrow({ where: { id: draftB.id } })).estado, 'BORRADOR');
   const personalDevice = await prisma.equipoPersonal.findFirstOrThrow({ where: { usuarioId: employee.id, revocadoAt: null }, orderBy: { id: 'desc' } });
   await auth.revokePersonalDevice(personalDevice.id, admin.id);
   assert.ok((await prisma.sesion.findUniqueOrThrow({ where: { id: secondSession.id } })).revokedAt);
@@ -97,7 +124,16 @@ try {
   // La cuenta temporal sale del listado de Cuentas y permisos; su identidad queda para auditoría.
   await auth.setUserActive(employee.id, false, admin.id);
   await auth.removeInactiveUser(employee.id, admin.id);
-  process.stdout.write('QR_DB_PASS: invitation preview, single use, expiry, old device rejection, personal PIN, two dates/branches, scope, duplicate, actor and revocation\n');
+  process.stdout.write('QR_DB_PASS: one closure per employee/date/shift, double shift allowed, confirmation-time guard; invitation preview, single use, expiry, old device rejection, personal PIN, two dates/branches, scope, duplicate, actor and revocation\n');
 } finally {
+  // Limpieza de los datos propios de la corrida; la auditoría append-only se conserva.
+  if (branches.length) {
+    const branchIds = branches.map(({ id }) => id);
+    await prisma.detalleInventarioSucursal.deleteMany({ where: { reporte: { sucursalId: { in: branchIds } } } });
+    await prisma.reporteInventarioSucursal.deleteMany({ where: { sucursalId: { in: branchIds } } });
+    await prisma.stockObjetivoSucursal.deleteMany({ where: { sucursalId: { in: branchIds } } });
+    await prisma.sucursal.deleteMany({ where: { id: { in: branchIds } } });
+  }
+  if (sabor) await prisma.sabor.delete({ where: { id: sabor.id } });
   await prisma.$disconnect();
 }

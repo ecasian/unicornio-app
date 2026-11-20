@@ -29,6 +29,7 @@
     "verify:stock-objetivo-sucursales-db": "prisma generate && npm run build && node scripts/verify-stock-objetivo-sucursales-db.mjs",
     "verify:propuesta-abastecimiento-db": "prisma generate && npm run build && node scripts/verify-propuesta-abastecimiento-db.mjs",
     "verify:abastecimiento-sucursales-db": "prisma generate && npm run build && node scripts/verify-abastecimiento-sucursales-db.mjs",
+    "verify:cierre-qr-db": "prisma generate && npm run build && node scripts/verify-cierre-qr-db.mjs",
     "verify:yogurt-base-db": "prisma generate && npm run build && node scripts/verify-yogurt-base-db.mjs",
     "seed:staging": "node scripts/seed-staging.mjs"
   },

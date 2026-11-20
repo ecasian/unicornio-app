@@ -23,7 +23,8 @@ try {
   const auth = new AuthService(prisma, config);
   const admin = await prisma.usuarioInterno.findFirst({ where: { activo: true, roles: { some: { rol: { codigo: 'ADMIN_GENERAL' } } } }, select: { id: true } });
   assert.ok(admin, 'Se requiere un administrador DEMO existente');
-  const username = 'demo-qr-empleada';
+  // Cuenta propia por corrida: la cuenta DEMO fija puede estar desactivada o eliminada por pruebas manuales.
+  const username = `verificador-qr-${randomUUID().slice(0, 8)}`;
   let employee = await prisma.usuarioInterno.findUnique({ where: { username }, select: { id: true, activo: true } });
   if (!employee) {
     employee = await auth.createUser({ nombre: 'DEMO Empleada QR', username, roles: ['CAPTURISTA_SUCURSAL'] }, admin.id);
@@ -93,6 +94,9 @@ try {
   await auth.revokePersonalDevice(personalDevice.id, admin.id);
   assert.ok((await prisma.sesion.findUniqueOrThrow({ where: { id: secondSession.id } })).revokedAt);
   assert.equal(await prisma.eventoAuditoria.count({ where: { requestId: activationId, accion: 'MUTATION_SUCCEEDED' } }), 1);
+  // La cuenta temporal sale del listado de Cuentas y permisos; su identidad queda para auditoría.
+  await auth.setUserActive(employee.id, false, admin.id);
+  await auth.removeInactiveUser(employee.id, admin.id);
   process.stdout.write('QR_DB_PASS: invitation preview, single use, expiry, old device rejection, personal PIN, two dates/branches, scope, duplicate, actor and revocation\n');
 } finally {
   await prisma.$disconnect();

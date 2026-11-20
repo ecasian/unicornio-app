@@ -13,10 +13,10 @@ import { YogurtBasePage } from '../modules/yogurt-base/YogurtBasePage';
 import { StockObjetivoSucursalPage } from '../modules/sucursales/StockObjetivoSucursalPage';
 import { PropuestaAbastecimientoPage } from '../modules/propuesta-abastecimiento/PropuestaAbastecimientoPage';
 import { AbastecimientoSucursalesPage } from '../modules/abastecimiento-sucursales/AbastecimientoSucursalesPage';
-import { AdminUsersPage } from '../modules/auth/AdminUsersPage';
-import { AuditPage } from '../modules/auth/AuditPage';
+import { AdminUsersPage } from '../modules/autenticacion/AdminUsersPage';
+import { AuditPage } from '../modules/autenticacion/AuditPage';
 import { AuthenticatedLayout, HomePage, LoginPage, RouteNotFound } from './AuthPages';
-import { ActivatePage } from '../modules/auth/ActivatePage';
+import { ActivatePage } from '../modules/autenticacion/ActivatePage';
 import { CierreComprobantePage, CierreQrPage } from '../modules/inventario-sucursales/CierreQrPage';
 import { QrSheetsPage } from '../modules/inventario-sucursales/QrSheetsPage';
 

@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../db/prisma.service.js';
 import { CreateRepartidorDto } from './dto/create-repartidor.dto.js';
 import { UpdateRepartidorDto } from './dto/update-repartidor.dto.js';
-import { recordMutationSucceededInTransaction } from '../auth/audit-transaction.js';
+import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 
 @Injectable()
 export class RepartidoresService {

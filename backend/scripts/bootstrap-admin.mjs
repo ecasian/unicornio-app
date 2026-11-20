@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import process, { stdin, stdout } from 'node:process';
 import { PrismaClient } from '@prisma/client';
-import { hashPassword } from '../dist/modules/auth/password-hasher.js';
+import { hashPassword } from '../dist/modules/autenticacion/password-hasher.js';
 
 async function readMasked(label) {
   if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') throw new Error('El bootstrap requiere una terminal interactiva para capturar contraseñas sin mostrarlas.');

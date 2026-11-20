@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../db/prisma.service.js';
-import { recordMutationSucceededInTransaction } from '../auth/audit-transaction.js';
+import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { CreateSaborDto } from './dto/create-sabor.dto.js';
 import { ReplaceSaborPresentacionesDto } from './dto/replace-sabor-presentaciones.dto.js';
 import { UpdateSaborDto } from './dto/update-sabor.dto.js';

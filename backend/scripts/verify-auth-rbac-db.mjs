@@ -1,8 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { PrismaClient } from '@prisma/client';
-import { hashPassword, verifyPassword } from '../dist/modules/auth/password-hasher.js';
-import { recordMutationSucceededInTransaction, runWithAuditRequestContext } from '../dist/modules/auth/audit-transaction.js';
+import { hashPassword, verifyPassword } from '../dist/modules/autenticacion/password-hasher.js';
+import { recordMutationSucceededInTransaction, runWithAuditRequestContext } from '../dist/modules/autenticacion/audit-transaction.js';
 import { ClientesService } from '../dist/modules/clientes/clientes.service.js';
 import { CatalogoService } from '../dist/modules/catalogo/catalogo.service.js';
 import { RepartidoresService } from '../dist/modules/repartidores/repartidores.service.js';

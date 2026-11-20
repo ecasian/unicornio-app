@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Cliente, Prisma, SaborPresentacion } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
-import { recordMutationSucceededInTransaction } from '../auth/audit-transaction.js';
+import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { ReplaceStockObjetivoDto } from './dto/replace-stock-objetivo.dto.js';
 
 const details = {

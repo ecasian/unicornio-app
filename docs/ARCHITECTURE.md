@@ -2,6 +2,21 @@
 
 ## Alcance y estructura
 
+### Convención de idioma
+
+Los módulos internos del dominio usan nombres en español; por ejemplo,
+`backend/src/modules/autenticacion` y
+`frontend/src/modules/autenticacion`. La API pública conserva `/api/auth`,
+los permisos `auth:*`, el evento `auth:expired` y las variables `AUTH_*` por
+compatibilidad con clientes y configuración existentes. También se conservan
+los nombres de comandos `auth:*`, archivos de scripts y carpetas de migraciones
+ya publicados: cambiarlos requiere una migración coordinada de consumidores,
+automatizaciones o historial. Los nombres TypeScript exportados `AuthModule`,
+`AuthService` y `AuthenticatedUser` también se conservan temporalmente; cambiar
+esos símbolos requiere actualizar los módulos y pruebas que los importan. Las
+rutas visibles son `/login`; cerrar sesión es una acción autenticada, no una
+ruta pública.
+
 Aplicación web modular, con frontend y backend separados, API REST y una base
 PostgreSQL. Las vistas Administrador y Repartidor utilizan las mismas reglas de
 dominio del backend. El MVP original no autenticaba; el slice

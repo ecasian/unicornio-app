@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { ConfigService } from '@nestjs/config';
 import { EstadoInventarioSucursal, Prisma, TurnoInventarioSucursal } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
-import { recordMutationSucceededInTransaction } from '../auth/audit-transaction.js';
+import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { resolveBusinessDate, DEFAULT_BUSINESS_TIMEZONE } from '../produccion/business-date.js';
 import { ReemplazarStockObjetivoSucursalDto } from './dto.js';
 

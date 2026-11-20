@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { EstadoInventarioSucursal, EstadoPropuestaAbastecimiento, Prisma, PrismaClient, TurnoInventarioSucursal } from '@prisma/client';
 import { AppModule } from '../dist/app.module.js';
+import { createVerifierSession } from './verifier-session.mjs';
 import { loadPropuestaSources } from '../dist/modules/propuesta-abastecimiento/propuesta-abastecimiento.source.js';
 
 const prisma = new PrismaClient();
@@ -14,10 +15,11 @@ const saborIds = [];
 const reporteIds = [];
 const propuestaIds = [];
 let app;
+let verifier;
 let base;
 
 async function api(path) {
-  const response = await globalThis.fetch(`${base}${path}`);
+  const response = await verifier.fetch(`${base}${path}`);
   return { status: response.status, data: await response.json() };
 }
 
@@ -114,6 +116,7 @@ try {
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   await app.listen(0, '127.0.0.1');
+  verifier = await createVerifierSession(prisma, 'consolidado');
   base = `http://127.0.0.1:${app.getHttpServer().address().port}/api`;
 
   const response = await api(`/abastecimiento-sucursales/resumen?fecha=${summaryDate}`);
@@ -172,6 +175,7 @@ try {
   globalThis.console.log('PASS: latest version only; confirmed/current decisions; draft and obsolete exclusion; Decimal and explicit zero; absent decision; inactive branch/history; local BUSINESS_TIMEZONE default; invalid date; read-only module integrity');
 } finally {
   if (app) await app.close();
+  if (verifier) await verifier.close();
   if (propuestaIds.length) {
     await prisma.detallePropuestaAbastecimiento.deleteMany({ where: { propuestaId: { in: propuestaIds } } });
     await prisma.propuestaAbastecimiento.deleteMany({ where: { id: { in: propuestaIds } } });

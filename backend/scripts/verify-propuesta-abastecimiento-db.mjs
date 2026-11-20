@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { Prisma, PrismaClient, TurnoInventarioSucursal } from '@prisma/client';
 import { AppModule } from '../dist/app.module.js';
+import { createVerifierSession } from './verifier-session.mjs';
 
 const prisma = new PrismaClient();
 const suffix = randomUUID().slice(0, 8);
@@ -12,10 +13,11 @@ let sucursal;
 let sabores = [];
 let reporte;
 let app;
+let verifier;
 let base;
 
 async function api(path, method = 'GET', body) {
-  const response = await globalThis.fetch(`${base}${path}`, {
+  const response = await verifier.fetch(`${base}${path}`, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -52,6 +54,7 @@ try {
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   await app.listen(0, '127.0.0.1');
+  verifier = await createVerifierSession(prisma, 'propuesta');
   const address = app.getHttpServer().address();
   base = `http://127.0.0.1:${address.port}/api`;
   assert.equal((await api('/propuestas-abastecimiento')).status, 400);
@@ -152,6 +155,7 @@ try {
   globalThis.console.log('PASS: exact source snapshot, decimal suggestions, SIN DATOS manual decision, stale-source 409, recalculation/versioning, confirmation immutability, rollback and PostgreSQL concurrency');
 } finally {
   if (app) await app.close();
+  if (verifier) await verifier.close();
   if (sucursal) {
     const proposals = await prisma.propuestaAbastecimiento.findMany({ where: { sucursalId: sucursal.id }, select: { id: true } });
     if (proposals.length) await prisma.detallePropuestaAbastecimiento.deleteMany({ where: { propuestaId: { in: proposals.map(({ id }) => id) } } });

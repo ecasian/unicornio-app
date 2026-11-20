@@ -271,8 +271,7 @@ topología de staging deberá mantenerlo accesible solo desde el proxy privado.
 
 | Rol | Acceso |
 | --- | --- |
-| `ADMIN_GENERAL` | Todos los permisos; puede administrar usuarios y roles, y consultar auditoría. |
-| `ADMIN_SUCURSALES` | Lectura/gestión de sucursales, inventarios por turno y propuestas de abastecimiento. |
+| `ADMIN_GENERAL` | Rol de los dueños: todos los permisos, incluida la gestión de sucursales, inventarios y abastecimiento; administra usuarios y roles y consulta auditoría. `ADMIN_SUCURSALES` se retiró y sus cuentas pasaron a este rol. |
 | `CAPTURISTA_SUCURSAL` | Captura y consulta de inventario por turno de su sucursal asignada. Acceso individual con PIN en navegador autorizado. |
 | `REPARTIDOR` | Lectura de clientes, catálogo y stock objetivo de clientes; registrar visitas y existencias; solo el `Repartidor` asignado a su usuario. |
 | `OPERADOR_PRODUCCION` | Lectura/registro de Producción y YogurtBase; lectura de catálogo, sucursales, inventarios y abastecimiento aprobado. |

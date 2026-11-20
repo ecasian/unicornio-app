@@ -24,9 +24,10 @@ try {
 
   const roles = await prisma.rol.findMany({ include: { permisos: true } });
   const roleCodes = new Set(roles.map((role) => role.codigo));
-  for (const code of ['ADMIN_GENERAL', 'ADMIN_SUCURSALES', 'REPARTIDOR', 'OPERADOR_PRODUCCION']) {
+  for (const code of ['ADMIN_GENERAL', 'REPARTIDOR', 'OPERADOR_PRODUCCION', 'CAPTURISTA_SUCURSAL']) {
     if (!roleCodes.has(code)) throw new Error(`Falta rol ${code}`);
   }
+  if (roleCodes.has('ADMIN_SUCURSALES')) throw new Error('ADMIN_SUCURSALES debe estar retirado; ADMIN_GENERAL concentra la administración.');
   const admin = roles.find((role) => role.codigo === 'ADMIN_GENERAL');
   const permissions = await prisma.permiso.count();
   if (!admin || admin.permisos.length !== permissions) throw new Error('ADMIN_GENERAL no tiene la matriz completa de permisos.');

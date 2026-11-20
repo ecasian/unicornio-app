@@ -43,7 +43,7 @@ try {
   const items = (uno, medio) => presentaciones.map((p) => ({ saborId: sabor.id, presentacionId: p.id,
     cantidad: p.litrosEquivalentes === 1 ? uno : medio }));
   const send = (url, body) => verifier.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const create = (existencias) => send(base, { repartidorId: repartidor.id, visitaClienteId: visita.id, existencias });
+  const create = (existencias, visitaClienteId = visita.id) => send(base, { repartidorId: repartidor.id, visitaClienteId, existencias });
   const correct = (id, existencias) => send(`${base}/${id}/correcciones`, { existencias });
   const expectCreated = async (response) => { const body = await response.json(); assert.equal(response.status, 201, JSON.stringify(body)); return body; };
   const order = async (id) => prisma.pedidoProduccion.findUniqueOrThrow({ where: { id }, include: { detalles: true, movimiento: true } });
@@ -109,7 +109,9 @@ try {
   assert.equal(legacyOrder.estado, 'VIGENTE', 'Los pedidos históricos tienen el estado por defecto');
   assert.equal((await verifier.fetch(`${base}/${legacy.id}`).then((r) => r.json())).pedidoProduccion.estado, 'VIGENTE');
 
-  const raceBase = await expectCreated(await create(items(10, 6)));
+  // Una visita admite un solo levantamiento original: la carrera parte de una llegada nueva.
+  const raceVisit = await prisma.visitaCliente.create({ data: { clienteId: cliente.id, repartidorId: repartidor.id } });
+  const raceBase = await expectCreated(await create(items(10, 6), raceVisit.id));
   let releaseLock;
   let lockReady;
   const held = new Promise((resolve) => { releaseLock = resolve; });

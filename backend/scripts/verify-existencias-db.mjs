@@ -166,6 +166,19 @@ try {
   assert.equal(registro.requiereProduccion, true);
   assert.equal(registro.pedidoProduccion.detalles[0].cantidadSugerida, 6);
   assert.equal((await verifier.fetch(`${base}/${registro.id}`)).status, 200);
+  const duplicate = await post(allZero);
+  assert.equal(duplicate.status, 409, 'Una visita admite un solo levantamiento original');
+  assert.equal(await prisma.registroExistencias.count({ where: { clienteId } }), 1, 'El reintento no crea otro snapshot');
+  assert.equal(await prisma.pedidoProduccion.count({ where: { clienteId } }), 1, 'El reintento no crea otro pedido');
+  await assert.rejects(prisma.registroExistencias.create({ data: { clienteId, repartidorId, visitaClienteId: visitaId } }),
+    (error) => { assert.equal(error.code, 'P2002', 'Índice único parcial de levantamiento original'); return true; });
+  const staleVisit = await prisma.visitaCliente.create({ data: { clienteId, repartidorId, llegadaAt: new Date(Date.now() - 2 * 86_400_000) } });
+  assert.equal((await post(allZero, staleVisit.id)).status, 409, 'Una llegada de otro día no admite levantamiento');
+  assert.equal(await prisma.registroExistencias.count({ where: { clienteId } }), 1, 'La llegada vieja no crea snapshot');
+  await prisma.visitaCliente.delete({ where: { id: staleVisit.id } });
+  // Cada levantamiento original posterior requiere su propia llegada.
+  const nextVisit = async () => { visitaId = (await prisma.visitaCliente.create({ data: { clienteId, repartidorId } })).id; };
+  await nextVisit();
   assert.equal(await prisma.detalleExistencias.count({ where: { registroExistenciasId: registro.id } }), 2);
   assert.equal(await prisma.movimientoBitacora.count({ where: { registroExistenciasId: registro.id } }), 1);
 
@@ -269,6 +282,7 @@ try {
   assert.equal(noOrderResponse.status, 201);
   const noOrder = await noOrderResponse.json();
   assert.equal(noOrder.requiereProduccion, false);
+  await nextVisit();
   assert.equal(noOrder.pedidoProduccion, null);
   assert.equal(await prisma.pedidoProduccion.count({ where: { registroExistenciasId: noOrder.id } }), 0);
 
@@ -306,6 +320,11 @@ try {
     orderFunctionCreated = false;
   }
 
+  await nextVisit();
+  const racers = await Promise.all([post(allZero), post(allZero)]);
+  assert.deepEqual(racers.map((response) => response.status).sort(), [201, 409], 'Dos POST simultáneos de una visita: uno crea y el otro recibe 409');
+  assert.equal(await prisma.registroExistencias.count({ where: { clienteId, visitaClienteId: visitaId } }), 1, 'La carrera deja un solo snapshot');
+  assert.equal(await prisma.pedidoProduccion.count({ where: { registroExistencias: { visitaClienteId: visitaId } } }), 1, 'La carrera deja un solo pedido');
   console.log('Existencias y PedidoProduccion verificados en PostgreSQL real: cálculo, ausencia de pedido vacío, unicidad, FK, CHECK y rollback.');
 } catch (error) {
   console.error(error);

@@ -7,6 +7,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../dist/app.module.js';
 import { PrismaService } from '../dist/db/prisma.service.js';
+import { createVerifierSession } from './verifier-session.mjs';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE } from '../dist/modules/stock-objetivo/stock-objetivo.service.js';
 
 const app = await NestFactory.create(AppModule, { logger: ['error'] });
@@ -27,10 +28,12 @@ const orderFunctionName = `verify_pedido_fail_${suffix}`;
 let orderTriggerTable;
 let orderFunctionCreated = false;
 
+let verifier;
 try {
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   await app.listen(0, '127.0.0.1');
+  verifier = await createVerifierSession(prisma, 'existencias');
   const port = app.getHttpServer().address().port;
   const presentations = await prisma.presentacion.findMany();
   const litro = presentations.find((item) => item.litrosEquivalentes === 1);
@@ -55,7 +58,7 @@ try {
   const base = `http://127.0.0.1:${port}/api/clientes/${clienteId}/registros-existencias`;
   const visitasUrl = `http://127.0.0.1:${port}/api/clientes/${clienteId}/visitas`;
   const beforeArrival = Date.now();
-  const arrivalResponse = await globalThis.fetch(visitasUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const arrivalResponse = await verifier.fetch(visitasUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ repartidorId }) });
   assert.equal(arrivalResponse.status, 201, 'La llegada debe responder 201');
   const visita = await arrivalResponse.json();
@@ -69,15 +72,15 @@ try {
     (error) => { assert.equal(error.code, 'P2003', 'FK de Cliente en VisitaCliente'); return true; });
   await assert.rejects(prisma.visitaCliente.create({ data: { clienteId, repartidorId: -1 } }),
     (error) => { assert.equal(error.code, 'P2003', 'FK de Repartidor en VisitaCliente'); return true; });
-  assert.equal((await globalThis.fetch(visitasUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  assert.equal((await verifier.fetch(visitasUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ repartidorId, llegadaAt: '2000-01-01T00:00:00.000Z' }) })).status, 400);
   const item = (presentacionId, cantidad) => ({ saborId, presentacionId, cantidad });
-  const post = (existencias, visit = visitaId) => globalThis.fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const post = (existencias, visit = visitaId) => verifier.fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ repartidorId, visitaClienteId: visit, existencias }) });
   const allZero = [item(litro.id, 0), item(medio.id, 0)];
 
   const surtidoUrl = `http://127.0.0.1:${port}/api/clientes/${clienteId}/surtido-operativo`;
-  const concurrentReads = await Promise.all(Array.from({ length: 40 }, () => globalThis.fetch(surtidoUrl)));
+  const concurrentReads = await Promise.all(Array.from({ length: 40 }, () => verifier.fetch(surtidoUrl)));
   for (const response of concurrentReads) {
     assert.equal(response.status, 200, 'Las lecturas concurrentes del surtido no deben agotar transacciones');
     assert.equal((await response.json()).length, 2);
@@ -134,7 +137,7 @@ try {
   }
 
   assert.equal((await post([item(litro.id, 1)])).status, 400, 'Snapshot incompleto');
-  assert.equal((await globalThis.fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  assert.equal((await verifier.fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ repartidorId, existencias: allZero }) })).status, 400, 'Nueva escritura sin visita');
   assert.equal((await post(allZero, visitaId + 999999)).status, 404, 'Visita inexistente');
   const anotherClient = await prisma.cliente.create({ data: { nombre: `Visita ajena ${suffix}`, celular: '0000000000',
@@ -162,7 +165,7 @@ try {
   assert.equal(registro.movimiento.tipo, 'REGISTRO_EXISTENCIAS');
   assert.equal(registro.requiereProduccion, true);
   assert.equal(registro.pedidoProduccion.detalles[0].cantidadSugerida, 6);
-  assert.equal((await globalThis.fetch(`${base}/${registro.id}`)).status, 200);
+  assert.equal((await verifier.fetch(`${base}/${registro.id}`)).status, 200);
   assert.equal(await prisma.detalleExistencias.count({ where: { registroExistenciasId: registro.id } }), 2);
   assert.equal(await prisma.movimientoBitacora.count({ where: { registroExistenciasId: registro.id } }), 1);
 
@@ -171,7 +174,7 @@ try {
   } }), { code: 'P2002' });
   // Cabecera distinta: la inserción no puede fallar por la PK compuesta anterior.
   const registroCheck = await prisma.registroExistencias.create({ data: { clienteId, repartidorId } });
-  const historical = await globalThis.fetch(`${base}/${registroCheck.id}`);
+  const historical = await verifier.fetch(`${base}/${registroCheck.id}`);
   assert.equal(historical.status, 200, 'Un snapshot histórico sin visita debe poder consultarse');
   assert.equal((await historical.json()).visitaClienteId, null);
   await assert.rejects(prisma.detalleExistencias.create({ data: {
@@ -330,5 +333,6 @@ try {
   if (saborId) await prisma.sabor.delete({ where: { id: saborId } });
   if (repartidorId) await prisma.repartidor.delete({ where: { id: repartidorId } });
   if (clienteId) await prisma.cliente.delete({ where: { id: clienteId } });
+  await verifier?.close();
   await app.close();
 }

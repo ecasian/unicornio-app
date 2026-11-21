@@ -6,6 +6,7 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withCsrfMock } from '../../test-utils';
 import { CapturaInventarioPage } from './CapturaInventarioPage';
+import { CierreComprobantePage } from './CierreQrPage';
 import { ConsultaInventarioPage } from './ConsultaInventarioPage';
 
 let container: HTMLDivElement;
@@ -171,5 +172,21 @@ describe('Inventario por turno de sucursales UX', () => {
     expect(container.textContent).not.toContain('Nuez 0 L');
     expect(container.textContent).toContain('Solo incluye filas explícitas confirmadas');
     expect(container.textContent).toContain('Último inventario confirmado por sucursal');
+  });
+  it('shows the closure receipt with liters, clears the cache and survives a reload', async () => {
+    sessionStorage.clear();
+    const client = new QueryClient();
+    client.setQueryData(['auth', 'session'], { id: 1 });
+    const recibo = { sucursal: 'Carranza', turno: 'MATUTINO', fecha: '2026-11-20', confirmadoAt: '2026-11-20T16:00:00.000Z', detalles: [{ sabor: 'Fresa', litros: '3.5' }, { sabor: 'Nuez', litros: '0' }] };
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[{ pathname: '/cierre/comprobante', state: recibo }]}><CierreComprobantePage /></MemoryRouter></QueryClientProvider>));
+    await flush();
+    expect(container.textContent).toContain('Turno confirmado');
+    expect(container.textContent).toContain('Sucursal: Carranza');
+    expect(container.textContent).toContain('Fresa3.5 L');
+    expect(client.getQueryData(['auth', 'session'])).toBeUndefined();
+    await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><MemoryRouter key="recarga" initialEntries={['/cierre/comprobante']}><CierreComprobantePage /></MemoryRouter></QueryClientProvider>));
+    await flush();
+    expect(container.textContent).toContain('Sucursal: Carranza');
+    expect(container.textContent).not.toContain('Comprobante no disponible');
   });
 });

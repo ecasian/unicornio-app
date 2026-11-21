@@ -55,8 +55,11 @@ export function CapturaInventarioPage({ closure }: { closure?: Closure }) {
     onSuccess: (confirmed) => {
       setNotice('Inventario confirmado. El reporte queda inmutable.');
       if (closure) {
-        navigate('/cierre/comprobante', { replace: true, state: { sucursal: closure.sucursal, turno: closure.turno, confirmadoAt: confirmed.confirmadoAt } });
-        client.clear();
+        // El comprobante limpia la caché al montarse; limpiarla aquí haría que el layout pidiera la sesión ya revocada.
+        navigate('/cierre/comprobante', { replace: true, state: {
+          sucursal: closure.sucursal, turno: closure.turno, fecha: closure.fecha, confirmadoAt: confirmed.confirmadoAt,
+          detalles: confirmed.detalles.map(({ sabor, litros }) => ({ sabor, litros })),
+        } });
       } else {
         void client.invalidateQueries({ queryKey: reportKey });
         void client.invalidateQueries({ queryKey: ['inventario-sucursales', 'resumen'] });
@@ -98,10 +101,10 @@ export function CapturaInventarioPage({ closure }: { closure?: Closure }) {
               </select>
             </label>}
         </div>
-        {catalogs.data && <p className="mt-2 text-xs text-slate-500">Fecha inicial del servidor · {catalogs.data.timezone}</p>}
+        {catalogs.data && !closure && <p className="mt-2 text-xs text-slate-500">Fecha operativa según {catalogs.data.timezone}</p>}
         {selectedBranch && turno && <p className="mt-2 rounded bg-blue-50 p-3 text-sm text-blue-950">Horario informativo: {selectedBranch.horarios?.[turno] ?? 'No definido en los horarios de operación.'}. La captura permanece disponible fuera de horario.</p>}
-        {turno === 'MATUTINO' && <p className="mt-2 rounded bg-amber-50 p-3 text-sm text-amber-950">El turno matutino informa posible necesidad vespertina. El surtido extraordinario corresponde a otro slice.</p>}
-        {turno === 'VESPERTINO' && <p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">El turno vespertino informa el cierre para el día siguiente. No se calculan ventas comparando inventarios.</p>}
+        {!closure && turno === 'MATUTINO' && <p className="mt-2 rounded bg-amber-50 p-3 text-sm text-amber-950">El conteo matutino ayuda a anticipar lo que hará falta en la tarde.</p>}
+        {!closure && turno === 'VESPERTINO' && <p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">El conteo vespertino es la base del abastecimiento del día siguiente. No se calculan ventas comparando inventarios.</p>}
       </section>
       {(catalogs.isPending || (Boolean(sucursalId && turno) && report.isPending)) && <p role="status" className="rounded bg-white p-4">Cargando sucursales, sabores e inventario…</p>}
       {error && <div role="alert" className="rounded bg-red-100 p-4 text-red-900"><p>{error.message}</p><button type="button" onClick={() => { void catalogs.refetch(); void report.refetch(); }} className="mt-2 min-h-11 rounded bg-red-800 px-4 font-semibold text-white">Reintentar</button></div>}

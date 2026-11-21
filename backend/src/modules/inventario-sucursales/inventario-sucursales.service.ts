@@ -101,7 +101,7 @@ export class InventarioSucursalesService {
       select: { sucursal: { select: { nombre: true } } },
     });
     if (otro) {
-      throw new ConflictException(`Ya confirmaste el cierre ${turno.toLowerCase()} del ${fecha.toISOString().slice(0, 10)} en ${otro.sucursal.nombre}. Solo puedes cerrar un turno por día; puedes doblar turno con el otro horario.`);
+      throw new ConflictException(`Ya confirmaste el cierre ${turno.toLowerCase()} del ${fecha.toISOString().slice(0, 10)} en ${otro.sucursal.nombre}. Cada turno se cierra una sola vez por día; sí puedes doblar turno con el otro horario.`);
     }
   }
 

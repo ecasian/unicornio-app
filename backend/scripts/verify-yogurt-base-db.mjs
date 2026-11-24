@@ -96,6 +96,7 @@ try {
   const overview = await service.list('2100-01-03');
   const serviceSummary = overview.lotes.find((item) => item.id === serviceLot.id);
   if (serviceSummary?.litrosRestantes !== 0 || serviceSummary.litrosObtenidos !== 20.8) throw new Error('Service did not report remaining and conditioned output correctly');
+  await prisma.movimientoInventarioProduccion.deleteMany({ where: { acondicionamiento: { loteId: serviceLot.id } } });
   await prisma.acondicionamientoYogurtBase.deleteMany({ where: { loteId: serviceLot.id } });
   await prisma.loteYogurtBase.delete({ where: { id: serviceLot.id } });
   const concurrentLot = await service.createLot({ fechaElaboracion: '2100-01-04', cubetas10L: 2, cubetas6L: 0, cubetas4L: 0, litrosReales: 20 });
@@ -104,12 +105,14 @@ try {
     service.condition({ loteId: concurrentLot.id, saborId, claveSolicitud: randomUUID(), litrosConsumidos: 12, litrosObtenidos: 11.8 }),
   ]);
   if (actualServiceRace.filter((item) => item.status === 'fulfilled').length !== 1) throw new Error('Service allowed concurrent overprocessing');
+  await prisma.movimientoInventarioProduccion.deleteMany({ where: { acondicionamiento: { loteId: concurrentLot.id } } });
   await prisma.acondicionamientoYogurtBase.deleteMany({ where: { loteId: concurrentLot.id } });
   await prisma.loteYogurtBase.delete({ where: { id: concurrentLot.id } });
   await prisma.sabor.delete({ where: { id: natural.id } });
 
   console.log('PASS: PostgreSQL constraints, exact decimals, idempotency, row-lock concurrency, rollback, immutable history, service flow, partial transforms, overprocessing guard and Natural exclusion');
 } finally {
+  if (lotId) await prisma.movimientoInventarioProduccion.deleteMany({ where: { acondicionamiento: { loteId: lotId } } });
   if (lotId) await prisma.acondicionamientoYogurtBase.deleteMany({ where: { loteId: lotId } });
   if (lotId) await prisma.loteYogurtBase.deleteMany({ where: { id: lotId } });
   if (saborId) await prisma.sabor.deleteMany({ where: { id: saborId } });

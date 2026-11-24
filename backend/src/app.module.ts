@@ -16,6 +16,8 @@ import { InventarioSucursalesModule } from './modules/inventario-sucursales/inve
 import { StockObjetivoSucursalesModule } from './modules/stock-objetivo-sucursales/stock-objetivo-sucursales.module.js';
 import { PropuestaAbastecimientoModule } from './modules/propuesta-abastecimiento/propuesta-abastecimiento.module.js';
 import { AbastecimientoSucursalesModule } from './modules/abastecimiento-sucursales/abastecimiento-sucursales.module.js';
+import { InventarioProduccionModule } from './modules/inventario-produccion/inventario-produccion.module.js';
+import { TraspasosModule } from './modules/traspasos/traspasos.module.js';
 import { AuthModule } from './modules/autenticacion/auth.module.js';
 
 @Module({
@@ -41,6 +43,8 @@ import { AuthModule } from './modules/autenticacion/auth.module.js';
     StockObjetivoSucursalesModule,
     PropuestaAbastecimientoModule,
     AbastecimientoSucursalesModule,
+    InventarioProduccionModule,
+    TraspasosModule,
   ],
 })
 export class AppModule {}

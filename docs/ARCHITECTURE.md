@@ -205,6 +205,36 @@ entidades porque su resultado se calcula y no se persiste.
     valida al abrir el cierre y otra vez al confirmar; cuentan también sus
     cierres que después se sustituyeron por una corrección.
 
+## Inventario de producción y traspasos a sucursal
+
+- `MovimientoInventarioProduccion` es el libro de producto terminado de
+  producción en litros por sabor; el saldo es la suma de sus movimientos. Cada
+  movimiento referencia exactamente su origen: `CONTEO` (conteo físico),
+  `SABORIZADO` (acondicionamiento de YogurtBase), `TRASPASO_SALIDA` o
+  `AJUSTE_TRASPASO`. Las escrituras que leen o cambian saldos se serializan con
+  un advisory lock.
+- `ConteoProduccion` guarda, por sabor contado, el saldo del sistema y lo
+  contado; la diferencia se registra como movimiento. El primer conteo es el
+  inventario inicial. Los sabores no contados no cambian.
+- El saborizado suma `litrosObtenidos` en la misma transacción del
+  acondicionamiento; un reintento idempotente no duplica la entrada. Los
+  acondicionamientos anteriores a este slice no se acreditan: el conteo inicial
+  fija el punto de partida.
+- `TraspasoSucursal` se arma por sabor y formato (`CUBETA_10`, `CUBETA_6`,
+  `CUBETA_4`, `LITRO`). Al enviarlo se descuentan sus litros de producción; no
+  se envía más del saldo de cada sabor. La empleada lo recibe en
+  `/recepcion/:sucursalId` (QR de la hoja de la sucursal) registrando la
+  cantidad recibida de cada línea, incluso cero. Si todo coincide queda
+  `RECIBIDO`; si no, `CON_DIFERENCIA`.
+- Solo `ADMIN_GENERAL` (`traspasos:resolve`) resuelve una diferencia, con nota
+  obligatoria: `AJUSTAR_PRODUCCION` regresa a producción lo no recibido (o
+  descuenta lo recibido de más) y `PERDIDA` deja la diferencia registrada sin
+  ajustar. El traspaso queda `RESUELTO`.
+- Lo recibido es lo que se acreditará a la sucursal cuando exista su inventario
+  esperado (conteo de entrada + traspasos recibidos − ventas), en un slice
+  posterior. Las entregas a tiendas externas todavía no descuentan de
+  producción.
+
 ## Responsabilidades por vista
 
 **Administrador:** crea y edita clientes; activa o desactiva clientes, sabores
@@ -293,9 +323,9 @@ topología de staging deberá mantenerlo accesible solo desde el proxy privado.
 | Rol | Acceso |
 | --- | --- |
 | `ADMIN_GENERAL` | Rol de los dueños: todos los permisos, incluida la gestión de sucursales, inventarios y abastecimiento; administra usuarios y roles y consulta auditoría. `ADMIN_SUCURSALES` se retiró y sus cuentas pasaron a este rol. |
-| `CAPTURISTA_SUCURSAL` | Empleada de sucursal: captura y confirma el cierre por turno de cualquier sucursal activa mediante su QR, con PIN personal en su navegador autorizado; un cierre por fecha y turno. No consulta el consolidado. |
+| `CAPTURISTA_SUCURSAL` | Empleada de sucursal: captura y confirma el cierre por turno de cualquier sucursal activa mediante su QR, con PIN personal en su navegador autorizado; un cierre por fecha y turno. Recibe traspasos con el QR de recepción de la sucursal. No consulta el consolidado. |
 | `REPARTIDOR` | Lectura de clientes, catálogo y stock objetivo de clientes; registrar visitas y existencias; solo el `Repartidor` asignado a su usuario. |
-| `OPERADOR_PRODUCCION` | Lectura/registro de Producción y YogurtBase; lectura de catálogo, sucursales, inventarios y abastecimiento aprobado. |
+| `OPERADOR_PRODUCCION` | Lectura/registro de Producción y YogurtBase; conteos del inventario de producción y envío de traspasos; lectura de catálogo, sucursales, inventarios y abastecimiento aprobado. No resuelve diferencias de traspasos. |
 
 La matriz de permisos es persistente en `Rol`, `Permiso` y `RolPermiso`; el
 backend resuelve permiso por método/ruta y deniega rutas no registradas.

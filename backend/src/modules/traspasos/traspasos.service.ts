@@ -1,0 +1,174 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { EstadoTraspaso, FormatoTraspaso, Prisma, ResolucionTraspaso, TipoMovimientoProduccion } from '@prisma/client';
+import { PrismaService } from '../../db/prisma.service.js';
+import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
+import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
+import { LITROS_POR_FORMATO, NOMBRE_FORMATO, litrosDeLinea, lockInventarioProduccion, saldosProduccion } from '../inventario-produccion/inventario-produccion.ledger.js';
+import { EnviarTraspasoDto, RecibirTraspasoDto, ResolverTraspasoDto, TraspasosQueryDto } from './dto.js';
+
+const persona = { select: { id: true, nombre: true } } as const;
+const traspasoInclude = {
+  sucursal: { select: { id: true, nombre: true } },
+  enviadoPor: persona,
+  recibidoPor: persona,
+  resueltoPor: persona,
+  detalles: { include: { sabor: { select: { id: true, nombre: true } } }, orderBy: [{ saborId: 'asc' as const }, { formato: 'asc' as const }] },
+} satisfies Prisma.TraspasoSucursalInclude;
+type TraspasoCompleto = Prisma.TraspasoSucursalGetPayload<{ include: typeof traspasoInclude }>;
+
+const clave = (saborId: number, formato: FormatoTraspaso) => `${saborId}:${formato}`;
+const notaLimpia = (nota?: string) => (nota?.trim() ? nota.trim() : null);
+
+@Injectable()
+export class TraspasosService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async listar(query: TraspasosQueryDto) {
+    const traspasos = await this.prisma.traspasoSucursal.findMany({
+      where: { estado: query.estado, sucursalId: query.sucursalId },
+      include: traspasoInclude, orderBy: { id: 'desc' }, take: 100,
+    });
+    return traspasos.map((item) => this.serialize(item));
+  }
+
+  /** Traspasos pendientes de recibir en una sucursal; los usa la empleada al escanear el QR de recepción. */
+  async pendientesDeSucursal(sucursalId: number) {
+    const sucursal = await this.prisma.sucursal.findUnique({ where: { id: sucursalId }, select: { id: true, nombre: true, activo: true } });
+    if (!sucursal?.activo) throw new NotFoundException('Sucursal activa no encontrada');
+    const traspasos = await this.prisma.traspasoSucursal.findMany({
+      where: { sucursalId, estado: EstadoTraspaso.ENVIADO }, include: traspasoInclude, orderBy: { id: 'asc' },
+    });
+    return { sucursal: { id: sucursal.id, nombre: sucursal.nombre }, traspasos: traspasos.map((item) => this.serialize(item)) };
+  }
+
+  /** Envía un traspaso: descuenta de producción los litros de cada sabor; no permite enviar más del saldo. */
+  async enviar(data: EnviarTraspasoDto, actor: AuthenticatedUser) {
+    const claves = data.detalles.map(({ saborId, formato }) => clave(saborId, formato));
+    if (new Set(claves).size !== claves.length) throw new BadRequestException('No repitas el mismo sabor y formato en el traspaso');
+    const saborIds = [...new Set(data.detalles.map(({ saborId }) => saborId))];
+    return this.prisma.$transaction(async (tx) => {
+      await lockInventarioProduccion(tx);
+      const sucursal = await tx.sucursal.findUnique({ where: { id: data.sucursalId }, select: { activo: true } });
+      if (!sucursal?.activo) throw new NotFoundException('Sucursal activa no encontrada');
+      const sabores = await tx.sabor.findMany({ where: { id: { in: saborIds }, activo: true }, select: { id: true, nombre: true } });
+      if (sabores.length !== saborIds.length) throw new BadRequestException('Todos los sabores deben existir y estar activos');
+      const litrosPorSabor = new Map<number, Prisma.Decimal>();
+      for (const linea of data.detalles) {
+        litrosPorSabor.set(linea.saborId, (litrosPorSabor.get(linea.saborId) ?? new Prisma.Decimal(0)).plus(litrosDeLinea(linea.formato, linea.cantidad)));
+      }
+      const saldos = await saldosProduccion(tx, saborIds);
+      const insuficientes = sabores.filter(({ id }) => (saldos.get(id) ?? new Prisma.Decimal(0)).lessThan(litrosPorSabor.get(id)!))
+        .map(({ id, nombre }) => `${nombre} (hay ${(saldos.get(id) ?? new Prisma.Decimal(0)).toString()} L, se envían ${litrosPorSabor.get(id)!.toString()} L)`);
+      if (insuficientes.length) {
+        throw new ConflictException(`Producción no tiene suficiente inventario: ${insuficientes.join('; ')}. Registra un conteo si el saldo no coincide con lo físico.`);
+      }
+      const traspaso = await tx.traspasoSucursal.create({ data: {
+        sucursalId: data.sucursalId, enviadoPorId: actor.id, notaEnvio: notaLimpia(data.nota),
+        detalles: { createMany: { data: data.detalles.map(({ saborId, formato, cantidad }) => ({ saborId, formato, cantidadEnviada: cantidad })) } },
+      } });
+      await tx.movimientoInventarioProduccion.createMany({ data: [...litrosPorSabor].map(([saborId, litros]) => ({
+        saborId, tipo: TipoMovimientoProduccion.TRASPASO_SALIDA, litros: litros.negated(), traspasoId: traspaso.id, actorUsuarioId: actor.id,
+      })) });
+      const result = this.serialize(await tx.traspasoSucursal.findUniqueOrThrow({ where: { id: traspaso.id }, include: traspasoInclude }));
+      await recordMutationSucceededInTransaction(tx);
+      return result;
+    });
+  }
+
+  /**
+   * Recepción en sucursal: la empleada registra lo realmente recibido en cada línea. A la sucursal solo se le
+   * acredita lo recibido; si algo difiere, el traspaso queda CON_DIFERENCIA para que lo resuelva el administrador.
+   */
+  async recibir(id: number, data: RecibirTraspasoDto, actor: AuthenticatedUser) {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "TraspasoSucursal" WHERE "id" = ${id} FOR UPDATE`);
+      if (!rows.length) throw new NotFoundException('Traspaso no encontrado');
+      const traspaso = await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: { detalles: true } });
+      if (traspaso.estado !== EstadoTraspaso.ENVIADO) throw new ConflictException('Este traspaso ya fue recibido');
+      const recibidas = new Map(data.detalles.map((linea) => [clave(linea.saborId, linea.formato), linea.cantidadRecibida]));
+      if (recibidas.size !== data.detalles.length || recibidas.size !== traspaso.detalles.length
+        || traspaso.detalles.some((linea) => !recibidas.has(clave(linea.saborId, linea.formato)))) {
+        throw new BadRequestException('Registra la cantidad recibida de cada línea del traspaso, incluso cero');
+      }
+      let conDiferencia = false;
+      for (const linea of traspaso.detalles) {
+        const cantidadRecibida = recibidas.get(clave(linea.saborId, linea.formato))!;
+        if (cantidadRecibida !== linea.cantidadEnviada) conDiferencia = true;
+        await tx.detalleTraspaso.update({
+          where: { traspasoId_saborId_formato: { traspasoId: id, saborId: linea.saborId, formato: linea.formato } }, data: { cantidadRecibida },
+        });
+      }
+      await tx.traspasoSucursal.update({ where: { id }, data: {
+        estado: conDiferencia ? EstadoTraspaso.CON_DIFERENCIA : EstadoTraspaso.RECIBIDO,
+        recibidoPorId: actor.id, recibidoAt: new Date(), notaRecepcion: notaLimpia(data.nota),
+      } });
+      const result = this.serialize(await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: traspasoInclude }));
+      await recordMutationSucceededInTransaction(tx);
+      return result;
+    });
+  }
+
+  /**
+   * Resolución del administrador. AJUSTAR_PRODUCCION corrige el inventario de producción a lo que realmente
+   * salió (regresa lo no recibido o descuenta lo recibido de más). PERDIDA deja la diferencia como pérdida.
+   */
+  async resolver(id: number, data: ResolverTraspasoDto, actor: AuthenticatedUser) {
+    const nota = data.nota.trim();
+    if (nota.length < 3 || nota.length > 500) throw new BadRequestException('Explica la resolución (3 a 500 caracteres)');
+    return this.prisma.$transaction(async (tx) => {
+      await lockInventarioProduccion(tx);
+      const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "TraspasoSucursal" WHERE "id" = ${id} FOR UPDATE`);
+      if (!rows.length) throw new NotFoundException('Traspaso no encontrado');
+      const traspaso = await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: { detalles: true } });
+      if (traspaso.estado !== EstadoTraspaso.CON_DIFERENCIA) throw new ConflictException('Solo se resuelven traspasos con diferencia pendiente');
+      if (data.resolucion === ResolucionTraspaso.AJUSTAR_PRODUCCION) {
+        const ajustes = new Map<number, Prisma.Decimal>();
+        for (const linea of traspaso.detalles) {
+          const faltante = linea.cantidadEnviada - (linea.cantidadRecibida ?? 0);
+          if (faltante !== 0) ajustes.set(linea.saborId, (ajustes.get(linea.saborId) ?? new Prisma.Decimal(0)).plus(litrosDeLinea(linea.formato, faltante)));
+        }
+        const movimientos = [...ajustes].filter(([, litros]) => !litros.isZero());
+        if (movimientos.length) {
+          await tx.movimientoInventarioProduccion.createMany({ data: movimientos.map(([saborId, litros]) => ({
+            saborId, tipo: TipoMovimientoProduccion.AJUSTE_TRASPASO, litros, traspasoId: id, actorUsuarioId: actor.id,
+          })) });
+        }
+      }
+      await tx.traspasoSucursal.update({ where: { id }, data: {
+        estado: EstadoTraspaso.RESUELTO, resueltoPorId: actor.id, resueltoAt: new Date(), resolucion: data.resolucion, notaResolucion: nota,
+      } });
+      const result = this.serialize(await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: traspasoInclude }));
+      await recordMutationSucceededInTransaction(tx);
+      return result;
+    });
+  }
+
+  private serialize(traspaso: TraspasoCompleto) {
+    const totalEnviado = traspaso.detalles.reduce((sum, linea) => sum.plus(litrosDeLinea(linea.formato, linea.cantidadEnviada)), new Prisma.Decimal(0));
+    const recibido = traspaso.recibidoAt !== null;
+    const totalRecibido = recibido
+      ? traspaso.detalles.reduce((sum, linea) => sum.plus(litrosDeLinea(linea.formato, linea.cantidadRecibida ?? 0)), new Prisma.Decimal(0))
+      : null;
+    return {
+      id: traspaso.id,
+      sucursal: traspaso.sucursal,
+      estado: traspaso.estado,
+      enviadoPor: traspaso.enviadoPor,
+      enviadoAt: traspaso.enviadoAt,
+      notaEnvio: traspaso.notaEnvio,
+      recibidoPor: traspaso.recibidoPor,
+      recibidoAt: traspaso.recibidoAt,
+      notaRecepcion: traspaso.notaRecepcion,
+      resueltoPor: traspaso.resueltoPor,
+      resueltoAt: traspaso.resueltoAt,
+      resolucion: traspaso.resolucion,
+      notaResolucion: traspaso.notaResolucion,
+      litrosEnviados: totalEnviado.toString(),
+      litrosRecibidos: totalRecibido?.toString() ?? null,
+      detalles: traspaso.detalles.map((linea) => ({
+        saborId: linea.saborId, sabor: linea.sabor.nombre, formato: linea.formato, formatoNombre: NOMBRE_FORMATO[linea.formato],
+        litrosPorUnidad: LITROS_POR_FORMATO[linea.formato], cantidadEnviada: linea.cantidadEnviada, cantidadRecibida: linea.cantidadRecibida,
+      })),
+    };
+  }
+}

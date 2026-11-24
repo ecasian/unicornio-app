@@ -56,6 +56,11 @@ model UsuarioInterno {
   cierresConfirmados ReporteInventarioSucursal[] @relation("CierreConfirmadoPor")
   invitaciones InvitacionEmpleada[]
   equiposPersonales EquipoPersonal[]
+  conteosProduccion ConteoProduccion[]
+  movimientosProduccion MovimientoInventarioProduccion[]
+  traspasosEnviados TraspasoSucursal[] @relation("TraspasoEnviadoPor")
+  traspasosRecibidos TraspasoSucursal[] @relation("TraspasoRecibidoPor")
+  traspasosResueltos TraspasoSucursal[] @relation("TraspasoResueltoPor")
 }
 
 model Rol {
@@ -190,6 +195,9 @@ model Sabor {
   inventariosSucursal DetalleInventarioSucursal[]
   objetivosSucursal StockObjetivoSucursal[]
   detallesPropuestaAbastecimiento DetallePropuestaAbastecimiento[]
+  conteosProduccion DetalleConteoProduccion[]
+  movimientosProduccion MovimientoInventarioProduccion[]
+  detallesTraspaso DetalleTraspaso[]
 }
 
 model LoteYogurtBase {
@@ -214,6 +222,7 @@ model AcondicionamientoYogurtBase {
   createdAt DateTime @default(now())
   lote LoteYogurtBase @relation("YogurtBaseOrigen", fields: [loteId], references: [id], onDelete: Restrict)
   sabor Sabor @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  movimientoProduccion MovimientoInventarioProduccion?
   @@index([loteId, createdAt])
   @@index([saborId, createdAt])
 }
@@ -235,6 +244,7 @@ model Sucursal {
   equipos EquipoSucursal[]
   stockObjetivos StockObjetivoSucursal[]
   propuestasAbastecimiento PropuestaAbastecimiento[]
+  traspasos TraspasoSucursal[]
 }
 
 model StockObjetivoSucursal {
@@ -506,4 +516,112 @@ model MovimientoBitacora {
   repartidor            Repartidor           @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
   registroExistencias   RegistroExistencias? @relation(fields: [registroExistenciasId], references: [id], onDelete: Restrict)
   pedidoProduccion      PedidoProduccion? @relation(fields: [pedidoProduccionId], references: [id], onDelete: Restrict)
+}
+
+enum TipoMovimientoProduccion {
+  CONTEO
+  SABORIZADO
+  TRASPASO_SALIDA
+  AJUSTE_TRASPASO
+}
+
+enum FormatoTraspaso {
+  CUBETA_10
+  CUBETA_6
+  CUBETA_4
+  LITRO
+}
+
+enum EstadoTraspaso {
+  ENVIADO
+  RECIBIDO
+  CON_DIFERENCIA
+  RESUELTO
+}
+
+enum ResolucionTraspaso {
+  AJUSTAR_PRODUCCION
+  PERDIDA
+}
+
+/// Conteo físico del inventario de producción; el primero funciona como inventario inicial.
+model ConteoProduccion {
+  id             Int                       @id @default(autoincrement())
+  actorUsuarioId Int
+  createdAt      DateTime                  @default(now())
+  actor          UsuarioInterno            @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
+  detalles       DetalleConteoProduccion[]
+  movimientos    MovimientoInventarioProduccion[]
+}
+
+model DetalleConteoProduccion {
+  conteoId       Int
+  saborId        Int
+  litrosSistema  Decimal          @db.Decimal(14, 3)
+  litrosContados Decimal          @db.Decimal(14, 3)
+  conteo         ConteoProduccion @relation(fields: [conteoId], references: [id], onDelete: Restrict)
+  sabor          Sabor            @relation(fields: [saborId], references: [id], onDelete: Restrict)
+
+  @@id([conteoId, saborId])
+}
+
+/// Libro de movimientos del inventario de producción en litros; el saldo por sabor es la suma.
+model MovimientoInventarioProduccion {
+  id                  Int                          @id @default(autoincrement())
+  saborId             Int
+  tipo                TipoMovimientoProduccion
+  litros              Decimal                      @db.Decimal(14, 3)
+  conteoId            Int?
+  acondicionamientoId Int?                         @unique
+  traspasoId          Int?
+  actorUsuarioId      Int?
+  createdAt           DateTime                     @default(now())
+  sabor               Sabor                        @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  conteo              ConteoProduccion?            @relation(fields: [conteoId], references: [id], onDelete: Restrict)
+  acondicionamiento   AcondicionamientoYogurtBase? @relation(fields: [acondicionamientoId], references: [id], onDelete: Restrict)
+  traspaso            TraspasoSucursal?            @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
+  actor               UsuarioInterno?              @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
+
+  @@index([saborId, createdAt])
+}
+
+/// Traspaso de producción a sucursal: se descuenta al enviar y se acredita a la sucursal lo recibido.
+model TraspasoSucursal {
+  id             Int                 @id @default(autoincrement())
+  sucursalId     Int
+  estado         EstadoTraspaso      @default(ENVIADO)
+  enviadoPorId   Int
+  enviadoAt      DateTime            @default(now())
+  notaEnvio      String?
+  recibidoPorId  Int?
+  recibidoAt     DateTime?
+  notaRecepcion  String?
+  resueltoPorId  Int?
+  resueltoAt     DateTime?
+  resolucion     ResolucionTraspaso?
+  notaResolucion String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  sucursal       Sucursal            @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  enviadoPor     UsuarioInterno      @relation("TraspasoEnviadoPor", fields: [enviadoPorId], references: [id], onDelete: Restrict)
+  recibidoPor    UsuarioInterno?     @relation("TraspasoRecibidoPor", fields: [recibidoPorId], references: [id], onDelete: Restrict)
+  resueltoPor    UsuarioInterno?     @relation("TraspasoResueltoPor", fields: [resueltoPorId], references: [id], onDelete: Restrict)
+  detalles       DetalleTraspaso[]
+  movimientos    MovimientoInventarioProduccion[]
+
+  @@index([sucursalId, estado])
+  @@index([estado, enviadoAt])
+}
+
+model DetalleTraspaso {
+  traspasoId       Int
+  saborId          Int
+  formato          FormatoTraspaso
+  cantidadEnviada  Int
+  cantidadRecibida Int?
+  traspaso         TraspasoSucursal @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
+  sabor            Sabor            @relation(fields: [saborId], references: [id], onDelete: Restrict)
+
+  @@id([traspasoId, saborId, formato])
+  @@index([saborId])
 }

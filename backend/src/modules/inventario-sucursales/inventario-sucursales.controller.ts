@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query, Req } from '@nestjs/common';
 import { CurrentUser, RequirePermission } from '../autenticacion/auth.security.js';
 import type { AuthenticatedRequest, AuthenticatedUser } from '../autenticacion/auth.security.js';
-import { AbrirCierreDto, CapturaInventarioQueryDto, CorregirInventarioDto, GuardarInventarioDto, TurnoInventarioQueryDto } from './dto.js';
+import { AbrirCierreDto, ConfirmarCierreDto, CapturaInventarioQueryDto, CorregirInventarioDto, GuardarInventarioDto, TurnoInventarioQueryDto } from './dto.js';
 import { InventarioSucursalesService } from './inventario-sucursales.service.js';
 
 @Controller('inventario-sucursales')
@@ -9,7 +9,7 @@ export class InventarioSucursalesController {
   constructor(private readonly service: InventarioSucursalesService) {}
 
   @Post('cierre/abrir') abrirCierre(@Body() body: AbrirCierreDto, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
-    return this.service.abrirCierre(body.sucursalId, body.turno, user, request.sessionId);
+    return this.service.abrirCierre(body.sucursalId, body.turno, user, request.sessionId, body.ubicacion);
   }
 
   @RequirePermission('inventario-sucursales:manage')
@@ -22,7 +22,9 @@ export class InventarioSucursalesController {
 
   @Put('reportes') guardar(@Body() data: GuardarInventarioDto, @CurrentUser() user?: AuthenticatedUser, @Req() request?: AuthenticatedRequest) { return this.service.guardar(data, user?.sucursalId, user, request?.sessionId); }
 
-  @Post('reportes/:id/confirmacion') confirmar(@Param('id', ParseIntPipe) id: number, @CurrentUser() user?: AuthenticatedUser, @Req() request?: AuthenticatedRequest) { return this.service.confirmar(id, user, request?.sessionId); }
+  @Post('reportes/:id/confirmacion') confirmar(@Param('id', ParseIntPipe) id: number, @Body() data: ConfirmarCierreDto, @CurrentUser() user?: AuthenticatedUser, @Req() request?: AuthenticatedRequest) {
+    return this.service.confirmar(id, user, request?.sessionId, data?.ubicacion);
+  }
 
   @Post('reportes/:id/correcciones') corregir(@Param('id', ParseIntPipe) id: number, @Body() data: CorregirInventarioDto, @CurrentUser() user: AuthenticatedUser) {
     return this.service.corregir(id, data, user);

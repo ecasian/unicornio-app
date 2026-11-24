@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useOutletContext } from 'react-router';
 import type { AuthUser } from '../../shared/api/auth';
 import { inventarioProduccionApi } from '../../shared/api/traspasos';
+import { ubicacionSiRequiere } from '../../shared/ubicacion';
 
 const LITROS = /^(?:0|[1-9]\d*)(?:\.\d{1,3})?$/;
 const fecha = (value: string) => new Date(value).toLocaleString('es-MX');
@@ -19,7 +20,7 @@ export function InventarioProduccionPage() {
   const capturados = activos.filter(({ saborId }) => (valores[saborId] ?? '') !== '');
   const validos = capturados.every(({ saborId }) => LITROS.test(valores[saborId]));
   const conteo = useMutation({
-    mutationFn: () => inventarioProduccionApi.registrarConteo(capturados.map(({ saborId }) => ({ saborId, litros: valores[saborId] }))),
+    mutationFn: async () => inventarioProduccionApi.registrarConteo(capturados.map(({ saborId }) => ({ saborId, litros: valores[saborId] })), await ubicacionSiRequiere(user)),
     onSuccess: () => {
       setContando(false); setValores({});
       setNotice('Conteo guardado. El inventario quedó igual a lo que contaste; la diferencia quedó registrada en los movimientos.');

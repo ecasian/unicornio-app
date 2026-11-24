@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useOutletContext } from 'react-router';
 import type { AuthUser } from '../../shared/api/auth';
 import { sucursalesApi } from '../../shared/api/sucursales';
+import { ubicacionSiRequiere } from '../../shared/ubicacion';
 import { ESTADO_TRASPASO, FORMATOS, inventarioProduccionApi, traspasosApi, type EstadoTraspaso, type FormatoTraspaso, type ResolucionTraspaso, type Traspaso } from '../../shared/api/traspasos';
 
 type Linea = { key: number; saborId: number | ''; formato: FormatoTraspaso; cantidad: string };
@@ -42,8 +43,8 @@ export function TraspasosPage() {
   const update = (key: number, change: Partial<Linea>) => setLineas((current) => current.map((linea) => (linea.key === key ? { ...linea, ...change } : linea)));
 
   const enviar = useMutation({
-    mutationFn: () => traspasosApi.enviar({
-      sucursalId: Number(sucursalId), nota: nota.trim() || undefined,
+    mutationFn: async () => traspasosApi.enviar({
+      sucursalId: Number(sucursalId), nota: nota.trim() || undefined, ubicacion: await ubicacionSiRequiere(user),
       detalles: lineas.map((linea) => ({ saborId: Number(linea.saborId), formato: linea.formato, cantidad: Number(linea.cantidad) })),
     }),
     onSuccess: (traspaso) => {

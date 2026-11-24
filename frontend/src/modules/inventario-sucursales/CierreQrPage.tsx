@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useOutletContext, useParams } from 'react-router';
+import type { AuthUser } from '../../shared/api/auth';
+import { ubicacionSiRequiere } from '../../shared/ubicacion';
 import { inventarioSucursalesApi, type TurnoInventario } from '../../shared/api/inventario-sucursales';
 import { CapturaInventarioPage } from './CapturaInventarioPage';
 
@@ -16,13 +18,14 @@ function CierreQrContent({ sucursalId, turno }: { sucursalId: number; turno: Tur
   const [closure, setClosure] = useState<Closure | null>(null);
   const [error, setError] = useState('');
   const opened = useRef(false);
+  const user = useOutletContext<AuthUser | undefined>();
   useEffect(() => {
     if (opened.current) return;
     opened.current = true;
-    void inventarioSucursalesApi.openClosure(sucursalId, turno).then(setClosure).catch((reason: Error) => setError(reason.message));
-  }, [sucursalId, turno]);
+    void ubicacionSiRequiere(user).then((ubicacion) => inventarioSucursalesApi.openClosure(sucursalId, turno, ubicacion)).then(setClosure).catch((reason: Error) => setError(reason.message));
+  }, [sucursalId, turno, user]);
   if (error) return <section role="alert" className="rounded border border-red-300 bg-red-50 p-5"><h1 className="text-xl font-semibold">No se pudo abrir el cierre</h1><p>{error}</p><Link to="/" className="mt-3 block text-fuchsia-800 underline">Volver al inicio</Link></section>;
-  if (!closure) return <p role="status">Abriendo el cierre del QR…</p>;
+  if (!closure) return <p role="status">Comprobando que estás en la sucursal y abriendo el cierre…</p>;
   return <CapturaInventarioPage closure={closure} />;
 }
 

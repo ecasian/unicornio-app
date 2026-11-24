@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useParams } from 'react-router';
+import { useOutletContext, useParams } from 'react-router';
+import type { AuthUser } from '../../shared/api/auth';
 import { traspasosApi, type Traspaso } from '../../shared/api/traspasos';
+import { ubicacionSiRequiere } from '../../shared/ubicacion';
 
 /** Recepción en sucursal: la empleada abre esta pantalla con el QR de recepción de la sucursal. */
 export function RecepcionTraspasosPage() {
@@ -28,14 +30,15 @@ export function RecepcionTraspasosPage() {
 
 function RecepcionCard({ traspaso, onRecibido }: { traspaso: Traspaso; onRecibido: (traspaso: Traspaso) => void }) {
   const client = useQueryClient();
+  const user = useOutletContext<AuthUser | undefined>();
   const clave = (linea: Traspaso['detalles'][number]) => `${linea.saborId}:${linea.formato}`;
   const [cantidades, setCantidades] = useState<Record<string, string>>(() => Object.fromEntries(traspaso.detalles.map((linea) => [clave(linea), String(linea.cantidadEnviada)])));
   const [nota, setNota] = useState('');
   const validas = traspaso.detalles.every((linea) => /^(?:0|[1-9]\d*)$/.test(cantidades[clave(linea)] ?? ''));
   const diferencias = traspaso.detalles.filter((linea) => validas && Number(cantidades[clave(linea)]) !== linea.cantidadEnviada);
   const recibir = useMutation({
-    mutationFn: () => traspasosApi.recibir(traspaso.id, {
-      nota: nota.trim() || undefined,
+    mutationFn: async () => traspasosApi.recibir(traspaso.id, {
+      nota: nota.trim() || undefined, ubicacion: await ubicacionSiRequiere(user),
       detalles: traspaso.detalles.map((linea) => ({ saborId: linea.saborId, formato: linea.formato, cantidadRecibida: Number(cantidades[clave(linea)]) })),
     }),
     onSuccess: (item) => { onRecibido(item); void client.invalidateQueries({ queryKey: ['traspasos', 'recepcion'] }); },
@@ -59,6 +62,6 @@ function RecepcionCard({ traspaso, onRecibido }: { traspaso: Traspaso; onRecibid
       <input value={nota} maxLength={500} placeholder={diferencias.length ? 'Ejemplo: llegó una cubeta menos' : ''} onChange={(event) => setNota(event.currentTarget.value)} className="min-h-11 rounded border px-3" />
     </label>
     {recibir.error && <p role="alert" className="text-sm text-red-800">{recibir.error.message}</p>}
-    <button type="button" disabled={!validas || recibir.isPending} onClick={() => recibir.mutate()} className="min-h-12 w-full rounded bg-emerald-700 px-5 font-semibold text-white disabled:opacity-50">{recibir.isPending ? 'Guardando…' : diferencias.length ? 'Confirmar recepción con diferencia' : 'Confirmar recepción'}</button>
+    <button type="button" disabled={!validas || recibir.isPending} onClick={() => recibir.mutate()} className="min-h-12 w-full rounded bg-emerald-700 px-5 font-semibold text-white disabled:opacity-50">{recibir.isPending ? 'Comprobando ubicación y guardando…' : diferencias.length ? 'Confirmar recepción con diferencia' : 'Confirmar recepción'}</button>
   </article>;
 }

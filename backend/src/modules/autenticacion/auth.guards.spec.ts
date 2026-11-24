@@ -88,6 +88,10 @@ describe('permission matrix', () => {
     ['POST', '/api/traspasos/7/recepcion', 'traspasos:receive'],
     ['POST', '/api/traspasos/7/resolucion', 'traspasos:resolve'],
     ['POST', '/api/traspasos/7/cancelacion', 'traspasos:cancel'],
+    ['GET', '/api/ubicaciones', 'ubicaciones:manage'],
+    ['PUT', '/api/ubicaciones/produccion', 'ubicaciones:manage'],
+    ['PUT', '/api/ubicaciones/sucursales/3', 'ubicaciones:manage'],
+    ['POST', '/api/ubicaciones/prueba', 'ubicaciones:manage'],
   ])('maps %s %s to %s', (method, path, permission) => {
     expect(resolveRequiredPermission(method, path)).toBe(permission);
   });

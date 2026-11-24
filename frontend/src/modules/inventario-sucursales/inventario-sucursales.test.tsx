@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { withCsrfMock } from '../../test-utils';
+import { stubGeolocation, withCsrfMock } from '../../test-utils';
 import { CapturaInventarioPage } from './CapturaInventarioPage';
 import { CierreComprobantePage } from './CierreQrPage';
 import { ConsultaInventarioPage } from './ConsultaInventarioPage';
@@ -28,6 +28,7 @@ function setValue(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElem
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  stubGeolocation();
   calls = []; report = null; previous = null;
   vi.stubGlobal('fetch', withCsrfMock(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });

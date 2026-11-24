@@ -4,6 +4,7 @@ import { PrismaService } from '../../db/prisma.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { LITROS_POR_FORMATO, NOMBRE_FORMATO, litrosDeLinea, lockInventarioProduccion, saldosProduccion } from '../inventario-produccion/inventario-produccion.ledger.js';
+import { verificarPresencia } from '../presencia/presencia.js';
 import { CancelarTraspasoDto, EnviarTraspasoDto, RecibirTraspasoDto, ResolverTraspasoDto, TraspasosQueryDto } from './dto.js';
 
 const persona = { select: { id: true, nombre: true } } as const;
@@ -49,6 +50,7 @@ export class TraspasosService {
     const saborIds = [...new Set(data.detalles.map(({ saborId }) => saborId))];
     return this.prisma.$transaction(async (tx) => {
       await lockInventarioProduccion(tx);
+      const presencia = await verificarPresencia(tx, { tipo: 'PRODUCCION' }, data.ubicacion, actor);
       if (!(await tx.conteoProduccion.findFirst({ select: { id: true } }))) {
         throw new ConflictException('Producción todavía no registra su conteo inicial. Regístralo en Inventario de producción antes de enviar traspasos.');
       }
@@ -68,6 +70,7 @@ export class TraspasosService {
       }
       const traspaso = await tx.traspasoSucursal.create({ data: {
         sucursalId: data.sucursalId, enviadoPorId: actor.id, notaEnvio: notaLimpia(data.nota),
+        envioDistanciaM: presencia?.distanciaM, envioPrecisionM: presencia?.precisionM,
         detalles: { createMany: { data: data.detalles.map(({ saborId, formato, cantidad }) => ({ saborId, formato, cantidadEnviada: cantidad })) } },
       } });
       await tx.movimientoInventarioProduccion.createMany({ data: [...litrosPorSabor].map(([saborId, litros]) => ({
@@ -90,6 +93,7 @@ export class TraspasosService {
       const traspaso = await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: { detalles: true } });
       if (traspaso.estado === EstadoTraspaso.CANCELADO) throw new ConflictException('Este traspaso fue cancelado; ya no se puede recibir');
       if (traspaso.estado !== EstadoTraspaso.ENVIADO) throw new ConflictException('Este traspaso ya fue recibido');
+      const presencia = await verificarPresencia(tx, { tipo: 'SUCURSAL', sucursalId: traspaso.sucursalId }, data.ubicacion, actor);
       const recibidas = new Map(data.detalles.map((linea) => [clave(linea.saborId, linea.formato), linea.cantidadRecibida]));
       if (recibidas.size !== data.detalles.length || recibidas.size !== traspaso.detalles.length
         || traspaso.detalles.some((linea) => !recibidas.has(clave(linea.saborId, linea.formato)))) {
@@ -106,6 +110,7 @@ export class TraspasosService {
       await tx.traspasoSucursal.update({ where: { id }, data: {
         estado: conDiferencia ? EstadoTraspaso.CON_DIFERENCIA : EstadoTraspaso.RECIBIDO,
         recibidoPorId: actor.id, recibidoAt: new Date(), notaRecepcion: notaLimpia(data.nota),
+        recepcionDistanciaM: presencia?.distanciaM, recepcionPrecisionM: presencia?.precisionM,
       } });
       const result = this.serialize(await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: traspasoInclude }));
       await recordMutationSucceededInTransaction(tx);

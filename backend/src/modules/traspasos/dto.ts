@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import { EstadoTraspaso, FormatoTraspaso, ResolucionTraspaso } from '@prisma/client';
+import { UbicacionDto } from '../presencia/presencia.js';
 import { ArrayMinSize, IsArray, IsEnum, IsInt, IsOptional, IsPositive, IsString, Length, Max, Min, ValidateNested } from 'class-validator';
 
 export class DetalleEnvioTraspasoDto {
@@ -13,6 +14,7 @@ export class EnviarTraspasoDto {
   @IsArray() @ArrayMinSize(1, { message: 'Agrega al menos un sabor al traspaso' }) @ValidateNested({ each: true }) @Type(() => DetalleEnvioTraspasoDto)
   detalles!: DetalleEnvioTraspasoDto[];
   @IsOptional() @IsString() @Length(0, 500) nota?: string;
+  @IsOptional() @ValidateNested() @Type(() => UbicacionDto) ubicacion?: UbicacionDto;
 }
 
 export class DetalleRecepcionTraspasoDto {
@@ -25,6 +27,7 @@ export class RecibirTraspasoDto {
   @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => DetalleRecepcionTraspasoDto)
   detalles!: DetalleRecepcionTraspasoDto[];
   @IsOptional() @IsString() @Length(0, 500) nota?: string;
+  @IsOptional() @ValidateNested() @Type(() => UbicacionDto) ubicacion?: UbicacionDto;
 }
 
 export class ResolverTraspasoDto {

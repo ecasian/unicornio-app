@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import { TurnoInventarioSucursal } from '@prisma/client';
 import { ArrayUnique, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsPositive, IsString, Length, Matches, ValidateNested } from 'class-validator';
+import { UbicacionDto } from '../presencia/presencia.js';
 
 export class FechaInventarioQueryDto {
   @IsDateString({ strict: true }) fecha!: string;
@@ -23,6 +24,11 @@ export class CapturaInventarioQueryDto extends FechaInventarioQueryDto {
 export class AbrirCierreDto {
   @Type(() => Number) @IsInt() @IsPositive() sucursalId!: number;
   @IsEnum(TurnoInventarioSucursal) turno!: TurnoInventarioSucursal;
+  @IsOptional() @ValidateNested() @Type(() => UbicacionDto) ubicacion?: UbicacionDto;
+}
+
+export class ConfirmarCierreDto {
+  @IsOptional() @ValidateNested() @Type(() => UbicacionDto) ubicacion?: UbicacionDto;
 }
 
 export class DetalleInventarioDto {

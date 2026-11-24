@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, ArrayUnique, IsArray, IsInt, IsPositive, IsString, Matches, ValidateNested } from 'class-validator';
+import { ArrayMinSize, ArrayUnique, IsArray, IsInt, IsOptional, IsPositive, IsString, Matches, ValidateNested } from 'class-validator';
+import { UbicacionDto } from '../presencia/presencia.js';
 
 export class DetalleConteoProduccionDto {
   @Type(() => Number) @IsInt() @IsPositive() saborId!: number;
@@ -10,4 +11,5 @@ export class RegistrarConteoProduccionDto {
   @IsArray() @ArrayMinSize(1, { message: 'Cuenta al menos un sabor' }) @ValidateNested({ each: true }) @Type(() => DetalleConteoProduccionDto)
   @ArrayUnique((item: DetalleConteoProduccionDto) => item.saborId, { message: 'No repitas sabores en el conteo' })
   detalles!: DetalleConteoProduccionDto[];
+  @IsOptional() @ValidateNested() @Type(() => UbicacionDto) ubicacion?: UbicacionDto;
 }

@@ -237,6 +237,9 @@ model Sucursal {
   id Int @id @default(autoincrement())
   nombre String @unique
   activo Boolean @default(true)
+  latitud Decimal? @db.Decimal(9, 6)
+  longitud Decimal? @db.Decimal(9, 6)
+  radioMetros Int @default(30)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   necesidades NecesidadSucursal[]
@@ -324,6 +327,8 @@ model ReporteInventarioSucursal {
   turno TurnoInventarioSucursal?
   estado EstadoInventarioSucursal @default(BORRADOR)
   confirmadoAt DateTime?
+  confirmacionDistanciaM Int?
+  confirmacionPrecisionM Int?
   confirmadoPorId Int?
   confirmadoPor UsuarioInterno? @relation("CierreConfirmadoPor", fields: [confirmadoPorId], references: [id], onDelete: Restrict)
   // Corrección versionada: apunta al reporte que sustituye; el sustituido queda en estado SUSTITUIDO.
@@ -552,6 +557,8 @@ model ConteoProduccion {
   id             Int                       @id @default(autoincrement())
   actorUsuarioId Int
   createdAt      DateTime                  @default(now())
+  distanciaM     Int?
+  precisionM     Int?
   actor          UsuarioInterno            @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
   detalles       DetalleConteoProduccion[]
   movimientos    MovimientoInventarioProduccion[]
@@ -606,6 +613,10 @@ model TraspasoSucursal {
   canceladoPorId    Int?
   canceladoAt       DateTime?
   motivoCancelacion String?
+  envioDistanciaM     Int?
+  envioPrecisionM     Int?
+  recepcionDistanciaM Int?
+  recepcionPrecisionM Int?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   sucursal       Sucursal            @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
@@ -631,4 +642,14 @@ model DetalleTraspaso {
 
   @@id([traspasoId, saborId, formato])
   @@index([saborId])
+}
+
+/// Ubicación única de producción (id = 1) para verificar presencia física.
+model UbicacionProduccion {
+  id          Int      @id @default(1)
+  latitud     Decimal  @db.Decimal(9, 6)
+  longitud    Decimal  @db.Decimal(9, 6)
+  radioMetros Int      @default(30)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }

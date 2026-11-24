@@ -122,6 +122,10 @@ const rules: PermissionRule[] = [
   { method: 'POST', path: /^\/api\/traspasos\/\d+\/recepcion$/, permission: 'traspasos:receive' },
   { method: 'POST', path: /^\/api\/traspasos\/\d+\/resolucion$/, permission: 'traspasos:resolve' },
   { method: 'POST', path: /^\/api\/traspasos\/\d+\/cancelacion$/, permission: 'traspasos:cancel' },
+  { method: 'GET', path: /^\/api\/ubicaciones$/, permission: 'ubicaciones:manage' },
+  { method: 'PUT', path: /^\/api\/ubicaciones\/produccion$/, permission: 'ubicaciones:manage' },
+  { method: 'PUT', path: /^\/api\/ubicaciones\/sucursales\/\d+$/, permission: 'ubicaciones:manage' },
+  { method: 'POST', path: /^\/api\/ubicaciones\/prueba$/, permission: 'ubicaciones:manage' },
 ];
 
 export function resolveRequiredPermission(method: string, pathname: string): string | undefined {

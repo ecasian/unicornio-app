@@ -7,6 +7,7 @@ import { recordMutationSucceededInTransaction } from '../autenticacion/audit-tra
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { CorregirInventarioDto, GuardarInventarioDto } from './dto.js';
 import { horarioSucursal } from './turnos.js';
+import { UbicacionDto, verificarPresencia } from '../presencia/presencia.js';
 
 const reportInclude = {
   confirmadoPor: { select: { id: true, nombre: true } },
@@ -105,11 +106,12 @@ export class InventarioSucursalesService {
     }
   }
 
-  async abrirCierre(sucursalId: number, turno: TurnoInventarioSucursal, user: AuthenticatedUser, sessionId?: string) {
+  async abrirCierre(sucursalId: number, turno: TurnoInventarioSucursal, user: AuthenticatedUser, sessionId?: string, ubicacion?: UbicacionDto) {
     if (!user.roles.includes(BRANCH_CAPTURE_ROLE) || !sessionId) throw new ForbiddenException('Este acceso es para empleadas de sucursal');
     if (!Object.values(TurnoInventarioSucursal).includes(turno)) throw new BadRequestException('Turno inválido');
     const branch = await this.prisma.sucursal.findUnique({ where: { id: sucursalId }, select: { id: true, nombre: true, activo: true } });
     if (!branch?.activo) throw new NotFoundException('Sucursal activa no encontrada');
+    await verificarPresencia(this.prisma, { tipo: 'SUCURSAL', sucursalId }, ubicacion, user);
     const fecha = this.businessDate().fecha;
     await this.assertUnCierrePorTurno(user.id, sucursalId, this.day(fecha), turno);
     const updated = await this.prisma.sesion.updateMany({ where: { id: sessionId, usuarioId: user.id, revokedAt: null, expiresAt: { gt: new Date() }, equipoPersonalId: { not: null } }, data: { cierreSucursalId: sucursalId, cierreFecha: this.day(fecha), cierreTurno: turno } });
@@ -198,7 +200,7 @@ export class InventarioSucursalesService {
     }
   }
 
-  async confirmar(id: number, actor?: AuthenticatedUser, sessionId?: string) {
+  async confirmar(id: number, actor?: AuthenticatedUser, sessionId?: string, ubicacion?: UbicacionDto) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "ReporteInventarioSucursal" WHERE "id" = ${id} FOR UPDATE`);
@@ -212,8 +214,12 @@ export class InventarioSucursalesService {
         if (report.estado === EstadoInventarioSucursal.CONFIRMADO) throw new ConflictException('Este turno ya fue confirmado');
         this.assertCompleto(await this.surtido(report.sucursalId, tx), report.detalles.map(({ saborId }) => saborId));
         if (empleada && actor && report.turno) await this.assertUnCierrePorTurno(actor.id, report.sucursalId, report.fecha, report.turno, tx);
+        const presencia = actor ? await verificarPresencia(tx, { tipo: 'SUCURSAL', sucursalId: report.sucursalId }, ubicacion, actor) : null;
         const result = this.serializeReport(await tx.reporteInventarioSucursal.update({
-          where: { id }, data: { estado: EstadoInventarioSucursal.CONFIRMADO, confirmadoAt: new Date(), ...(actor ? { confirmadoPorId: actor.id } : {}) }, include: reportInclude,
+          where: { id }, data: {
+            estado: EstadoInventarioSucursal.CONFIRMADO, confirmadoAt: new Date(), ...(actor ? { confirmadoPorId: actor.id } : {}),
+            confirmacionDistanciaM: presencia?.distanciaM, confirmacionPrecisionM: presencia?.precisionM,
+          }, include: reportInclude,
         }));
         if (empleada && sessionId) {
           await tx.sesion.update({ where: { id: sessionId }, data: { revokedAt: new Date() } });

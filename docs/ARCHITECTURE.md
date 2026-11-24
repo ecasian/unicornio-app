@@ -243,6 +243,24 @@ entidades porque su resultado se calcula y no se persiste.
   posterior. Las entregas a tiendas externas todavía no descuentan de
   producción.
 
+## Presencia física por ubicación
+
+- `Sucursal` guarda `latitud`, `longitud` (ambas o ninguna) y `radioMetros`
+  (5 a 500, 30 por defecto); `UbicacionProduccion` es la fila única (id = 1)
+  de producción. Solo `ADMIN_GENERAL` (`ubicaciones:manage`) las configura en
+  `/admin/ubicaciones` y calibra con `POST /api/ubicaciones/prueba`, que no
+  guarda nada.
+- `verificarPresencia` (backend) exige, salvo a `ADMIN_GENERAL`, una lectura del
+  navegador con precisión de ± 50 m o mejor y a no más del radio (haversine).
+  Se aplica al abrir y al confirmar el cierre por QR, al recibir un traspaso,
+  al enviarlo y al registrar un conteo de producción; si falta la ubicación del
+  lugar, se bloquea.
+- Se guardan solo distancia y precisión en metros (`confirmacionDistanciaM`,
+  `envioDistanciaM`, `recepcionDistanciaM`, `ConteoProduccion.distanciaM` y sus
+  precisiones); nulas cuando opera el administrador. La Geolocation API solo
+  funciona con HTTPS (o localhost). Una app que falsifica el GPS puede pasar;
+  la presencia fuerte llegará con el equipo fijo por sucursal.
+
 ## Responsabilidades por vista
 
 **Administrador:** crea y edita clientes; activa o desactiva clientes, sabores

@@ -1,3 +1,4 @@
+import type { Ubicacion } from '../ubicacion';
 import { request } from './request';
 
 export type FormatoTraspaso = 'CUBETA_10' | 'CUBETA_6' | 'CUBETA_4' | 'LITRO';
@@ -53,14 +54,14 @@ const json = (method: string, body: unknown) => ({ method, headers: { 'Content-T
 
 export const inventarioProduccionApi = {
   get: () => request<InventarioProduccion>('/inventario-produccion'),
-  registrarConteo: (detalles: { saborId: number; litros: string }[]) => request<{ id: number }>('/inventario-produccion/conteos', json('POST', { detalles })),
+  registrarConteo: (detalles: { saborId: number; litros: string }[], ubicacion?: Ubicacion) => request<{ id: number }>('/inventario-produccion/conteos', json('POST', { detalles, ubicacion })),
 };
 
 export const traspasosApi = {
   list: (estado?: EstadoTraspaso) => request<Traspaso[]>(`/traspasos${estado ? `?estado=${estado}` : ''}`),
   pendientes: (sucursalId: number) => request<{ sucursal: { id: number; nombre: string }; traspasos: Traspaso[] }>(`/traspasos/recepcion/${sucursalId}`),
-  enviar: (data: { sucursalId: number; detalles: { saborId: number; formato: FormatoTraspaso; cantidad: number }[]; nota?: string }) => request<Traspaso>('/traspasos', json('POST', data)),
-  recibir: (id: number, data: { detalles: { saborId: number; formato: FormatoTraspaso; cantidadRecibida: number }[]; nota?: string }) => request<Traspaso>(`/traspasos/${id}/recepcion`, json('POST', data)),
+  enviar: (data: { sucursalId: number; detalles: { saborId: number; formato: FormatoTraspaso; cantidad: number }[]; nota?: string; ubicacion?: Ubicacion }) => request<Traspaso>('/traspasos', json('POST', data)),
+  recibir: (id: number, data: { detalles: { saborId: number; formato: FormatoTraspaso; cantidadRecibida: number }[]; nota?: string; ubicacion?: Ubicacion }) => request<Traspaso>(`/traspasos/${id}/recepcion`, json('POST', data)),
   resolver: (id: number, data: { resolucion: ResolucionTraspaso; nota: string }) => request<Traspaso>(`/traspasos/${id}/resolucion`, json('POST', data)),
   cancelar: (id: number, motivo: string) => request<Traspaso>(`/traspasos/${id}/cancelacion`, json('POST', { motivo })),
 };

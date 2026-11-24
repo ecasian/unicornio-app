@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma, TipoMovimientoProduccion } from '@prisma/client';
+import { verificarPresencia } from '../presencia/presencia.js';
 import { PrismaService } from '../../db/prisma.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
@@ -54,10 +55,11 @@ export class InventarioProduccionService {
     if (new Set(ids).size !== ids.length) throw new BadRequestException('No repitas sabores en el conteo');
     return this.prisma.$transaction(async (tx) => {
       await lockInventarioProduccion(tx);
+      const presencia = await verificarPresencia(tx, { tipo: 'PRODUCCION' }, data.ubicacion, actor);
       const activos = await tx.sabor.findMany({ where: { id: { in: ids }, activo: true }, select: { id: true } });
       if (activos.length !== ids.length) throw new BadRequestException('Todos los sabores contados deben existir y estar activos');
       const saldos = await saldosProduccion(tx, ids);
-      const conteo = await tx.conteoProduccion.create({ data: { actorUsuarioId: actor.id } });
+      const conteo = await tx.conteoProduccion.create({ data: { actorUsuarioId: actor.id, distanciaM: presencia?.distanciaM, precisionM: presencia?.precisionM } });
       const detalles = data.detalles.map(({ saborId, litros }) => ({
         conteoId: conteo.id, saborId, litrosSistema: saldos.get(saborId) ?? new Prisma.Decimal(0), litrosContados: new Prisma.Decimal(litros),
       }));

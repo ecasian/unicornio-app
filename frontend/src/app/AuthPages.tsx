@@ -24,6 +24,7 @@ const navItems = [
   { group: 'Administración', label: 'Fichas de repartidores', to: '/admin/repartidores', permission: 'repartidores:manage' },
   { group: 'Administración', label: 'Sabores', to: '/admin/sabores', permission: 'catalogo:manage' },
   { group: 'Administración', label: 'Visitas', to: '/admin/visitas', permission: 'visitas:read' },
+  { group: 'Administración', label: 'Ubicaciones', to: '/admin/ubicaciones', permission: 'ubicaciones:manage' },
 ] as const;
 
 const groups = ['Sucursales', 'Reparto', 'Producción', 'Administración'] as const;
@@ -97,6 +98,7 @@ function routePermission(path: string): string | undefined {
   if (path === '/admin/repartidores') return 'repartidores:manage';
   if (path === '/admin/sabores') return 'catalogo:manage';
   if (path === '/admin/visitas') return 'visitas:read';
+  if (path === '/admin/ubicaciones') return 'ubicaciones:manage';
   if (path === '/admin/usuarios') return 'usuarios:manage';
   if (path === '/admin/auditoria') return 'auditoria:read';
   return undefined;

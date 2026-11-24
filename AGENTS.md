@@ -88,8 +88,8 @@ No implementar la acción "Eliminar cliente" de los mockups.
 Unicornio tiene cinco sucursales propias.
 
 Los dueños autorizaron el módulo de sucursales: catálogo, stock objetivo,
-inventario por turno con cierre por QR, propuestas de abastecimiento y
-traspasos de producción a sucursal. Cualquier funcionalidad nueva de sucursal
+inventario por turno con cierre por QR, propuestas de abastecimiento,
+traspasos de producción a sucursal y verificación de presencia por ubicación. Cualquier funcionalidad nueva de sucursal
 fuera de esa lista requiere autorización explícita.
 
 ## Inventario de producción y traspasos
@@ -112,6 +112,18 @@ producción. No se envían traspasos hasta que producción registre su conteo
 inicial; los saborizados previos no se acreditan por separado.
 Las entregas a tiendas externas todavía no descuentan del inventario de
 producción.
+
+## Presencia física por ubicación
+
+Mientras no exista un equipo fijo por sucursal, las operaciones en sitio exigen
+que el celular esté dentro del radio del lugar: abrir y confirmar el cierre por
+QR y recibir un traspaso (en la sucursal), y enviar traspasos y registrar
+conteos (en producción). El administrador fija el punto y el radio de cada
+sucursal y de producción (30 m por defecto, entre 5 y 500 m, calibrable). Sin
+ubicación configurada, sin permiso de ubicación, con lectura imprecisa (peor
+que ± 50 m) o fuera del radio, la operación se bloquea. `ADMIN_GENERAL` opera
+desde cualquier lugar. La decisión se toma en el backend; solo se guardan la
+distancia y la precisión, nunca las coordenadas de la persona.
 
 ## Productos
 

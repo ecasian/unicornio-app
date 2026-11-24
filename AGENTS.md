@@ -106,6 +106,10 @@ lo recibe con su cuenta y PIN y registra la cantidad realmente recibida; a la
 sucursal solo se le acredita lo recibido. Si difiere de lo enviado, el traspaso
 queda con diferencia pendiente y solo `ADMIN_GENERAL` lo resuelve con una nota:
 ajustando producción a lo recibido o registrando la diferencia como pérdida.
+Un traspaso solo se cancela mientras está en camino (no recibido), con motivo
+obligatorio, por `ADMIN_GENERAL` o por quien lo envió; sus litros regresan a
+producción. No se envían traspasos hasta que producción registre su conteo
+inicial; los saborizados previos no se acreditan por separado.
 Las entregas a tiendas externas todavía no descuentan del inventario de
 producción.
 

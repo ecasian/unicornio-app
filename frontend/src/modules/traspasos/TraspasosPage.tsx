@@ -16,6 +16,8 @@ export function TraspasosPage() {
   const permisos = user?.permissions ?? [];
   const puedeEnviar = permisos.includes('traspasos:manage');
   const puedeResolver = permisos.includes('traspasos:resolve');
+  const puedeCancelar = permisos.includes('traspasos:cancel');
+  const esAdmin = Boolean(user?.roles?.includes('ADMIN_GENERAL'));
   const client = useQueryClient();
   const [filtro, setFiltro] = useState<EstadoTraspaso | ''>('');
   const lista = useQuery({ queryKey: ['traspasos', filtro], queryFn: () => traspasosApi.list(filtro || undefined) });
@@ -25,6 +27,7 @@ export function TraspasosPage() {
   const [lineas, setLineas] = useState<Linea[]>([lineaNueva()]);
   const [nota, setNota] = useState('');
   const [notice, setNotice] = useState('');
+  const sinConteoInicial = inventario.data?.conteoInicialRegistrado === false;
   const sabores = inventario.data?.saldos.filter((item) => item.activo) ?? [];
   const saldo = (saborId: number) => Number(sabores.find((item) => item.saborId === saborId)?.litros ?? 0);
   const litrosPorSabor = new Map<number, number>();
@@ -62,6 +65,7 @@ export function TraspasosPage() {
 
     {puedeEnviar && <section className="space-y-4 rounded-xl bg-white p-5 shadow-sm">
       <h2 className="text-xl font-bold">Nuevo traspaso</h2>
+      {sinConteoInicial && <p role="alert" className="rounded bg-amber-50 p-3 text-amber-950">Producción todavía no registra su conteo inicial. Regístralo en Inventario de producción antes de enviar traspasos.</p>}
       <label className="grid gap-1 text-sm sm:max-w-sm">Sucursal destino
         <select value={sucursalId} onChange={(event) => setSucursalId(event.currentTarget.value ? Number(event.currentTarget.value) : '')} className="min-h-11 rounded border px-3">
           <option value="">Seleccionar sucursal</option>
@@ -94,7 +98,7 @@ export function TraspasosPage() {
       {duplicadas && <p className="text-sm text-amber-900">Hay dos líneas con el mismo sabor y formato; súmalas en una sola.</p>}
       {excedidos.length > 0 && <p className="text-sm text-red-800">No alcanza el inventario de producción para: {excedidos.map(([saborId, litros]) => `${sabores.find((item) => item.saborId === saborId)?.sabor} (se envían ${litros} L, hay ${saldo(saborId)} L)`).join('; ')}.</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" disabled={!sucursalId || !completas || duplicadas || excedidos.length > 0 || enviar.isPending} onClick={() => enviar.mutate()} className="min-h-11 rounded bg-emerald-700 px-5 font-semibold text-white disabled:opacity-50">{enviar.isPending ? 'Enviando…' : 'Enviar traspaso'}</button>
+        <button type="button" disabled={sinConteoInicial || !sucursalId || !completas || duplicadas || excedidos.length > 0 || enviar.isPending} onClick={() => enviar.mutate()} className="min-h-11 rounded bg-emerald-700 px-5 font-semibold text-white disabled:opacity-50">{enviar.isPending ? 'Enviando…' : 'Enviar traspaso'}</button>
         <span className="text-sm text-slate-600">Total: {totalLitros} L</span>
       </div>
     </section>}
@@ -111,20 +115,26 @@ export function TraspasosPage() {
       </div>
       {lista.isPending && <p role="status">Cargando traspasos…</p>}
       {lista.data?.length === 0 && <p className="text-slate-600">No hay traspasos con este filtro.</p>}
-      <ul className="space-y-3">{lista.data?.map((traspaso) => <TraspasoCard key={traspaso.id} traspaso={traspaso} puedeResolver={puedeResolver} />)}</ul>
+      <ul className="space-y-3">{lista.data?.map((traspaso) => <TraspasoCard key={traspaso.id} traspaso={traspaso} puedeResolver={puedeResolver} puedeCancelar={puedeCancelar && (esAdmin || traspaso.enviadoPor.id === user?.id)} />)}</ul>
     </section>
   </section>;
 }
 
-function TraspasoCard({ traspaso, puedeResolver }: { traspaso: Traspaso; puedeResolver: boolean }) {
+function TraspasoCard({ traspaso, puedeResolver, puedeCancelar }: { traspaso: Traspaso; puedeResolver: boolean; puedeCancelar: boolean }) {
   const client = useQueryClient();
+  const [cancelando, setCancelando] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const cancelar = useMutation({
+    mutationFn: () => traspasosApi.cancelar(traspaso.id, motivo.trim()),
+    onSuccess: () => { setCancelando(false); void client.invalidateQueries({ queryKey: ['traspasos'] }); void client.invalidateQueries({ queryKey: ['inventario-produccion'] }); },
+  });
   const [resolucion, setResolucion] = useState<ResolucionTraspaso | ''>('');
   const [nota, setNota] = useState('');
   const resolver = useMutation({
     mutationFn: () => traspasosApi.resolver(traspaso.id, { resolucion: resolucion as ResolucionTraspaso, nota: nota.trim() }),
     onSuccess: () => { void client.invalidateQueries({ queryKey: ['traspasos'] }); void client.invalidateQueries({ queryKey: ['inventario-produccion'] }); },
   });
-  const color = traspaso.estado === 'CON_DIFERENCIA' ? 'border-red-300 bg-red-50' : traspaso.estado === 'ENVIADO' ? 'border-amber-300 bg-amber-50' : 'border-slate-200';
+  const color = traspaso.estado === 'CON_DIFERENCIA' ? 'border-red-300 bg-red-50' : traspaso.estado === 'ENVIADO' ? 'border-amber-300 bg-amber-50' : traspaso.estado === 'CANCELADO' ? 'border-slate-200 bg-slate-50 text-slate-600' : 'border-slate-200';
   return <li className={`space-y-2 rounded border p-4 ${color}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="font-semibold">#{traspaso.id} · {traspaso.sucursal.nombre}</p>
@@ -141,6 +151,17 @@ function TraspasoCard({ traspaso, puedeResolver }: { traspaso: Traspaso; puedeRe
         </li>;
       })}
     </ul>
+    {traspaso.estado === 'CANCELADO' && <p className="text-sm">Canceló {traspaso.canceladoPor?.nombre} · {fecha(traspaso.canceladoAt)} · “{traspaso.motivoCancelacion}”. Los litros regresaron a producción.</p>}
+    {traspaso.estado === 'ENVIADO' && puedeCancelar && !cancelando && <button type="button" onClick={() => setCancelando(true)} className="min-h-11 rounded border border-red-700 px-4 font-semibold text-red-800">Cancelar traspaso</button>}
+    {traspaso.estado === 'ENVIADO' && puedeCancelar && cancelando && <div className="space-y-2 rounded border bg-white p-3">
+      <p className="text-sm font-semibold">Solo se cancela mientras va en camino. Los litros regresan completos a producción y la sucursal ya no podrá recibirlo.</p>
+      <input aria-label={`Motivo de cancelación del traspaso ${traspaso.id}`} value={motivo} maxLength={500} placeholder="Ejemplo: se cargó el sabor equivocado" onChange={(event) => setMotivo(event.currentTarget.value)} className="min-h-11 w-full rounded border px-3" />
+      {cancelar.error && <p role="alert" className="text-sm text-red-800">{cancelar.error.message}</p>}
+      <div className="flex flex-wrap gap-3">
+        <button type="button" disabled={motivo.trim().length < 3 || cancelar.isPending} onClick={() => cancelar.mutate()} className="min-h-11 rounded bg-red-700 px-4 font-semibold text-white disabled:opacity-50">{cancelar.isPending ? 'Cancelando…' : 'Confirmar cancelación'}</button>
+        <button type="button" disabled={cancelar.isPending} onClick={() => { setCancelando(false); setMotivo(''); }} className="min-h-11 rounded border px-4 font-semibold">Volver</button>
+      </div>
+    </div>}
     {traspaso.estado === 'RESUELTO' && <p className="text-sm">Resolvió {traspaso.resueltoPor?.nombre} · {traspaso.resolucion === 'AJUSTAR_PRODUCCION' ? 'Se ajustó producción a lo recibido' : 'Se registró como pérdida'} · “{traspaso.notaResolucion}”</p>}
     {traspaso.estado === 'CON_DIFERENCIA' && puedeResolver && <div className="space-y-2 rounded border bg-white p-3">
       <p className="text-sm font-semibold">¿Qué pasó con la diferencia? Puedes preguntar a la sucursal y a producción antes de decidir.</p>

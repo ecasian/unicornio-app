@@ -12,6 +12,8 @@ import { TraspasosPage } from './TraspasosPage';
 let container: HTMLDivElement;
 let root: Root;
 let calls: Array<{ url: string; init?: RequestInit }>;
+let listaOverride: unknown;
+let saldosOverride: unknown;
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 const flush = async () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 const button = (text: string) => [...container.querySelectorAll('button')].find((item) => item.textContent?.startsWith(text)) as HTMLButtonElement | undefined;
@@ -35,14 +37,16 @@ const traspasoBase = { id: 9, sucursal: { id: 4, nombre: 'Rincón del Colibrí' 
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  calls = [];
+  calls = []; listaOverride = undefined; saldosOverride = undefined;
   vi.stubGlobal('fetch', withCsrfMock(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });
-    if (url.endsWith('/inventario-produccion')) return json(saldos);
+    if (url.endsWith('/inventario-produccion')) return json(saldosOverride ?? saldos);
     if (url.endsWith('/inventario-produccion/conteos')) return json({ id: 2 }, 201);
     if (url.endsWith('/sucursales')) return json([{ id: 4, nombre: 'Rincón del Colibrí', activo: true }]);
     if (url.includes('/traspasos/recepcion/4')) return json({ sucursal: { id: 4, nombre: 'Rincón del Colibrí' }, traspasos: [{ ...traspasoBase, estado: 'ENVIADO' }] });
     if (url.endsWith('/traspasos/9/recepcion')) return json({ ...traspasoBase, estado: 'CON_DIFERENCIA', litrosRecibidos: '11' }, 201);
+    if (url.endsWith('/traspasos/9/cancelacion')) return json({ ...traspasoBase, estado: 'CANCELADO' }, 201);
+    if (url.includes('/traspasos') && listaOverride) return json(listaOverride);
     if (url.endsWith('/traspasos/9/resolucion')) return json({ ...traspasoBase, estado: 'RESUELTO' }, 201);
     if (url.endsWith('/traspasos') && init?.method === 'POST') return json({ ...traspasoBase, estado: 'ENVIADO' }, 201);
     if (url.includes('/traspasos')) return json([{ ...traspasoBase, estado: 'CON_DIFERENCIA', recibidoPor: { id: 3, nombre: 'Ana' }, recibidoAt: '2026-11-21T10:00:00.000Z', litrosRecibidos: '11',
@@ -99,6 +103,29 @@ describe('Inventario de producción y traspasos UX', () => {
     await act(async () => setValue(container.querySelector('input[aria-label="Explicación de la resolución del traspaso 9"]') as HTMLInputElement, 'Se cayó una cubeta'));
     await act(async () => button('Resolver diferencia')!.click()); await flush();
     expect(body('/traspasos/9/resolucion')).toEqual({ resolucion: 'PERDIDA', nota: 'Se cayó una cubeta' });
+  });
+
+  it('blocks shipments until production registers its initial count', async () => {
+    saldosOverride = { ...saldos, conteoInicialRegistrado: false, ultimoConteo: null };
+    await render(<TraspasosPage />, ['traspasos:read', 'traspasos:manage']);
+    expect(container.textContent).toContain('Producción todavía no registra su conteo inicial');
+    expect(button('Enviar traspaso')!.disabled).toBe(true);
+  });
+
+  it('cancels a transfer in transit only with a reason, and only for its sender or an administrator', async () => {
+    listaOverride = [{ ...traspasoBase, estado: 'ENVIADO', enviadoPor: { id: 1, nombre: 'U' } }];
+    await render(<TraspasosPage />, ['traspasos:read', 'traspasos:cancel']);
+    await act(async () => button('Cancelar traspaso')!.click());
+    expect(button('Confirmar cancelación')!.disabled).toBe(true);
+    await act(async () => setValue(container.querySelector('input[aria-label="Motivo de cancelación del traspaso 9"]') as HTMLInputElement, 'Sabor equivocado'));
+    await act(async () => button('Confirmar cancelación')!.click()); await flush();
+    expect(body('/traspasos/9/cancelacion')).toEqual({ motivo: 'Sabor equivocado' });
+  });
+
+  it('hides cancellation from someone who did not send the transfer', async () => {
+    listaOverride = [{ ...traspasoBase, estado: 'ENVIADO' }];
+    await render(<TraspasosPage />, ['traspasos:read', 'traspasos:cancel']);
+    expect(button('Cancelar traspaso')).toBeUndefined();
   });
 
   it('receives with quantities prefilled from the shipment and flags differences', async () => {

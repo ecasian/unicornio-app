@@ -1,7 +1,7 @@
 import { request } from './request';
 
 export type FormatoTraspaso = 'CUBETA_10' | 'CUBETA_6' | 'CUBETA_4' | 'LITRO';
-export type EstadoTraspaso = 'ENVIADO' | 'RECIBIDO' | 'CON_DIFERENCIA' | 'RESUELTO';
+export type EstadoTraspaso = 'ENVIADO' | 'RECIBIDO' | 'CON_DIFERENCIA' | 'RESUELTO' | 'CANCELADO';
 export type ResolucionTraspaso = 'AJUSTAR_PRODUCCION' | 'PERDIDA';
 
 export const FORMATOS: { value: FormatoTraspaso; label: string; litros: number }[] = [
@@ -16,6 +16,7 @@ export const ESTADO_TRASPASO: Record<EstadoTraspaso, string> = {
   RECIBIDO: 'Recibido completo',
   CON_DIFERENCIA: 'Con diferencia por resolver',
   RESUELTO: 'Diferencia resuelta',
+  CANCELADO: 'Cancelado',
 };
 
 type Persona = { id: number; nombre: string } | null;
@@ -33,6 +34,9 @@ export type Traspaso = {
   resueltoAt: string | null;
   resolucion: ResolucionTraspaso | null;
   notaResolucion: string | null;
+  canceladoPor: Persona;
+  canceladoAt: string | null;
+  motivoCancelacion: string | null;
   litrosEnviados: string;
   litrosRecibidos: string | null;
   detalles: { saborId: number; sabor: string; formato: FormatoTraspaso; formatoNombre: string; litrosPorUnidad: number; cantidadEnviada: number; cantidadRecibida: number | null }[];
@@ -58,4 +62,5 @@ export const traspasosApi = {
   enviar: (data: { sucursalId: number; detalles: { saborId: number; formato: FormatoTraspaso; cantidad: number }[]; nota?: string }) => request<Traspaso>('/traspasos', json('POST', data)),
   recibir: (id: number, data: { detalles: { saborId: number; formato: FormatoTraspaso; cantidadRecibida: number }[]; nota?: string }) => request<Traspaso>(`/traspasos/${id}/recepcion`, json('POST', data)),
   resolver: (id: number, data: { resolucion: ResolucionTraspaso; nota: string }) => request<Traspaso>(`/traspasos/${id}/resolucion`, json('POST', data)),
+  cancelar: (id: number, motivo: string) => request<Traspaso>(`/traspasos/${id}/cancelacion`, json('POST', { motivo })),
 };

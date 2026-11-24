@@ -121,6 +121,7 @@ const rules: PermissionRule[] = [
   { method: 'POST', path: /^\/api\/traspasos$/, permission: 'traspasos:manage' },
   { method: 'POST', path: /^\/api\/traspasos\/\d+\/recepcion$/, permission: 'traspasos:receive' },
   { method: 'POST', path: /^\/api\/traspasos\/\d+\/resolucion$/, permission: 'traspasos:resolve' },
+  { method: 'POST', path: /^\/api\/traspasos\/\d+\/cancelacion$/, permission: 'traspasos:cancel' },
 ];
 
 export function resolveRequiredPermission(method: string, pathname: string): string | undefined {

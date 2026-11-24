@@ -61,6 +61,7 @@ model UsuarioInterno {
   traspasosEnviados TraspasoSucursal[] @relation("TraspasoEnviadoPor")
   traspasosRecibidos TraspasoSucursal[] @relation("TraspasoRecibidoPor")
   traspasosResueltos TraspasoSucursal[] @relation("TraspasoResueltoPor")
+  traspasosCancelados TraspasoSucursal[] @relation("TraspasoCanceladoPor")
 }
 
 model Rol {
@@ -523,6 +524,7 @@ enum TipoMovimientoProduccion {
   SABORIZADO
   TRASPASO_SALIDA
   AJUSTE_TRASPASO
+  CANCELACION_TRASPASO
 }
 
 enum FormatoTraspaso {
@@ -537,6 +539,7 @@ enum EstadoTraspaso {
   RECIBIDO
   CON_DIFERENCIA
   RESUELTO
+  CANCELADO
 }
 
 enum ResolucionTraspaso {
@@ -600,12 +603,16 @@ model TraspasoSucursal {
   resueltoAt     DateTime?
   resolucion     ResolucionTraspaso?
   notaResolucion String?
+  canceladoPorId    Int?
+  canceladoAt       DateTime?
+  motivoCancelacion String?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   sucursal       Sucursal            @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   enviadoPor     UsuarioInterno      @relation("TraspasoEnviadoPor", fields: [enviadoPorId], references: [id], onDelete: Restrict)
   recibidoPor    UsuarioInterno?     @relation("TraspasoRecibidoPor", fields: [recibidoPorId], references: [id], onDelete: Restrict)
   resueltoPor    UsuarioInterno?     @relation("TraspasoResueltoPor", fields: [resueltoPorId], references: [id], onDelete: Restrict)
+  canceladoPor   UsuarioInterno?     @relation("TraspasoCanceladoPor", fields: [canceladoPorId], references: [id], onDelete: Restrict)
   detalles       DetalleTraspaso[]
   movimientos    MovimientoInventarioProduccion[]
 

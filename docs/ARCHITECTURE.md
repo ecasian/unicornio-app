@@ -210,8 +210,8 @@ entidades porque su resultado se calcula y no se persiste.
 - `MovimientoInventarioProduccion` es el libro de producto terminado de
   producción en litros por sabor; el saldo es la suma de sus movimientos. Cada
   movimiento referencia exactamente su origen: `CONTEO` (conteo físico),
-  `SABORIZADO` (acondicionamiento de YogurtBase), `TRASPASO_SALIDA` o
-  `AJUSTE_TRASPASO`. Las escrituras que leen o cambian saldos se serializan con
+  `SABORIZADO` (acondicionamiento de YogurtBase), `TRASPASO_SALIDA`,
+  `AJUSTE_TRASPASO` o `CANCELACION_TRASPASO`. Las escrituras que leen o cambian saldos se serializan con
   un advisory lock.
 - `ConteoProduccion` guarda, por sabor contado, el saldo del sistema y lo
   contado; la diferencia se registra como movimiento. El primer conteo es el
@@ -230,6 +230,14 @@ entidades porque su resultado se calcula y no se persiste.
   obligatoria: `AJUSTAR_PRODUCCION` regresa a producción lo no recibido (o
   descuenta lo recibido de más) y `PERDIDA` deja la diferencia registrada sin
   ajustar. El traspaso queda `RESUELTO`.
+- Un traspaso `ENVIADO` puede cancelarse (`traspasos:cancel`, ADMIN_GENERAL y
+  OPERADOR_PRODUCCION) con motivo obligatorio; fuera de `ADMIN_GENERAL`, solo
+  quien lo envió. Los litros regresan a producción con `CANCELACION_TRASPASO`
+  y el traspaso queda `CANCELADO`, fuera de la recepción. Cancelar y recibir
+  bloquean la misma fila: si coinciden, solo una gana. Un trigger de PostgreSQL
+  solo permite las transiciones `ENVIADO → RECIBIDO | CON_DIFERENCIA |
+  CANCELADO` y `CON_DIFERENCIA → RESUELTO`.
+- No se envía ningún traspaso hasta que exista el conteo inicial de producción.
 - Lo recibido es lo que se acreditará a la sucursal cuando exista su inventario
   esperado (conteo de entrada + traspasos recibidos − ventas), en un slice
   posterior. Las entregas a tiendas externas todavía no descuentan de
@@ -325,7 +333,7 @@ topología de staging deberá mantenerlo accesible solo desde el proxy privado.
 | `ADMIN_GENERAL` | Rol de los dueños: todos los permisos, incluida la gestión de sucursales, inventarios y abastecimiento; administra usuarios y roles y consulta auditoría. `ADMIN_SUCURSALES` se retiró y sus cuentas pasaron a este rol. |
 | `CAPTURISTA_SUCURSAL` | Empleada de sucursal: captura y confirma el cierre por turno de cualquier sucursal activa mediante su QR, con PIN personal en su navegador autorizado; un cierre por fecha y turno. Recibe traspasos con el QR de recepción de la sucursal. No consulta el consolidado. |
 | `REPARTIDOR` | Lectura de clientes, catálogo y stock objetivo de clientes; registrar visitas y existencias; solo el `Repartidor` asignado a su usuario. |
-| `OPERADOR_PRODUCCION` | Lectura/registro de Producción y YogurtBase; conteos del inventario de producción y envío de traspasos; lectura de catálogo, sucursales, inventarios y abastecimiento aprobado. No resuelve diferencias de traspasos. |
+| `OPERADOR_PRODUCCION` | Lectura/registro de Producción y YogurtBase; conteos del inventario de producción, envío de traspasos y cancelación de los que envió mientras van en camino; lectura de catálogo, sucursales, inventarios y abastecimiento aprobado. No resuelve diferencias de traspasos. |
 
 La matriz de permisos es persistente en `Rol`, `Permiso` y `RolPermiso`; el
 backend resuelve permiso por método/ruta y deniega rutas no registradas.

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '../autenticacion/auth.security.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
-import { EnviarTraspasoDto, RecibirTraspasoDto, ResolverTraspasoDto, TraspasosQueryDto } from './dto.js';
+import { CancelarTraspasoDto, EnviarTraspasoDto, RecibirTraspasoDto, ResolverTraspasoDto, TraspasosQueryDto } from './dto.js';
 import { TraspasosService } from './traspasos.service.js';
 
 @Controller('traspasos')
@@ -20,5 +20,9 @@ export class TraspasosController {
 
   @Post(':id/resolucion') resolver(@Param('id', ParseIntPipe) id: number, @Body() data: ResolverTraspasoDto, @CurrentUser() user: AuthenticatedUser) {
     return this.service.resolver(id, data, user);
+  }
+
+  @Post(':id/cancelacion') cancelar(@Param('id', ParseIntPipe) id: number, @Body() data: CancelarTraspasoDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.service.cancelar(id, data, user);
   }
 }

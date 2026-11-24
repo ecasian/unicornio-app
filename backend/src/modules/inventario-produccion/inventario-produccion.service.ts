@@ -11,6 +11,7 @@ const NOMBRE_TIPO: Readonly<Record<TipoMovimientoProduccion, string>> = {
   SABORIZADO: 'Entrada por saborizado',
   TRASPASO_SALIDA: 'Salida por traspaso a sucursal',
   AJUSTE_TRASPASO: 'Ajuste por resolución de traspaso',
+  CANCELACION_TRASPASO: 'Regresó por cancelación de traspaso',
 };
 
 @Injectable()

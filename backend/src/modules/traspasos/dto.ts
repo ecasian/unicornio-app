@@ -32,6 +32,10 @@ export class ResolverTraspasoDto {
   @IsString() @Length(3, 500, { message: 'Explica la resolución (3 a 500 caracteres)' }) nota!: string;
 }
 
+export class CancelarTraspasoDto {
+  @IsString() @Length(3, 500, { message: 'Escribe el motivo de la cancelación (3 a 500 caracteres)' }) motivo!: string;
+}
+
 export class TraspasosQueryDto {
   @IsOptional() @IsEnum(EstadoTraspaso) estado?: EstadoTraspaso;
   @IsOptional() @Type(() => Number) @IsInt() @IsPositive() sucursalId?: number;

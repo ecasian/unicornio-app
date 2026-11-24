@@ -46,8 +46,10 @@ try {
   created.sucursales.push(colibri.id);
   const [operador, empleada, admin] = [await usuario('Operador'), await usuario('Empleada'), await usuario('Admin')];
 
-  // Sin inventario no se puede enviar.
-  await expectReject(traspasos.enviar({ sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 1 }] }, operador), /no tiene suficiente inventario/, 'Envío sin saldo');
+  // Sin conteo inicial de producción no se puede enviar (solo comprobable si la base aislada no tiene conteos ajenos).
+  if ((await prisma.conteoProduccion.count()) === 0) {
+    await expectReject(traspasos.enviar({ sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 1 }] }, operador), /conteo inicial/, 'Envío sin conteo inicial');
+  }
 
   // Conteo inicial: el primero funciona como inventario inicial.
   const inicial = await inventario.registrarConteo({ detalles: [{ saborId: fresa.id, litros: '30' }, { saborId: nuez.id, litros: '5' }] }, operador);
@@ -74,6 +76,7 @@ try {
   // Envío: cubetas y litro suelto; se descuenta de producción y no permite enviar más de lo que hay.
   await expectReject(traspasos.enviar({ sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 1 }, { saborId: fresa.id, formato: 'LITRO', cantidad: 2 }] }, operador), /No repitas/, 'Línea duplicada');
   await expectReject(traspasos.enviar({ sucursalId: colibri.id, detalles: [{ saborId: inactivo.id, formato: 'LITRO', cantidad: 1 }] }, operador), /activos/, 'Sabor inactivo');
+  await expectReject(traspasos.enviar({ sucursalId: colibri.id, detalles: [{ saborId: nuez.id, formato: 'CUBETA_6', cantidad: 1 }] }, operador), /no tiene suficiente inventario/, 'Envío sin saldo');
   const primero = await traspasos.enviar({ sucursalId: colibri.id, nota: 'Surtido matutino', detalles: [
     { saborId: fresa.id, formato: 'CUBETA_10', cantidad: 2 }, { saborId: fresa.id, formato: 'LITRO', cantidad: 1 }, { saborId: nuez.id, formato: 'CUBETA_4', cantidad: 1 },
   ] }, operador);
@@ -131,14 +134,44 @@ try {
   assert.equal(carrera.filter(({ status }) => status === 'fulfilled').length, 1, 'Dos envíos simultáneos no deben sobregirar producción');
   assert.equal(await saldo(fresa.id), '2');
 
+  // Cancelación: solo en camino, con motivo, por quien lo envió o un administrador general; los litros regresan a producción.
+  const adminGeneral = { ...admin, roles: ['ADMIN_GENERAL'] };
+  const aCancelar = await traspasos.enviar({ sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 1 }] }, operador);
+  assert.equal(await saldo(fresa.id), '1');
+  await expectReject(traspasos.cancelar(aCancelar.id, { motivo: 'No me toca' }, empleada), /administrador o quien envió/, 'Cancelación por otra persona');
+  await expectReject(traspasos.cancelar(aCancelar.id, { motivo: '  ' }, operador), /motivo/, 'Cancelación sin motivo');
+  const cancelado = await traspasos.cancelar(aCancelar.id, { motivo: 'Sabor equivocado' }, operador);
+  assert.deepEqual([cancelado.estado, cancelado.canceladoPor.id, cancelado.motivoCancelacion], ['CANCELADO', operador.id, 'Sabor equivocado']);
+  assert.equal(await saldo(fresa.id), '2');
+  assert.equal((await prisma.movimientoInventarioProduccion.findFirstOrThrow({ where: { traspasoId: aCancelar.id, tipo: 'CANCELACION_TRASPASO' } })).litros.toString(), '1');
+  assert.equal((await traspasos.pendientesDeSucursal(colibri.id)).traspasos.some(({ id }) => id === aCancelar.id), false, 'Un cancelado no aparece en recepción');
+  await expectReject(traspasos.recibir(aCancelar.id, { detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada), /cancelado/, 'Recibir cancelado');
+  await expectReject(traspasos.cancelar(aCancelar.id, { motivo: 'Otra vez' }, operador), /ya estaba cancelado/, 'Doble cancelación');
+  await expectReject(traspasos.cancelar(exacto.id, { motivo: 'Ya llegó' }, adminGeneral), /en camino/, 'Cancelar recibido');
+  const porAdmin = await traspasos.enviar({ sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 1 }] }, operador);
+  assert.equal((await traspasos.cancelar(porAdmin.id, { motivo: 'La sucursal cerró temprano' }, adminGeneral)).estado, 'CANCELADO');
+  assert.equal(await saldo(fresa.id), '2');
+
+  // Cancelación y recepción simultáneas: solo una gana y el saldo queda coherente.
+  const disputado = await traspasos.enviar({ sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 1 }] }, operador);
+  await expectReject(prisma.traspasoSucursal.update({ where: { id: disputado.id }, data: { estado: 'CANCELADO' } }), /cancelacion_check/, 'Cancelado sin datos');
+  const choque = await Promise.allSettled([
+    traspasos.cancelar(disputado.id, { motivo: 'Se canceló en el camino' }, operador),
+    traspasos.recibir(disputado.id, { detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada),
+  ]);
+  assert.equal(choque.filter(({ status }) => status === 'fulfilled').length, 1, 'Cancelar y recibir a la vez: solo una operación gana');
+  const final = await prisma.traspasoSucursal.findUniqueOrThrow({ where: { id: disputado.id } });
+  assert.equal(await saldo(fresa.id), final.estado === 'CANCELADO' ? '2' : '1');
+
   // Restricciones de PostgreSQL.
-  await expectReject(prisma.traspasoSucursal.update({ where: { id: exacto.id }, data: { estado: 'RESUELTO' } }), /resolucion_check/, 'Resuelto sin resolución');
+  await expectReject(prisma.traspasoSucursal.update({ where: { id: exacto.id }, data: { estado: 'RESUELTO' } }), /Transición de traspaso no permitida/, 'Recibido a resuelto');
+  await expectReject(prisma.traspasoSucursal.update({ where: { id: exacto.id }, data: { estado: 'ENVIADO', recibidoPorId: null, recibidoAt: null } }), /Transición de traspaso no permitida/, 'Reabrir recibido');
   await expectReject(prisma.traspasoSucursal.update({ where: { id: perdido.id }, data: { recibidoAt: null } }), /recepcion_check/, 'Recepción incoherente');
   await expectReject(prisma.movimientoInventarioProduccion.create({ data: { saborId: fresa.id, tipo: 'CONTEO', litros: 1, traspasoId: exacto.id } }), /referencia_check/, 'Movimiento sin referencia correcta');
   await expectReject(prisma.movimientoInventarioProduccion.create({ data: { saborId: fresa.id, tipo: 'TRASPASO_SALIDA', litros: 0, traspasoId: exacto.id } }), /litros_check/, 'Movimiento en cero');
   await expectReject(prisma.detalleTraspaso.create({ data: { traspasoId: exacto.id, saborId: nuez.id, formato: 'LITRO', cantidadEnviada: 0 } }), /cantidadEnviada_check/, 'Cantidad enviada en cero');
 
-  console.log('PASS: conteo inicial y ajustes, saborizado idempotente, envío en cubetas y litros con saldo suficiente, recepción con diferencia, resolución por ajuste y por pérdida, recibido de más, carrera de envíos y restricciones PostgreSQL');
+  console.log('PASS: conteo inicial y ajustes, saborizado idempotente, envío en cubetas y litros con saldo suficiente, recepción con diferencia, resolución por ajuste y por pérdida, recibido de más, carrera de envíos, candado de conteo inicial, cancelación con regreso a producción, carrera cancelar/recibir y restricciones PostgreSQL');
 } finally {
   const traspasoIds = (await prisma.traspasoSucursal.findMany({ where: { sucursalId: { in: created.sucursales } }, select: { id: true } })).map(({ id }) => id);
   await prisma.movimientoInventarioProduccion.deleteMany({ where: { saborId: { in: created.sabores } } });

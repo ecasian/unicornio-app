@@ -13,6 +13,7 @@ const traspasos = {
   enviar: vi.fn(async () => ({ id: 1, estado: 'ENVIADO' })),
   recibir: vi.fn(async (id: number) => ({ id, estado: 'RECIBIDO' })),
   resolver: vi.fn(async (id: number) => ({ id, estado: 'RESUELTO' })),
+  cancelar: vi.fn(async (id: number) => ({ id, estado: 'CANCELADO' })),
 };
 const inventario = { consultar: vi.fn(async () => ({ saldos: [] })), registrarConteo: vi.fn(async () => ({ id: 1 })) };
 
@@ -66,6 +67,10 @@ describe('Traspasos e inventario de producción HTTP', () => {
     expect((await post('/traspasos/7/resolucion', { resolucion: 'PERDIDA', nota: 'Se derramó' })).status).toBe(201);
     expect((await post('/traspasos/7/resolucion', { resolucion: 'PERDIDA', nota: 'no' })).status).toBe(400);
     expect((await post('/traspasos/7/resolucion', { resolucion: 'IGNORAR', nota: 'Se derramó' })).status).toBe(400);
+    expect((await post('/traspasos/7/cancelacion', { motivo: 'Sabor equivocado' })).status).toBe(201);
+    expect(traspasos.cancelar).toHaveBeenCalledWith(7, { motivo: 'Sabor equivocado' }, undefined);
+    for (const body of [{}, { motivo: 'no' }, { motivo: 'Sabor equivocado', estado: 'ENVIADO' }]) expect((await post('/traspasos/7/cancelacion', body)).status).toBe(400);
+    expect(traspasos.cancelar).toHaveBeenCalledOnce();
     expect((await fetch(`${base}/traspasos/recepcion/3`)).status).toBe(200);
     expect(traspasos.pendientesDeSucursal).toHaveBeenCalledWith(3);
     expect((await fetch(`${base}/traspasos?estado=CON_DIFERENCIA`)).status).toBe(200);

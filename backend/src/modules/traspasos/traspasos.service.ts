@@ -1,10 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { EstadoTraspaso, FormatoTraspaso, Prisma, ResolucionTraspaso, TipoMovimientoProduccion } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { LITROS_POR_FORMATO, NOMBRE_FORMATO, litrosDeLinea, lockInventarioProduccion, saldosProduccion } from '../inventario-produccion/inventario-produccion.ledger.js';
-import { EnviarTraspasoDto, RecibirTraspasoDto, ResolverTraspasoDto, TraspasosQueryDto } from './dto.js';
+import { CancelarTraspasoDto, EnviarTraspasoDto, RecibirTraspasoDto, ResolverTraspasoDto, TraspasosQueryDto } from './dto.js';
 
 const persona = { select: { id: true, nombre: true } } as const;
 const traspasoInclude = {
@@ -12,6 +12,7 @@ const traspasoInclude = {
   enviadoPor: persona,
   recibidoPor: persona,
   resueltoPor: persona,
+  canceladoPor: persona,
   detalles: { include: { sabor: { select: { id: true, nombre: true } } }, orderBy: [{ saborId: 'asc' as const }, { formato: 'asc' as const }] },
 } satisfies Prisma.TraspasoSucursalInclude;
 type TraspasoCompleto = Prisma.TraspasoSucursalGetPayload<{ include: typeof traspasoInclude }>;
@@ -48,6 +49,9 @@ export class TraspasosService {
     const saborIds = [...new Set(data.detalles.map(({ saborId }) => saborId))];
     return this.prisma.$transaction(async (tx) => {
       await lockInventarioProduccion(tx);
+      if (!(await tx.conteoProduccion.findFirst({ select: { id: true } }))) {
+        throw new ConflictException('Producción todavía no registra su conteo inicial. Regístralo en Inventario de producción antes de enviar traspasos.');
+      }
       const sucursal = await tx.sucursal.findUnique({ where: { id: data.sucursalId }, select: { activo: true } });
       if (!sucursal?.activo) throw new NotFoundException('Sucursal activa no encontrada');
       const sabores = await tx.sabor.findMany({ where: { id: { in: saborIds }, activo: true }, select: { id: true, nombre: true } });
@@ -84,6 +88,7 @@ export class TraspasosService {
       const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "TraspasoSucursal" WHERE "id" = ${id} FOR UPDATE`);
       if (!rows.length) throw new NotFoundException('Traspaso no encontrado');
       const traspaso = await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: { detalles: true } });
+      if (traspaso.estado === EstadoTraspaso.CANCELADO) throw new ConflictException('Este traspaso fue cancelado; ya no se puede recibir');
       if (traspaso.estado !== EstadoTraspaso.ENVIADO) throw new ConflictException('Este traspaso ya fue recibido');
       const recibidas = new Map(data.detalles.map((linea) => [clave(linea.saborId, linea.formato), linea.cantidadRecibida]));
       if (recibidas.size !== data.detalles.length || recibidas.size !== traspaso.detalles.length
@@ -143,6 +148,39 @@ export class TraspasosService {
     });
   }
 
+  /**
+   * Cancela un traspaso en camino: solo el administrador general o quien lo envió, con motivo obligatorio.
+   * Los litros regresan completos a producción. Un traspaso recibido ya no se cancela.
+   */
+  async cancelar(id: number, data: CancelarTraspasoDto, actor: AuthenticatedUser) {
+    const motivo = data.motivo.trim();
+    if (motivo.length < 3 || motivo.length > 500) throw new BadRequestException('Escribe el motivo de la cancelación (3 a 500 caracteres)');
+    return this.prisma.$transaction(async (tx) => {
+      await lockInventarioProduccion(tx);
+      const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "TraspasoSucursal" WHERE "id" = ${id} FOR UPDATE`);
+      if (!rows.length) throw new NotFoundException('Traspaso no encontrado');
+      const traspaso = await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: { detalles: true } });
+      if (!actor.roles.includes('ADMIN_GENERAL') && traspaso.enviadoPorId !== actor.id) {
+        throw new ForbiddenException('Solo el administrador o quien envió el traspaso puede cancelarlo');
+      }
+      if (traspaso.estado === EstadoTraspaso.CANCELADO) throw new ConflictException('Este traspaso ya estaba cancelado');
+      if (traspaso.estado !== EstadoTraspaso.ENVIADO) throw new ConflictException('Solo se cancela un traspaso en camino; este ya fue recibido');
+      const regreso = new Map<number, Prisma.Decimal>();
+      for (const linea of traspaso.detalles) {
+        regreso.set(linea.saborId, (regreso.get(linea.saborId) ?? new Prisma.Decimal(0)).plus(litrosDeLinea(linea.formato, linea.cantidadEnviada)));
+      }
+      await tx.movimientoInventarioProduccion.createMany({ data: [...regreso].map(([saborId, litros]) => ({
+        saborId, tipo: TipoMovimientoProduccion.CANCELACION_TRASPASO, litros, traspasoId: id, actorUsuarioId: actor.id,
+      })) });
+      await tx.traspasoSucursal.update({ where: { id }, data: {
+        estado: EstadoTraspaso.CANCELADO, canceladoPorId: actor.id, canceladoAt: new Date(), motivoCancelacion: motivo,
+      } });
+      const result = this.serialize(await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: traspasoInclude }));
+      await recordMutationSucceededInTransaction(tx);
+      return result;
+    });
+  }
+
   private serialize(traspaso: TraspasoCompleto) {
     const totalEnviado = traspaso.detalles.reduce((sum, linea) => sum.plus(litrosDeLinea(linea.formato, linea.cantidadEnviada)), new Prisma.Decimal(0));
     const recibido = traspaso.recibidoAt !== null;
@@ -163,6 +201,9 @@ export class TraspasosService {
       resueltoAt: traspaso.resueltoAt,
       resolucion: traspaso.resolucion,
       notaResolucion: traspaso.notaResolucion,
+      canceladoPor: traspaso.canceladoPor,
+      canceladoAt: traspaso.canceladoAt,
+      motivoCancelacion: traspaso.motivoCancelacion,
       litrosEnviados: totalEnviado.toString(),
       litrosRecibidos: totalRecibido?.toString() ?? null,
       detalles: traspaso.detalles.map((linea) => ({

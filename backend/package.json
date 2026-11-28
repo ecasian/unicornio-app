@@ -32,7 +32,9 @@
     "verify:cierre-qr-db": "prisma generate && npm run build && node scripts/verify-cierre-qr-db.mjs",
     "verify:traspasos-db": "prisma generate && npm run build && node scripts/verify-traspasos-db.mjs",
     "verify:yogurt-base-db": "prisma generate && npm run build && node scripts/verify-yogurt-base-db.mjs",
-    "seed:staging": "node scripts/seed-staging.mjs"
+    "verify:pos-db": "prisma generate && npm run build && node scripts/verify-pos-db.mjs",
+    "seed:staging": "node scripts/seed-staging.mjs",
+    "seed:pos-catalogo": "node scripts/seed-pos-catalogo.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.4",

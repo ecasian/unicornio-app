@@ -23,6 +23,8 @@ import { InventarioProduccionPage } from '../modules/traspasos/InventarioProducc
 import { RecepcionTraspasosPage } from '../modules/traspasos/RecepcionTraspasosPage';
 import { TraspasosPage } from '../modules/traspasos/TraspasosPage';
 import { UbicacionesPage } from '../modules/ubicaciones/UbicacionesPage';
+import { ProductosPosPage } from '../modules/pos/ProductosPosPage';
+import { TerminalesPosPage } from '../modules/pos/TerminalesPosPage';
 
 export function AppRouter() {
   return (
@@ -41,6 +43,8 @@ export function AppRouter() {
       <Route path="/recepcion/:sucursalId" element={<RecepcionTraspasosPage />} />
       <Route path="/admin/visitas" element={<VisitasPage />} />
       <Route path="/admin/ubicaciones" element={<UbicacionesPage />} />
+      <Route path="/admin/pos/terminales" element={<TerminalesPosPage />} />
+      <Route path="/admin/pos/productos" element={<ProductosPosPage />} />
       <Route path="/sucursales" element={<ConcentradoSucursalesPage />} />
       <Route path="/sucursales/stock-objetivo" element={<StockObjetivoSucursalPage />} />
       <Route path="/sucursales/propuesta-abastecimiento" element={<PropuestaAbastecimientoPage />} />

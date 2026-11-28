@@ -1,0 +1,60 @@
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Put, Req } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../autenticacion/auth.security.js';
+import type { AuthenticatedRequest, AuthenticatedUser } from '../autenticacion/auth.security.js';
+import { ActualizarProductoDto, CrearProductoDto, CrearTerminalDto, ReemplazarPreciosSucursalDto } from './dto.js';
+import { PosCatalogoService } from './pos-catalogo.service.js';
+import { PosTerminalesService } from './pos-terminales.service.js';
+
+/** Administración del punto de venta desde el ERP web (permiso pos:manage). */
+@ApiTags('pos-admin')
+@Controller('pos')
+export class PosAdminController {
+  constructor(private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService) {}
+
+  @Get('terminales')
+  @ApiOperation({ summary: 'Listar terminales de caja' })
+  listarTerminales() {
+    return this.terminales.listar();
+  }
+
+  @Post('terminales')
+  @ApiOperation({ summary: 'Registrar la terminal de caja de una sucursal y obtener su código de emparejamiento' })
+  crearTerminal(@Body() data: CrearTerminalDto, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
+    return this.terminales.crear(data.sucursalId, data.nombre, user.id, request.auditRequestId);
+  }
+
+  @Post('terminales/:id/codigo')
+  @ApiOperation({ summary: 'Generar un código nuevo para emparejar o reemplazar la tablet' })
+  regenerarCodigo(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
+    return this.terminales.regenerarCodigo(id, user.id, request.auditRequestId);
+  }
+
+  @Post('terminales/:id/revocacion')
+  @ApiOperation({ summary: 'Revocar la terminal: la tablet deja de funcionar de inmediato' })
+  revocar(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
+    return this.terminales.revocar(id, user.id, request.auditRequestId);
+  }
+
+  @Get('productos')
+  @ApiOperation({ summary: 'Listar productos del punto de venta con sus precios' })
+  listarProductos() {
+    return this.catalogo.listarProductos();
+  }
+
+  @Post('productos')
+  crearProducto(@Body() data: CrearProductoDto) {
+    return this.catalogo.crearProducto(data);
+  }
+
+  @Patch('productos/:id')
+  actualizarProducto(@Param('id', ParseIntPipe) id: number, @Body() data: ActualizarProductoDto) {
+    return this.catalogo.actualizarProducto(id, data);
+  }
+
+  @Put('productos/:id/precios-sucursal')
+  @ApiOperation({ summary: 'Reemplazar los precios específicos por sucursal (las omitidas usan el precio base)' })
+  reemplazarPrecios(@Param('id', ParseIntPipe) id: number, @Body() data: ReemplazarPreciosSucursalDto) {
+    return this.catalogo.reemplazarPreciosSucursal(id, data.precios);
+  }
+}

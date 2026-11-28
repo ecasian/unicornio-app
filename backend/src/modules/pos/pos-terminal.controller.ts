@@ -1,0 +1,65 @@
+import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { PosTerminalRoute } from '../autenticacion/auth.security.js';
+import { EmparejarTerminalDto, IniciarSesionPosDto } from './dto.js';
+import { PosCatalogoService } from './pos-catalogo.service.js';
+import { PosTerminalesService } from './pos-terminales.service.js';
+import { PosTerminalGuard } from './pos-terminal.guard.js';
+import type { PosRequest } from './pos-terminal.guard.js';
+
+/**
+ * API de la tablet de caja. Se autentica con `Authorization: Bearer <token de terminal>`
+ * y, para operar como cajera, `X-Pos-Sesion: <token de sesión>`. No usa cookies.
+ */
+@ApiTags('pos-terminal')
+@ApiHeader({ name: 'Authorization', description: 'Bearer <token de terminal>', required: false })
+@UseGuards(PosTerminalGuard)
+@Controller('pos/terminal')
+export class PosTerminalController {
+  constructor(private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService) {}
+
+  @Post('emparejamiento')
+  @HttpCode(200)
+  @PosTerminalRoute('emparejamiento')
+  @ApiOperation({ summary: 'Canjear el código de emparejamiento por el token de la terminal' })
+  emparejar(@Body() data: EmparejarTerminalDto, @Req() request: PosRequest) {
+    return this.terminales.emparejar(data.codigo, request.ip || request.socket.remoteAddress || 'unknown', request.auditRequestId);
+  }
+
+  @Get()
+  @PosTerminalRoute('terminal')
+  @ApiOperation({ summary: 'Datos de la terminal autenticada' })
+  terminal(@Req() request: PosRequest) {
+    return request.posTerminal!;
+  }
+
+  @Get('catalogo')
+  @PosTerminalRoute('terminal')
+  @ApiOperation({ summary: 'Catálogo con precios de la sucursal de la terminal' })
+  catalogoTerminal(@Req() request: PosRequest) {
+    return this.catalogo.catalogoTerminal(request.posTerminal!.sucursal);
+  }
+
+  @Post('sesiones')
+  @PosTerminalRoute('terminal')
+  @ApiOperation({ summary: 'Iniciar sesión de cajera con usuario y PIN' })
+  iniciarSesion(@Body() data: IniciarSesionPosDto, @Req() request: PosRequest) {
+    return this.terminales.iniciarSesion(request.posTerminal!, data.username, data.pin, request.auditRequestId);
+  }
+
+  @Get('sesiones/actual')
+  @PosTerminalRoute('cajera')
+  @ApiHeader({ name: 'X-Pos-Sesion', description: 'Token de sesión de cajera' })
+  sesionActual(@Req() request: PosRequest) {
+    const user = request.authUser!;
+    return { terminal: request.posTerminal!, usuario: { id: user.id, nombre: user.nombre, username: user.username } };
+  }
+
+  @Post('sesiones/cierre')
+  @HttpCode(200)
+  @PosTerminalRoute('cajera')
+  @ApiHeader({ name: 'X-Pos-Sesion', description: 'Token de sesión de cajera' })
+  cerrarSesion(@Req() request: PosRequest) {
+    return this.terminales.cerrarSesion(request.posSesionId!, request.authUser!.id, request.posTerminal!.id, request.auditRequestId);
+  }
+}

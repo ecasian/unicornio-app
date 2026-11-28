@@ -92,12 +92,23 @@ describe('permission matrix', () => {
     ['PUT', '/api/ubicaciones/produccion', 'ubicaciones:manage'],
     ['PUT', '/api/ubicaciones/sucursales/3', 'ubicaciones:manage'],
     ['POST', '/api/ubicaciones/prueba', 'ubicaciones:manage'],
+    ['GET', '/api/pos/terminales', 'pos:manage'],
+    ['POST', '/api/pos/terminales', 'pos:manage'],
+    ['POST', '/api/pos/terminales/3/codigo', 'pos:manage'],
+    ['POST', '/api/pos/terminales/3/revocacion', 'pos:manage'],
+    ['GET', '/api/pos/productos', 'pos:manage'],
+    ['POST', '/api/pos/productos', 'pos:manage'],
+    ['PATCH', '/api/pos/productos/5', 'pos:manage'],
+    ['PUT', '/api/pos/productos/5/precios-sucursal', 'pos:manage'],
   ])('maps %s %s to %s', (method, path, permission) => {
     expect(resolveRequiredPermission(method, path)).toBe(permission);
   });
 
   it('denies unknown routes and permissions absent from the authenticated user', async () => {
     expect(resolveRequiredPermission('DELETE', '/api/unmapped')).toBeUndefined();
+    // Las rutas de la terminal no tienen permiso por cookie: solo las abre PosTerminalGuard.
+    expect(resolveRequiredPermission('GET', '/api/pos/terminal/catalogo')).toBeUndefined();
+    expect(resolveRequiredPermission('POST', '/api/pos/terminal/sesiones')).toBeUndefined();
     const prisma = { eventoAuditoria: { create: vi.fn().mockResolvedValue({}) } } as unknown as PrismaService;
     const guard = new PermissionsGuard(new Reflector(), prisma);
     await expect(guard.canActivate(context('/api/auth/users', 'GET', ['auth:session']))).rejects.toBeInstanceOf(ForbiddenException);

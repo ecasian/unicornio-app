@@ -1,0 +1,129 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { withCsrfMock } from '../../test-utils';
+import { ProductosPosPage } from './ProductosPosPage';
+import { TerminalesPosPage } from './TerminalesPosPage';
+
+let container: HTMLDivElement;
+let root: Root;
+let calls: Array<{ url: string; init?: RequestInit }>;
+let terminales: unknown[];
+let productos: unknown[];
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+const flush = async () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const button = (text: string) => [...container.querySelectorAll('button')].find((item) => item.textContent?.startsWith(text)) as HTMLButtonElement;
+const field = <T extends HTMLElement>(label: string) => container.querySelector(`[aria-label="${label}"]`) as T;
+const body = (method: string, suffix: string) => JSON.parse(String(calls.find((call) => call.init?.method === method && call.url.endsWith(suffix))?.init?.body));
+
+function type(element: HTMLInputElement | HTMLSelectElement, value: string) {
+  const prototype = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value);
+  element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+}
+
+const sucursales = [
+  { id: 1, nombre: 'Colibrí', activo: true, createdAt: '', updatedAt: '' },
+  { id: 2, nombre: 'San Fernando', activo: true, createdAt: '', updatedAt: '' },
+];
+const terminalActiva = {
+  id: 9, nombre: 'Caja Colibrí', sucursal: { id: 1, nombre: 'Colibrí' }, estado: 'ACTIVA', emparejadaAt: '2026-11-27T15:00:00.000Z',
+  ultimoUsoAt: '2026-11-27T16:00:00.000Z', revocadaAt: null, codigoVenceAt: null, createdAt: '2026-11-27T14:00:00.000Z',
+};
+const vaso = {
+  id: 4, nombre: 'Vaso chico 290 ml', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 2, precioBase: '41.00', orden: 1, activo: true,
+  preciosSucursal: [{ sucursalId: 2, sucursal: 'San Fernando', precio: '52.00' }],
+};
+
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  calls = [];
+  terminales = [terminalActiva];
+  productos = [vaso];
+  vi.stubGlobal('fetch', withCsrfMock(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input); calls.push({ url, init });
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/sucursales')) return json(sucursales);
+    if (url.endsWith('/pos/terminales') && method === 'POST') {
+      return json({ ...terminalActiva, id: 10, nombre: 'Caja San Fernando', sucursal: { id: 2, nombre: 'San Fernando' }, estado: 'PENDIENTE', emparejadaAt: null, codigoVenceAt: '2026-11-27T18:15:00.000Z', codigo: 'K7MQ2XPA' }, 201);
+    }
+    if (url.endsWith('/pos/terminales')) return json(terminales);
+    if (url.endsWith('/pos/terminales/9/revocacion')) return json({ ...terminalActiva, estado: 'REVOCADA' });
+    if (url.endsWith('/pos/productos') && method === 'POST') return json({ ...vaso, id: 5 }, 201);
+    if (url.endsWith('/pos/productos')) return json(productos);
+    if (url.endsWith('/pos/productos/4/precios-sucursal')) return json(vaso);
+    if (url.endsWith('/pos/productos/4')) return json({ ...vaso, activo: false });
+    return json({});
+  })));
+  container = document.createElement('div'); document.body.append(container); root = createRoot(container);
+});
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+async function render(page: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  await act(async () => root.render(<QueryClientProvider client={client}>{page}</QueryClientProvider>));
+  await flush(); await flush();
+}
+
+describe('Terminales de caja', () => {
+  it('registers a terminal only for branches without one and shows the one-time code', async () => {
+    await render(<TerminalesPosPage />);
+    expect(container.textContent).toContain('Caja Colibrí');
+    expect(container.textContent).toContain('Activa');
+    const options = [...field<HTMLSelectElement>('Sucursal de la terminal').options].map((option) => option.textContent);
+    expect(options).toEqual(['Selecciona…', 'San Fernando']);
+    await act(async () => { type(field('Sucursal de la terminal'), '2'); type(field('Nombre de la terminal'), 'Caja San Fernando'); });
+    await act(async () => button('Registrar y obtener código').click()); await flush();
+    expect(body('POST', '/pos/terminales')).toEqual({ sucursalId: 2, nombre: 'Caja San Fernando' });
+    expect(field('Código de emparejamiento').textContent).toBe('K7MQ-2XPA');
+  });
+
+  it('asks for confirmation before revoking a terminal', async () => {
+    await render(<TerminalesPosPage />);
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal('confirm', confirm);
+    await act(async () => button('Revocar').click()); await flush();
+    expect(calls.some((call) => call.url.endsWith('/revocacion'))).toBe(false);
+    await act(async () => button('Revocar').click()); await flush();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(calls.some((call) => call.url.endsWith('/pos/terminales/9/revocacion') && call.init?.method === 'POST')).toBe(true);
+  });
+});
+
+describe('Productos y precios del punto de venta', () => {
+  it('lists products by category with their branch prices', async () => {
+    await render(<ProductosPosPage />);
+    expect(container.textContent).toContain('Vasos');
+    expect(container.textContent).toContain('$41.00 base · con sabor · 2 toppings incluidos');
+    expect(container.textContent).toContain('San Fernando: $52.00');
+  });
+
+  it('creates a product with a validated price', async () => {
+    await render(<ProductosPosPage />);
+    await act(async () => button('Agregar producto').click());
+    await act(async () => { type(field('Nombre del producto'), 'Granola chica 130 g'); type(field('Categoría'), 'CEREAL'); type(field('Precio base'), '30.5x'); });
+    expect(button('Guardar producto').disabled).toBe(true);
+    await act(async () => { type(field('Precio base'), '30'); });
+    const sabor = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    await act(async () => sabor.click());
+    await act(async () => button('Guardar producto').click()); await flush();
+    expect(body('POST', '/pos/productos')).toEqual({ nombre: 'Granola chica 130 g', categoria: 'CEREAL', requiereSabor: false, toppingsIncluidos: 0, precioBase: '30', orden: 0 });
+  });
+
+  it('replaces branch prices, leaving empty branches on the base price', async () => {
+    await render(<ProductosPosPage />);
+    await act(async () => button('Precios por sucursal').click());
+    expect(field<HTMLInputElement>('Precio en San Fernando').value).toBe('52.00');
+    await act(async () => { type(field('Precio en San Fernando'), ''); type(field('Precio en Colibrí'), '42'); });
+    await act(async () => button('Guardar precios').click()); await flush();
+    expect(body('PUT', '/pos/productos/4/precios-sucursal')).toEqual({ precios: [{ sucursalId: 1, precio: '42' }] });
+  });
+
+  it('deactivates instead of deleting', async () => {
+    await render(<ProductosPosPage />);
+    await act(async () => button('Desactivar').click()); await flush();
+    expect(body('PATCH', '/pos/productos/4')).toEqual({ activo: false });
+  });
+});

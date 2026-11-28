@@ -1,0 +1,143 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import {
+  CATEGORIAS_POS, ETIQUETA_CATEGORIA, PRECIO_VALIDO, posApi, type CategoriaPos, type ProductoPos, type ProductoPosInput,
+} from '../../shared/api/pos';
+import { sucursalesApi, type Sucursal } from '../../shared/api/sucursales';
+
+const VACIO: ProductoPosInput = { nombre: '', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 0, precioBase: '', orden: 0 };
+const pesos = (valor: string) => `$${Number(valor).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function valido(data: ProductoPosInput): boolean {
+  return Boolean(data.nombre.trim()) && PRECIO_VALIDO.test(data.precioBase) && data.toppingsIncluidos >= 0 && data.toppingsIncluidos <= 5 && data.orden >= 0;
+}
+
+/** Productos del punto de venta: precio base para todas las sucursales y precios específicos por sucursal. */
+export function ProductosPosPage() {
+  const productos = useQuery({ queryKey: ['pos', 'productos'], queryFn: posApi.productos });
+  const sucursales = useQuery({ queryKey: ['sucursales'], queryFn: sucursalesApi.list });
+  const [creando, setCreando] = useState(false);
+  return <section className="mx-auto max-w-5xl space-y-5 px-4 py-6">
+    <header className="rounded-xl bg-white p-5 shadow-sm">
+      <h1 className="text-2xl font-bold">Productos y precios del punto de venta</h1>
+      <p className="mt-1 text-slate-600">El precio base aplica en todas las sucursales. Si una sucursal cobra distinto (por ejemplo San Fernando), agrega su precio específico. Los sabores que vende cada sucursal son los que tienen objetivo configurado en «Objetivos».</p>
+      <p className="mt-2 text-sm text-slate-600">Los productos no se eliminan: desactívalos para quitarlos de la caja. Los cambios llegan a la tablet la próxima vez que actualice su catálogo.</p>
+    </header>
+    {!creando && <button type="button" onClick={() => setCreando(true)} className="min-h-11 rounded bg-fuchsia-800 px-4 font-semibold text-white">Agregar producto</button>}
+    {creando && <ProductoForm titulo="Nuevo producto" inicial={VACIO} onDone={() => setCreando(false)} />}
+    {productos.isPending && <p role="status" className="rounded bg-white p-4">Cargando productos…</p>}
+    {productos.error && <p role="alert" className="rounded bg-red-100 p-4 text-red-900">{productos.error.message}</p>}
+    {productos.data && !productos.data.length && <p className="rounded bg-white p-4 text-slate-600">Todavía no hay productos. Agrega los del menú.</p>}
+    {CATEGORIAS_POS.map((categoria) => {
+      const lista = (productos.data ?? []).filter((item) => item.categoria === categoria);
+      if (!lista.length) return null;
+      return <section key={categoria} className="space-y-2">
+        <h2 className="text-lg font-bold">{ETIQUETA_CATEGORIA[categoria]}</h2>
+        {lista.map((producto) => <ProductoCard key={producto.id} producto={producto} sucursales={sucursales.data ?? []} />)}
+      </section>;
+    })}
+  </section>;
+}
+
+function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string; inicial: ProductoPosInput; productoId?: number; onDone: () => void }) {
+  const client = useQueryClient();
+  const [data, setData] = useState(inicial);
+  const guardar = useMutation({
+    mutationFn: () => {
+      const body = { ...data, nombre: data.nombre.trim() };
+      return productoId ? posApi.actualizarProducto(productoId, body) : posApi.crearProducto(body);
+    },
+    onSuccess: () => { void client.invalidateQueries({ queryKey: ['pos', 'productos'] }); onDone(); },
+  });
+  const set = <K extends keyof ProductoPosInput>(key: K, value: ProductoPosInput[K]) => setData((previo) => ({ ...previo, [key]: value }));
+  return <form className="space-y-3 rounded-xl border bg-white p-4 shadow-sm" onSubmit={(event) => { event.preventDefault(); guardar.mutate(); }}>
+    <h3 className="font-bold">{titulo}</h3>
+    <div className="grid gap-3 sm:grid-cols-3">
+      <label className="grid gap-1 text-sm sm:col-span-2">Nombre
+        <input aria-label="Nombre del producto" maxLength={80} value={data.nombre} onChange={(event) => set('nombre', event.currentTarget.value)} className="min-h-11 rounded border px-3" />
+      </label>
+      <label className="grid gap-1 text-sm">Categoría
+        <select aria-label="Categoría" value={data.categoria} onChange={(event) => set('categoria', event.currentTarget.value as CategoriaPos)} className="min-h-11 rounded border px-3">
+          {CATEGORIAS_POS.map((item) => <option key={item} value={item}>{ETIQUETA_CATEGORIA[item]}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1 text-sm">Precio base
+        <input aria-label="Precio base" inputMode="decimal" value={data.precioBase} onChange={(event) => set('precioBase', event.currentTarget.value.trim())} className="min-h-11 rounded border px-3" />
+      </label>
+      <label className="grid gap-1 text-sm">Toppings incluidos
+        <input aria-label="Toppings incluidos" type="number" min={0} max={5} value={data.toppingsIncluidos} onChange={(event) => set('toppingsIncluidos', Number(event.currentTarget.value))} className="min-h-11 rounded border px-3" />
+      </label>
+      <label className="grid gap-1 text-sm">Orden en la caja
+        <input aria-label="Orden en la caja" type="number" min={0} value={data.orden} onChange={(event) => set('orden', Number(event.currentTarget.value))} className="min-h-11 rounded border px-3" />
+      </label>
+    </div>
+    <label className="flex min-h-11 items-center gap-2 text-sm">
+      <input type="checkbox" checked={data.requiereSabor} onChange={(event) => set('requiereSabor', event.currentTarget.checked)} className="size-5" />
+      Se elige sabor al venderlo
+    </label>
+    {guardar.error && <p role="alert" className="text-sm text-red-800">{guardar.error.message}</p>}
+    <div className="flex gap-3">
+      <button type="submit" disabled={!valido(data) || guardar.isPending} className="min-h-11 rounded bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">{guardar.isPending ? 'Guardando…' : 'Guardar producto'}</button>
+      <button type="button" onClick={onDone} className="min-h-11 rounded border px-4 font-semibold">Cancelar</button>
+    </div>
+  </form>;
+}
+
+function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursales: Sucursal[] }) {
+  const client = useQueryClient();
+  const [editando, setEditando] = useState(false);
+  const [editandoPrecios, setEditandoPrecios] = useState(false);
+  const activar = useMutation({
+    mutationFn: () => posApi.actualizarProducto(producto.id, { activo: !producto.activo }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['pos', 'productos'] }),
+  });
+  if (editando) {
+    const { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden } = producto;
+    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden }} onDone={() => setEditando(false)} />;
+  }
+  return <article className={`space-y-2 rounded-xl bg-white p-4 shadow-sm ${producto.activo ? '' : 'opacity-70'}`}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 className="font-bold">{producto.nombre} {!producto.activo && <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">Inactivo</span>}</h3>
+        <p className="text-sm text-slate-600">
+          {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}
+        </p>
+        {producto.preciosSucursal.length > 0 && <p className="text-sm text-fuchsia-900">{producto.preciosSucursal.map((item) => `${item.sucursal}: ${pesos(item.precio)}`).join(' · ')}</p>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setEditando(true)} className="min-h-11 rounded border px-3 font-semibold">Editar</button>
+        <button type="button" onClick={() => setEditandoPrecios((valor) => !valor)} className="min-h-11 rounded border border-fuchsia-800 px-3 font-semibold text-fuchsia-900">Precios por sucursal</button>
+        <button type="button" disabled={activar.isPending} onClick={() => activar.mutate()} className="min-h-11 rounded border px-3 font-semibold disabled:opacity-50">{producto.activo ? 'Desactivar' : 'Activar'}</button>
+      </div>
+    </div>
+    {activar.error && <p role="alert" className="text-sm text-red-800">{activar.error.message}</p>}
+    {editandoPrecios && <PreciosSucursalForm producto={producto} sucursales={sucursales} onDone={() => setEditandoPrecios(false)} />}
+  </article>;
+}
+
+function PreciosSucursalForm({ producto, sucursales, onDone }: { producto: ProductoPos; sucursales: Sucursal[]; onDone: () => void }) {
+  const client = useQueryClient();
+  const [precios, setPrecios] = useState<Record<number, string>>(() => Object.fromEntries(producto.preciosSucursal.map((item) => [item.sucursalId, item.precio])));
+  const capturados = Object.entries(precios).filter(([, precio]) => precio.trim() !== '');
+  const todosValidos = capturados.every(([, precio]) => PRECIO_VALIDO.test(precio.trim()));
+  const guardar = useMutation({
+    mutationFn: () => posApi.reemplazarPrecios(producto.id, capturados.map(([sucursalId, precio]) => ({ sucursalId: Number(sucursalId), precio: precio.trim() }))),
+    onSuccess: () => { void client.invalidateQueries({ queryKey: ['pos', 'productos'] }); onDone(); },
+  });
+  const visibles = sucursales.filter((item) => item.activo || precios[item.id]);
+  return <form className="space-y-3 rounded-lg bg-slate-50 p-3" onSubmit={(event) => { event.preventDefault(); guardar.mutate(); }}>
+    <p className="text-sm text-slate-600">Deja vacío para cobrar el precio base ({pesos(producto.precioBase)}).</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      {visibles.map((sucursal) => <label key={sucursal.id} className="grid gap-1 text-sm">{sucursal.nombre}
+        <input aria-label={`Precio en ${sucursal.nombre}`} inputMode="decimal" placeholder={producto.precioBase} value={precios[sucursal.id] ?? ''}
+          onChange={(event) => { const valor = event.currentTarget.value; setPrecios((previo) => ({ ...previo, [sucursal.id]: valor })); }} className="min-h-11 rounded border bg-white px-3" />
+      </label>)}
+    </div>
+    {!todosValidos && <p className="text-sm text-red-800">Usa números con hasta dos decimales.</p>}
+    {guardar.error && <p role="alert" className="text-sm text-red-800">{guardar.error.message}</p>}
+    <div className="flex gap-3">
+      <button type="submit" disabled={!todosValidos || guardar.isPending} className="min-h-11 rounded bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">{guardar.isPending ? 'Guardando…' : 'Guardar precios'}</button>
+      <button type="button" onClick={onDone} className="min-h-11 rounded border px-4 font-semibold">Cancelar</button>
+    </div>
+  </form>;
+}

@@ -62,6 +62,7 @@ model UsuarioInterno {
   traspasosRecibidos TraspasoSucursal[] @relation("TraspasoRecibidoPor")
   traspasosResueltos TraspasoSucursal[] @relation("TraspasoResueltoPor")
   traspasosCancelados TraspasoSucursal[] @relation("TraspasoCanceladoPor")
+  sesionesPos SesionPos[]
 }
 
 model Rol {
@@ -249,6 +250,8 @@ model Sucursal {
   stockObjetivos StockObjetivoSucursal[]
   propuestasAbastecimiento PropuestaAbastecimiento[]
   traspasos TraspasoSucursal[]
+  terminalesPos TerminalPos[]
+  preciosPos PrecioProductoPosSucursal[]
 }
 
 model StockObjetivoSucursal {
@@ -652,4 +655,87 @@ model UbicacionProduccion {
   radioMetros Int      @default(30)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Punto de venta (POS). La app de tablet vive en el repo unicornio-pos.
+
+/// Tablet de caja ligada a una sucursal. Se empareja una vez con un código de
+/// un solo uso; el token resultante viaja por cabecera Authorization y solo se
+/// guarda su hash. Una sola terminal no revocada por sucursal (índice parcial SQL).
+model TerminalPos {
+  id            Int         @id @default(autoincrement())
+  sucursalId    Int
+  nombre        String
+  tokenHash     String?     @unique
+  codigoHash    String?     @unique
+  codigoVenceAt DateTime?
+  emparejadaAt  DateTime?
+  revocadaAt    DateTime?
+  ultimoUsoAt   DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  sucursal      Sucursal    @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  sesiones      SesionPos[]
+
+  @@index([sucursalId, revocadaAt])
+}
+
+/// Sesión de la cajera sobre una terminal emparejada (usuario + PIN).
+model SesionPos {
+  id         String         @id @default(uuid()) @db.Uuid
+  terminalId Int
+  usuarioId  Int
+  tokenHash  String         @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime       @default(now())
+  lastSeenAt DateTime       @default(now())
+  terminal   TerminalPos    @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  usuario    UsuarioInterno @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+
+  @@index([terminalId, revokedAt])
+  @@index([usuarioId, revokedAt])
+}
+
+enum CategoriaProductoPos {
+  VASO
+  MEDIO_LITRO
+  LITRO
+  HIELITO
+  CEREAL
+  EXTRA
+  PEDIDO_ANTICIPADO
+}
+
+/// Producto vendible en mostrador. El precio base aplica a todas las sucursales
+/// salvo que exista un PrecioProductoPosSucursal. No se elimina: se desactiva.
+model ProductoPos {
+  id                Int                         @id @default(autoincrement())
+  nombre            String                      @unique
+  categoria         CategoriaProductoPos
+  requiereSabor     Boolean
+  toppingsIncluidos Int                         @default(0)
+  precioBase        Decimal                     @db.Decimal(10, 2)
+  orden             Int                         @default(0)
+  activo            Boolean                     @default(true)
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+  preciosSucursal   PrecioProductoPosSucursal[]
+
+  @@index([activo, categoria, orden])
+}
+
+/// Precio específico de un producto en una sucursal (p. ej. San Fernando).
+model PrecioProductoPosSucursal {
+  productoId Int
+  sucursalId Int
+  precio     Decimal     @db.Decimal(10, 2)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  producto   ProductoPos @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  sucursal   Sucursal    @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+
+  @@id([productoId, sucursalId])
+  @@index([sucursalId])
 }

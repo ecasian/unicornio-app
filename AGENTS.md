@@ -125,6 +125,29 @@ que ± 50 m) o fuera del radio, la operación se bloquea. `ADMIN_GENERAL` opera
 desde cualquier lugar. La decisión se toma en el backend; solo se guardan la
 distancia y la precisión, nunca las coordenadas de la persona.
 
+## Punto de venta (POS)
+
+Los dueños autorizaron el POS para las sucursales propias. La app de tablet vive
+en el repo privado `unicornio-pos` (React + Capacitor, Android); su API es el
+módulo `pos` de este backend. Una sola terminal de caja vigente por sucursal.
+
+Fase 1 (autorizada): terminales de caja emparejadas con un código de un solo uso
+(8 caracteres, 15 minutos), sesión de cajera con usuario y PIN, catálogo de
+productos (`ProductoPos`) con precio base y precio específico por sucursal
+(`PrecioProductoPosSucursal`). Los sabores que vende cada sucursal son los que
+tienen `StockObjetivoSucursal` y están activos; no hay otra configuración de
+surtido. Los productos no se eliminan: se desactivan. Solo `ADMIN_GENERAL`
+(permiso `pos:manage`) administra terminales, productos y precios. Las empleadas
+(`CAPTURISTA_SUCURSAL`) entran con su PIN de seis dígitos y los administradores
+con su contraseña (permiso `pos:vender`).
+
+Fases siguientes planeadas, cada una con su propio slice: venta y ticket, caja
+(apertura, movimientos, cortes, cancelaciones con clave de administrador),
+operación sin internet con sincronización idempotente, descuento de inventario
+de sucursal en tiempo real, pedidos anticipados y vista remota para los dueños.
+Fuera del POS por ahora: facturación CFDI, integración con terminal bancaria,
+crédito a clientes y programas de lealtad.
+
 ## Productos
 
 `Sabor` representa un sabor.
@@ -291,6 +314,15 @@ tabla es append-only. Eventos de login fallido pueden no tener actor. Los
 movimientos históricos anteriores conservan actor nulo; no se atribuyen a
 usuarios retroactivamente.
 
+Excepción autorizada para el POS: las rutas `/api/pos/terminal/*` no usan cookie
+ni CSRF. Se autentican con `Authorization: Bearer <token de terminal>` y, para
+operar como cajera, `X-Pos-Sesion: <token de sesión>` (12 horas). La tablet
+guarda el token de terminal cifrado con Android Keystore, nunca en
+`localStorage`. El backend guarda solo hashes; revocar la terminal, emparejar una
+tablet nueva o desactivar, cambiar roles o restablecer el secreto de la cajera
+invalida sus sesiones. Ninguna otra ruta acepta estos tokens y las rutas de la
+terminal no aceptan la cookie del ERP.
+
 Las variables previstas para staging futuro son `BACKEND_UPSTREAM` en Frontend
 (URL privada completa del Backend, incluyendo el puerto informado por Railway),
 `PUBLIC_ORIGIN` en Backend (dominio HTTPS exacto de Frontend) y el `PORT`
@@ -307,7 +339,7 @@ No implementar todavía:
 - rutas
 - funcionalidad de sucursal no listada en «Sucursales»
 - facturación
-- POS (planeado como slice posterior, con autorización propia)
+- funcionalidad del POS fuera de la fase autorizada en «Punto de venta (POS)»
 - ERP
 
 ## Environment Preflight & Quality Gates

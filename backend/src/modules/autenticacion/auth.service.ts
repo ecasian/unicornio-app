@@ -150,7 +150,7 @@ export class AuthService implements OnModuleInit {
     if (!session || !safeHashEquals(session.csrfHash, sha256(csrfToken))) throw new ForbiddenException('Token CSRF inválido');
   }
 
-  private async consumeRateLimit(key: string, limit: number): Promise<void> {
+  async consumeRateLimit(key: string, limit: number): Promise<void> {
     const keyHash = sha256(key);
     const rows = await this.prisma.$queryRaw<Array<{ intentos: number; bloqueadoHasta: Date | null }>>(Prisma.sql`
       INSERT INTO "IntentoAcceso" ("claveHash", "intentos", "ventanaInicio", "bloqueadoHasta", "updatedAt")
@@ -193,6 +193,11 @@ export class AuthService implements OnModuleInit {
       roles: user.roles.map(({ rol }) => rol.codigo),
       permissions: [...new Set(user.roles.flatMap(({ rol }) => rol.permisos.map(({ permiso }) => permiso.codigo)))],
     };
+  }
+
+  /** Carga el usuario activo con roles y permisos vigentes (lo usa también el POS). */
+  async loadActiveUser(userId: number): Promise<AuthenticatedUser> {
+    return this.publicUser(userId);
   }
 
   private async lockAdminRoster(transaction: Prisma.TransactionClient): Promise<void> {
@@ -359,7 +364,10 @@ export class AuthService implements OnModuleInit {
         if (adminCount <= 1) throw new ConflictException('No se puede desactivar al último administrador general');
       }
       const user = await tx.usuarioInterno.update({ where: { id }, data: { activo } });
-      if (!activo) await tx.sesion.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      if (!activo) {
+        await tx.sesion.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await tx.sesionPos.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      }
       await tx.eventoAuditoria.create({ data: { actorUsuarioId: actorId, accion: 'USER_ACTIVE_CHANGED', ruta: `/api/auth/users/${id}/active`, metodo: 'PATCH', resultado: 'SUCCESS', requestId, metadata: { userId: id, activo } } });
       await recordMutationSucceededInTransaction(tx);
       return { id: user.id, activo: user.activo };
@@ -389,6 +397,7 @@ export class AuthService implements OnModuleInit {
       await tx.usuarioRol.deleteMany({ where: { usuarioId: id } });
       await tx.usuarioRol.createMany({ data: roles.map(({ id: rolId }) => ({ usuarioId: id, rolId })) });
       await tx.sesion.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.sesionPos.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       await tx.eventoAuditoria.create({ data: { actorUsuarioId: actorId, accion: 'USER_ROLES_CHANGED', ruta: `/api/auth/users/${id}/roles`, metodo: 'PUT', resultado: 'SUCCESS', requestId, metadata: { userId: id, roleCodes } } });
       await recordMutationSucceededInTransaction(tx);
       return { id, roles: roleCodes };
@@ -406,6 +415,7 @@ export class AuthService implements OnModuleInit {
       if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
       await tx.usuarioInterno.update({ where: { id }, data: { passwordHash } });
       await tx.sesion.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.sesionPos.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       await tx.eventoAuditoria.create({ data: { actorUsuarioId: actorId, accion: 'USER_PASSWORD_RESET', ruta: `/api/auth/users/${id}/password`, metodo: 'PATCH', resultado: 'SUCCESS', requestId, metadata: { userId: id } } });
       await recordMutationSucceededInTransaction(tx);
       return { id, passwordUpdated: true };
@@ -421,6 +431,7 @@ export class AuthService implements OnModuleInit {
       const now = new Date();
       await tx.usuarioInterno.update({ where: { id }, data: { eliminadoAt: now, repartidorId: null, passwordHash: '' } });
       await tx.sesion.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: now } });
+      await tx.sesionPos.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: now } });
       await tx.eventoAuditoria.create({ data: {
         actorUsuarioId: actorId, accion: 'USER_REMOVED', ruta: `/api/auth/users/${id}`, metodo: 'DELETE',
         resultado: 'SUCCESS', requestId, metadata: { userId: id },
@@ -476,6 +487,7 @@ export class AuthService implements OnModuleInit {
       setAuditActor(invitation.usuarioId);
       await tx.usuarioInterno.update({ where: { id: invitation.usuarioId }, data: { passwordHash } });
       await tx.sesion.updateMany({ where: { usuarioId: invitation.usuarioId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.sesionPos.updateMany({ where: { usuarioId: invitation.usuarioId, revokedAt: null }, data: { revokedAt: new Date() } });
       const device = await tx.equipoPersonal.create({ data: { usuarioId: invitation.usuarioId, tokenHash: sha256(deviceToken), venceAt: new Date(Date.now() + BRANCH_DEVICE_LIFETIME_MS) } });
       await tx.invitacionEmpleada.update({ where: { id: invitation.id }, data: { usadaAt: new Date() } });
       await tx.eventoAuditoria.create({ data: { actorUsuarioId: invitation.usuarioId, accion: 'EMPLOYEE_DEVICE_ACTIVATED', ruta: '/api/auth/invitations/activate', metodo: 'POST', resultado: 'SUCCESS', requestId, metadata: { equipoId: device.id, invitacionId: invitation.id } } });

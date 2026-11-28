@@ -139,7 +139,10 @@ tienen `StockObjetivoSucursal` y están activos; no hay otra configuración de
 surtido. Los productos no se eliminan: se desactivan. Solo `ADMIN_GENERAL`
 (permiso `pos:manage`) administra terminales, productos y precios. Las empleadas
 (`CAPTURISTA_SUCURSAL`) entran con su PIN de seis dígitos y los administradores
-con su contraseña (permiso `pos:vender`).
+con su contraseña (permiso `pos:vender`). En la tablet la persona se elige de una lista
+(empleadas con PIN activado y administradores) y solo captura su PIN o contraseña;
+la lista no incluye hashes ni datos de contacto. La app no tiene bloqueo por
+inactividad: la sesión termina al cerrarla, al entrar otra persona o a las 12 horas.
 
 Fases siguientes planeadas, cada una con su propio slice: venta y ticket, caja
 (apertura, movimientos, cortes, cancelaciones con clave de administrador),

@@ -40,6 +40,13 @@ export class PosTerminalController {
     return this.catalogo.catalogoTerminal(request.posTerminal!.sucursal);
   }
 
+  @Get('cajeras')
+  @PosTerminalRoute('terminal')
+  @ApiOperation({ summary: 'Personas que pueden iniciar sesión en la caja (se eligen en lista y capturan su PIN)' })
+  cajeras() {
+    return this.terminales.listarCajeras();
+  }
+
   @Post('sesiones')
   @PosTerminalRoute('terminal')
   @ApiOperation({ summary: 'Iniciar sesión de cajera con usuario y PIN' })

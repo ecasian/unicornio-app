@@ -81,6 +81,16 @@ try {
   await prisma.terminalPos.update({ where: { id: otra.id }, data: { codigoVenceAt: new Date(Date.now() - 1000) } });
   await expectReject(terminales.emparejar(otra.codigo, '10.0.0.2'), /Código inválido o vencido/, 'Código vencido');
 
+  // Lista para elegir quién entra: empleadas con PIN y administradores; sin hashes.
+  const pendiente = await prisma.usuarioInterno.create({ data: {
+    nombre: `Pendiente ${suffix}`, username: `verif-pos-pendiente-${suffix}`, passwordHash: '',
+    roles: { create: [{ rolId: (await prisma.rol.findUniqueOrThrow({ where: { codigo: 'CAPTURISTA_SUCURSAL' } })).id }] },
+  } });
+  created.usuarios.push(pendiente.id);
+  const cajeras = (await terminales.listarCajeras()).filter(({ id }) => created.usuarios.includes(id));
+  assert.deepEqual(cajeras.map(({ id, metodo }) => [id, metodo]), [[empleada.id, 'PIN'], [admin.id, 'CONTRASENA']], 'Empleadas primero, sin PIN pendiente ni roles sin pos:vender');
+  assert.ok(cajeras.every((item) => !('passwordHash' in item)));
+
   // Sesión de cajera.
   await expectReject(terminales.iniciarSesion(terminal, empleada.username, '000000'), /Usuario o PIN incorrectos/, 'PIN incorrecto');
   await expectReject(terminales.iniciarSesion(terminal, sinPermiso.username, PASSWORD_ADMIN), /Usuario o PIN incorrectos/, 'Rol sin pos:vender');

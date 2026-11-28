@@ -212,6 +212,24 @@ export class PosTerminalesService {
     return { sesionToken: token, expiraAt, usuario: { id: cajera.id, nombre: cajera.nombre, username: cajera.username } };
   }
 
+  /**
+   * Personas que pueden entrar en la caja, para elegirse en una lista y capturar
+   * solo su PIN: empleadas con PIN activado y administradores (con contraseña).
+   * No devuelve hashes ni datos de contacto.
+   */
+  async listarCajeras() {
+    const usuarios = await this.prisma.usuarioInterno.findMany({
+      where: {
+        activo: true, eliminadoAt: null, passwordHash: { not: '' },
+        roles: { some: { rol: { permisos: { some: { permiso: { codigo: PERMISO_VENDER } } } } } },
+      },
+      select: { id: true, nombre: true, username: true, roles: { select: { rol: { select: { codigo: true } } } } },
+    });
+    return usuarios
+      .map(({ roles, ...usuario }) => ({ ...usuario, metodo: roles.some(({ rol }) => rol.codigo === ROL_EMPLEADA) ? 'PIN' as const : 'CONTRASENA' as const }))
+      .sort((a, b) => (a.metodo === b.metodo ? a.nombre.localeCompare(b.nombre, 'es') : a.metodo === 'PIN' ? -1 : 1));
+  }
+
   /** Valida la sesión de cajera y que pertenezca a esta terminal; recarga roles y permisos vigentes. */
   async autenticarSesion(terminal: TerminalAutenticada, token: string): Promise<{ user: AuthenticatedUser; sesionId: string } | null> {
     const sesion = await this.prisma.sesionPos.findUnique({

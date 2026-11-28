@@ -11,6 +11,8 @@ export type TerminalPos = {
   revocadaAt: string | null;
   codigoVenceAt: string | null;
   createdAt: string;
+  impresoraHost?: string | null;
+  impresoraPuerto?: number;
 };
 export type TerminalConCodigo = TerminalPos & { codigo: string };
 
@@ -29,9 +31,18 @@ export type ProductoPos = {
   precioBase: string;
   orden: number;
   activo: boolean;
+  cuentaParaRegalo: boolean;
+  regaloPredeterminado: boolean;
+  canjeableComoRegalo: boolean;
   preciosSucursal: { sucursalId: number; sucursal: string; precio: string }[];
 };
-export type ProductoPosInput = Pick<ProductoPos, 'nombre' | 'categoria' | 'requiereSabor' | 'toppingsIncluidos' | 'precioBase' | 'orden'>;
+export type ProductoPosInput = Pick<ProductoPos, 'nombre' | 'categoria' | 'requiereSabor' | 'toppingsIncluidos' | 'precioBase' | 'orden'
+  | 'cuentaParaRegalo' | 'regaloPredeterminado' | 'canjeableComoRegalo'>;
+
+export type ConfiguracionTicket = {
+  mensaje: string;
+  sucursales: { id: number; nombre: string; activo: boolean; direccionTicket: string | null; telefonoTicket: string | null }[];
+};
 
 const json = (method: string, body: unknown) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -40,6 +51,10 @@ export const posApi = {
   crearTerminal: (sucursalId: number, nombre: string) => request<TerminalConCodigo>('/pos/terminales', json('POST', { sucursalId, nombre })),
   regenerarCodigo: (id: number) => request<TerminalConCodigo>(`/pos/terminales/${id}/codigo`, { method: 'POST' }),
   revocarTerminal: (id: number) => request<TerminalPos>(`/pos/terminales/${id}/revocacion`, { method: 'POST' }),
+  configurarImpresora: (id: number, host: string | null, puerto: number) => request<TerminalPos>(`/pos/terminales/${id}/impresora`, json('PUT', { host, puerto })),
+  ticket: () => request<ConfiguracionTicket>('/pos/ticket'),
+  configurarTicket: (mensaje: string, sucursales: { sucursalId: number; direccion: string; telefono: string }[]) =>
+    request<ConfiguracionTicket>('/pos/ticket', json('PUT', { mensaje, sucursales })),
   productos: () => request<ProductoPos[]>('/pos/productos'),
   crearProducto: (data: ProductoPosInput) => request<ProductoPos>('/pos/productos', json('POST', data)),
   actualizarProducto: (id: number, data: Partial<ProductoPosInput & { activo: boolean }>) => request<ProductoPos>(`/pos/productos/${id}`, json('PATCH', data)),

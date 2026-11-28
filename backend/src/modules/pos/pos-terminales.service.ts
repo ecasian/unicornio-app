@@ -15,6 +15,8 @@ const LIMITE_EMPAREJAMIENTO_IP = 10;
 const LIMITE_PIN_USUARIO = 10;
 const LIMITE_PIN_TERMINAL = 40;
 const ULTIMO_USO_MINIMO_MS = 60 * 1000;
+/** Ventana para considerar a alguien personal frecuente de una caja. */
+const FRECUENTE_DIAS = 30;
 
 export type TerminalAutenticada = { id: number; nombre: string; sucursal: { id: number; nombre: string } };
 export type EstadoTerminal = 'PENDIENTE' | 'ACTIVA' | 'REVOCADA';
@@ -54,8 +56,8 @@ export class PosTerminalesService {
   // ---- Administración (ERP web, permiso pos:manage) -------------------------
 
   async listar() {
-    const terminales = await this.prisma.terminalPos.findMany({ select: selectTerminal, orderBy: [{ revocadaAt: { sort: 'desc', nulls: 'first' } }, { id: 'asc' }] });
-    return terminales.map(vista);
+    const terminales = await this.prisma.terminalPos.findMany({ select: { ...selectTerminal, impresoraHost: true, impresoraPuerto: true }, orderBy: [{ revocadaAt: { sort: 'desc', nulls: 'first' } }, { id: 'asc' }] });
+    return terminales.map((terminal) => ({ ...vista(terminal), impresoraHost: terminal.impresoraHost, impresoraPuerto: terminal.impresoraPuerto }));
   }
 
   async crear(sucursalId: number, nombre: string, actorId: number, requestId?: string) {
@@ -117,6 +119,17 @@ export class PosTerminalesService {
       await recordMutationSucceededInTransaction(tx);
       return vista(await tx.terminalPos.findUniqueOrThrow({ where: { id }, select: selectTerminal }));
     });
+  }
+
+  /** Impresora de tickets de la terminal (IP o nombre en la red de la sucursal). */
+  async configurarImpresora(id: number, host: string | null | undefined, puerto: number | undefined) {
+    const actualizada = await this.prisma.terminalPos.updateMany({
+      where: { id, revocadaAt: null },
+      data: { impresoraHost: host?.trim() ? host.trim() : null, ...(puerto ? { impresoraPuerto: puerto } : {}) },
+    });
+    if (!actualizada.count) throw new NotFoundException('Terminal vigente no encontrada');
+    const terminal = await this.prisma.terminalPos.findUniqueOrThrow({ where: { id }, select: { ...selectTerminal, impresoraHost: true, impresoraPuerto: true } });
+    return { ...vista(terminal), impresoraHost: terminal.impresoraHost, impresoraPuerto: terminal.impresoraPuerto };
   }
 
   // ---- Terminal (tablet) -----------------------------------------------------
@@ -217,7 +230,7 @@ export class PosTerminalesService {
    * solo su PIN: empleadas con PIN activado y administradores (con contraseña).
    * No devuelve hashes ni datos de contacto.
    */
-  async listarCajeras() {
+  async listarCajeras(terminalId: number) {
     const usuarios = await this.prisma.usuarioInterno.findMany({
       where: {
         activo: true, eliminadoAt: null, passwordHash: { not: '' },
@@ -225,9 +238,27 @@ export class PosTerminalesService {
       },
       select: { id: true, nombre: true, username: true, roles: { select: { rol: { select: { codigo: true } } } } },
     });
+    // Orden por uso: primero quien entró a esta caja en los últimos días (más veces y
+    // más reciente arriba); después el resto en orden alfabético. Nadie lo configura.
+    const desde = new Date(Date.now() - FRECUENTE_DIAS * 24 * 60 * 60 * 1000);
+    const uso = await this.prisma.sesionPos.groupBy({
+      by: ['usuarioId'], where: { terminalId, createdAt: { gte: desde } }, _count: { _all: true }, _max: { createdAt: true },
+    });
+    const usoPorUsuario = new Map(uso.map((fila) => [fila.usuarioId, { veces: fila._count._all, ultima: fila._max.createdAt?.getTime() ?? 0 }]));
     return usuarios
-      .map(({ roles, ...usuario }) => ({ ...usuario, metodo: roles.some(({ rol }) => rol.codigo === ROL_EMPLEADA) ? 'PIN' as const : 'CONTRASENA' as const }))
-      .sort((a, b) => (a.metodo === b.metodo ? a.nombre.localeCompare(b.nombre, 'es') : a.metodo === 'PIN' ? -1 : 1));
+      .map(({ roles, ...usuario }) => ({
+        ...usuario,
+        metodo: roles.some(({ rol }) => rol.codigo === ROL_EMPLEADA) ? 'PIN' as const : 'CONTRASENA' as const,
+        frecuente: usoPorUsuario.has(usuario.id),
+      }))
+      .sort((a, b) => {
+        if (a.metodo !== b.metodo) return a.metodo === 'PIN' ? -1 : 1;
+        const ua = usoPorUsuario.get(a.id);
+        const ub = usoPorUsuario.get(b.id);
+        if (ua && ub) return ub.veces - ua.veces || ub.ultima - ua.ultima;
+        if (ua || ub) return ua ? -1 : 1;
+        return a.nombre.localeCompare(b.nombre, 'es');
+      });
   }
 
   /** Valida la sesión de cajera y que pertenezca a esta terminal; recarga roles y permisos vigentes. */

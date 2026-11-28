@@ -87,8 +87,8 @@ try {
     roles: { create: [{ rolId: (await prisma.rol.findUniqueOrThrow({ where: { codigo: 'CAPTURISTA_SUCURSAL' } })).id }] },
   } });
   created.usuarios.push(pendiente.id);
-  const cajeras = (await terminales.listarCajeras()).filter(({ id }) => created.usuarios.includes(id));
-  assert.deepEqual(cajeras.map(({ id, metodo }) => [id, metodo]), [[empleada.id, 'PIN'], [admin.id, 'CONTRASENA']], 'Empleadas primero, sin PIN pendiente ni roles sin pos:vender');
+  const cajeras = (await terminales.listarCajeras(alta.id)).filter(({ id }) => created.usuarios.includes(id));
+  assert.deepEqual(cajeras.map(({ id, metodo, frecuente }) => [id, metodo, frecuente]), [[empleada.id, 'PIN', false], [admin.id, 'CONTRASENA', false]], 'Empleadas primero, sin PIN pendiente ni roles sin pos:vender');
   assert.ok(cajeras.every((item) => !('passwordHash' in item)));
 
   // Sesión de cajera.
@@ -135,14 +135,14 @@ try {
   await expectReject(catalogo.reemplazarPreciosSucursal(vaso.id, [{ sucursalId: colibri.id, precio: '1' }, { sucursalId: colibri.id, precio: '2' }]), /No repitas/, 'Sucursal repetida');
 
   const terminalNueva = await terminales.autenticarTerminal(nueva.token);
-  const catColibri = await catalogo.catalogoTerminal(terminalNueva.sucursal);
+  const catColibri = await catalogo.catalogoTerminal(terminalNueva);
   const propios = catColibri.productos.filter(({ id }) => created.productos.includes(id));
   assert.deepEqual(propios.map(({ id, precio }) => [id, precio]), [[vaso.id, '41.00'], [granola.id, '30.00']]);
   assert.deepEqual(catColibri.sabores.filter(({ id }) => created.sabores.includes(id)).map(({ id }) => id).sort(), [fresa.id, nuez.id].sort());
-  const catSanFernando = await catalogo.catalogoTerminal({ id: sanFernando.id, nombre: sanFernando.nombre });
+  const catSanFernando = await catalogo.catalogoTerminal({ id: otra.id, nombre: otra.nombre, sucursal: { id: sanFernando.id, nombre: sanFernando.nombre } });
   assert.equal(catSanFernando.productos.find(({ id }) => id === vaso.id).precio, '52.00');
   await catalogo.actualizarProducto(granola.id, { precioBase: '31' });
-  assert.notEqual((await catalogo.catalogoTerminal(terminalNueva.sucursal)).version, catColibri.version, 'La versión cambia con el precio');
+  assert.notEqual((await catalogo.catalogoTerminal(terminalNueva)).version, catColibri.version, 'La versión cambia con el precio');
 
   // Revocación: la tablet deja de funcionar y se puede dar de alta otra terminal.
   await terminales.revocar(alta.id, admin.id);

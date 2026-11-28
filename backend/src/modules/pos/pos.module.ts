@@ -4,9 +4,10 @@ import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalController } from './pos-terminal.controller.js';
 import { PosTerminalGuard } from './pos-terminal.guard.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
+import { PosVentasService } from './pos-ventas.service.js';
 
 @Module({
   controllers: [PosAdminController, PosTerminalController],
-  providers: [PosTerminalesService, PosCatalogoService, PosTerminalGuard],
+  providers: [PosTerminalesService, PosCatalogoService, PosVentasService, PosTerminalGuard],
 })
 export class PosModule {}

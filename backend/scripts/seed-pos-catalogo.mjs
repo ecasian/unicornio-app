@@ -58,7 +58,14 @@ try {
   for (const [index, [nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, precioSanFernando]] of MENU.entries()) {
     let producto = await prisma.productoPos.findUnique({ where: { nombre }, select: { id: true } });
     if (!producto) {
-      producto = await prisma.productoPos.create({ data: { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden: (index + 1) * 10 }, select: { id: true } });
+      // Promoción: el litro en envase suma; la bolsita de trigo es el regalo; los demás
+      // cereales individuales (excepto coco tostado) se pueden pedir a cambio con cargo.
+      const promocion = {
+        cuentaParaRegalo: nombre === 'Litro envase',
+        regaloPredeterminado: nombre === 'Trigo inflado 100 g',
+        canjeableComoRegalo: categoria === 'CEREAL' && / 100 g$/.test(nombre) && !/^(Trigo inflado|Coco tostado)/.test(nombre),
+      };
+      producto = await prisma.productoPos.create({ data: { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden: (index + 1) * 10, ...promocion }, select: { id: true } });
       creados += 1;
     }
     if (sanFernando && precioSanFernando) {

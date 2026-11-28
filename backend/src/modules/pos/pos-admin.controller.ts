@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Put, Req } fro
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../autenticacion/auth.security.js';
 import type { AuthenticatedRequest, AuthenticatedUser } from '../autenticacion/auth.security.js';
-import { ActualizarProductoDto, CrearProductoDto, CrearTerminalDto, ReemplazarPreciosSucursalDto } from './dto.js';
+import { ActualizarProductoDto, ConfigurarImpresoraDto, ConfigurarTicketDto, CrearProductoDto, CrearTerminalDto, ReemplazarPreciosSucursalDto } from './dto.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
 
@@ -34,6 +34,23 @@ export class PosAdminController {
   @ApiOperation({ summary: 'Revocar la terminal: la tablet deja de funcionar de inmediato' })
   revocar(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
     return this.terminales.revocar(id, user.id, request.auditRequestId);
+  }
+
+  @Put('terminales/:id/impresora')
+  @ApiOperation({ summary: 'Configurar la impresora de tickets de la terminal (vacío para quitarla)' })
+  configurarImpresora(@Param('id', ParseIntPipe) id: number, @Body() data: ConfigurarImpresoraDto) {
+    return this.terminales.configurarImpresora(id, data.host, data.puerto);
+  }
+
+  @Get('ticket')
+  @ApiOperation({ summary: 'Datos impresos en el ticket' })
+  configuracionTicket() {
+    return this.catalogo.configuracionTicket();
+  }
+
+  @Put('ticket')
+  configurarTicket(@Body() data: ConfigurarTicketDto) {
+    return this.catalogo.configurarTicket(data);
   }
 
   @Get('productos')

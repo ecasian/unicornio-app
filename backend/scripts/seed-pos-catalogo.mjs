@@ -1,4 +1,4 @@
-// Carga inicial del catálogo del POS con el menú de sucursal (noviembre 2026).
+// Carga inicial del catálogo del POS con el menú y precios confirmados por los dueños (noviembre 2026).
 // Es idempotente: crea solo los productos que no existen (por nombre) y nunca
 // modifica precios ya capturados. Los precios de San Fernando se agregan solo si
 // existe una sucursal cuyo nombre contenga «San Fernando» y el producto no tiene
@@ -21,7 +21,7 @@ const MENU = [
   ['Vaso grande 470 ml', 'VASO', true, 2, '46', '57'],
   ['½ litro envase', 'MEDIO_LITRO', true, 0, '53', '63'],
   ['½ litro bolsa', 'MEDIO_LITRO', true, 0, '50', '58'],
-  ['½ litro envase propio', 'MEDIO_LITRO', true, 0, '47', null],
+  ['½ litro envase propio', 'MEDIO_LITRO', true, 0, '47', '53'],
   ['Litro envase', 'LITRO', true, 0, '65', '75'],
   ['Litro bolsa', 'LITRO', true, 0, '62', '70'],
   ['Litro envase propio', 'LITRO', true, 0, '58', '68'],
@@ -35,6 +35,12 @@ const MENU = [
   ['Coco tostado 100 g', 'CEREAL', false, 0, '20', null],
   ['Granola Unicornio chica 130 g', 'CEREAL', false, 0, '30', null],
   ['Granola Unicornio grande 350 g', 'CEREAL', false, 0, '60', null],
+  ['Vaso con nuez de macadamia', 'EXTRA', false, 0, '60', null],
+  ['Botella de agua', 'EXTRA', false, 0, '20', null],
+  ['Galletas', 'EXTRA', false, 0, '26', null],
+  ['Miel bolsa individual', 'EXTRA', false, 0, '10', null],
+  ['Miel bote chico', 'EXTRA', false, 0, '70', null],
+  ['Miel bote grande', 'EXTRA', false, 0, '110', null],
   ['Yogurt griego 1 kg', 'PEDIDO_ANTICIPADO', true, 0, '230', null],
   ['Yogurt griego ½ kg', 'PEDIDO_ANTICIPADO', true, 0, '160', null],
   ['Vaso de yogurt griego 250 g', 'PEDIDO_ANTICIPADO', true, 2, '75', null],
@@ -64,7 +70,6 @@ try {
     }
   }
   console.log(`Catálogo POS: ${creados} productos nuevos de ${MENU.length}; ${preciosSucursal} precios nuevos para ${sanFernando?.nombre ?? '(no hay sucursal San Fernando)'}.`);
-  console.log('Pendiente de capturar en el ERP: extras (vaso con macadamia, agua, galletas, miel) y el precio de ½ litro envase propio en San Fernando.');
 } finally {
   await prisma.$disconnect();
 }

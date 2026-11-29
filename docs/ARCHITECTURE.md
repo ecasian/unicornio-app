@@ -183,6 +183,27 @@ entidades porque su resultado se calcula y no se persiste.
     inventario disponible y pedidos de clientes son fuentes separadas y no se
     incluyen en este resumen. La lectura se ejecuta en `RepeatableRead` y no
     cambia propuestas ni estados.
+17. El surtido de una sucursal son los sabores activos con
+    `StockObjetivoSucursal` explícito (un objetivo de cero cuenta). Un
+    borrador de cierre solo admite sabores del surtido y puede estar
+    incompleto; confirmarlo exige litros explícitos para todos, incluso cero.
+    Una sucursal sin surtido no puede confirmar cierres hasta que un
+    administrador configure su stock objetivo.
+18. Un cierre confirmado no se edita. `ADMIN_GENERAL` lo corrige con
+    `POST /api/inventario-sucursales/reportes/:id/correcciones` (permiso
+    `inventario-sucursales:correct`), que exige el surtido completo y un motivo.
+    La versión anterior pasa a `SUSTITUIDO` con sus detalles y su autor; la
+    nueva queda `CONFIRMADO` con `corrigeReporteId`, el actor y el motivo. Solo
+    se corrige la versión vigente, y el índice parcial
+    `ReporteInventarioSucursal_vigente_key` garantiza un único reporte vigente
+    por sucursal, fecha y turno. Las consultas, la comparación con el objetivo y
+    la propuesta usan solo la versión vigente; la propuesta basada en la
+    versión sustituida queda obsoleta y debe recalcularse.
+19. Una empleada puede cerrar cualquier sucursal activa, pero confirma a lo
+    más un cierre por fecha y turno: no puede cerrar el matutino del mismo día
+    en dos sucursales, y sí puede doblar turno (matutino y vespertino). Se
+    valida al abrir el cierre y otra vez al confirmar; cuentan también sus
+    cierres que después se sustituyeron por una corrección.
 
 ## Responsabilidades por vista
 
@@ -271,18 +292,19 @@ topología de staging deberá mantenerlo accesible solo desde el proxy privado.
 
 | Rol | Acceso |
 | --- | --- |
-| `ADMIN_GENERAL` | Todos los permisos; puede administrar usuarios y roles, y consultar auditoría. |
-| `ADMIN_SUCURSALES` | Lectura/gestión de sucursales, inventarios por turno y propuestas de abastecimiento. |
-| `CAPTURISTA_SUCURSAL` | Captura y consulta de inventario por turno de su sucursal asignada. Acceso individual con PIN en navegador autorizado. |
+| `ADMIN_GENERAL` | Rol de los dueños: todos los permisos, incluida la gestión de sucursales, inventarios y abastecimiento; administra usuarios y roles y consulta auditoría. `ADMIN_SUCURSALES` se retiró y sus cuentas pasaron a este rol. |
+| `CAPTURISTA_SUCURSAL` | Empleada de sucursal: captura y confirma el cierre por turno de cualquier sucursal activa mediante su QR, con PIN personal en su navegador autorizado; un cierre por fecha y turno. No consulta el consolidado. |
 | `REPARTIDOR` | Lectura de clientes, catálogo y stock objetivo de clientes; registrar visitas y existencias; solo el `Repartidor` asignado a su usuario. |
 | `OPERADOR_PRODUCCION` | Lectura/registro de Producción y YogurtBase; lectura de catálogo, sucursales, inventarios y abastecimiento aprobado. |
 
 La matriz de permisos es persistente en `Rol`, `Permiso` y `RolPermiso`; el
 backend resuelve permiso por método/ruta y deniega rutas no registradas.
-La cuenta de captura pertenece a una sola sucursal y tiene un PIN de seis dígitos.
-Un administrador autoriza el navegador de la sucursal en Cuentas y permisos.
+La cuenta de la empleada no está ligada a una sucursal y tiene un PIN de seis
+dígitos. Su navegador personal se autoriza con una invitación de un solo uso
+(ver «Cierre de sucursales mediante QR y cuenta personal»); los registros
+antiguos `EquipoSucursal` ya no autorizan sesiones.
 La credencial del navegador vence a los 90 días, se guarda por hash y es revocable.
-Cerrar sesión conserva la autorización del navegador para la siguiente persona.
+Cerrar sesión y confirmar un cierre conservan la autorización del navegador.
 El backend comprueba la cuenta y el navegador en cada sesión de captura y aplica
 límites persistentes de intentos. Los cierres conservan turno, fecha y persona
 que confirmó. Los históricos sin autor conservan ese dato ausente.
@@ -467,3 +489,5 @@ Cada hoja imprimible contiene dos enlaces estables `/cierre/:sucursalId/:turno`,
 El administrador crea una cuenta con rol `CAPTURISTA_SUCURSAL` (visible como «Empleada de sucursal») sin PIN inicial y emite una invitación con vencimiento. El token se guarda como SHA-256; la vista previa no lo consume. La activación bloquea la invitación en PostgreSQL, guarda el PIN con Argon2id, crea `EquipoPersonal` y marca la invitación como usada en una sola transacción. El navegador recibe una cookie HttpOnly, SameSite=Lax, host-only y Secure en HTTPS. Las antiguas filas `EquipoSucursal` permanecen para historial, pero ya no autorizan sesiones. Las cuentas antiguas requieren una invitación nueva.
 
 Tras iniciar sesión, `POST /api/inventario-sucursales/cierre/abrir` guarda sucursal, fecha y turno en la sesión. Las lecturas del reporte, el borrador y la confirmación de una empleada deben coincidir con ese contexto; la consulta consolidada requiere otro permiso. La confirmación guarda actor, auditoría terminal y revocación de la sesión en la misma transacción. El navegador personal sigue autorizado para otro turno. Un conflicto por cierre ya confirmado devuelve 409 y conserva el reporte original.
+
+La captura muestra un renglón por cada sabor del surtido de la sucursal; confirmar exige todos con litros explícitos. Si la empleada ya confirmó ese turno del día en otra sucursal, abrir o confirmar responde 409; puede doblar turno con el otro horario. Un error en un cierre confirmado lo corrige `ADMIN_GENERAL` como versión nueva con motivo (reglas 17 a 19); la versión de la empleada queda en el historial con su nombre.

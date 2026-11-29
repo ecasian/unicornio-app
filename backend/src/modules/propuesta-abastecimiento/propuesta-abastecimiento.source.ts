@@ -23,7 +23,7 @@ export async function loadPropuestaSources(tx: Prisma.TransactionClient, sucursa
   sourceDay.setUTCDate(sourceDay.getUTCDate() - 1);
   const [reports, goals, activeFlavors] = await Promise.all([
     tx.reporteInventarioSucursal.findMany({
-      where: { sucursalId: { in: sucursalIds }, fecha: sourceDay, turno: TurnoInventarioSucursal.VESPERTINO },
+      where: { sucursalId: { in: sucursalIds }, fecha: sourceDay, turno: TurnoInventarioSucursal.VESPERTINO, estado: { not: EstadoInventarioSucursal.SUSTITUIDO } },
       include: { detalles: { orderBy: { saborId: 'asc' } } },
     }),
     tx.stockObjetivoSucursal.findMany({ where: { sucursalId: { in: sucursalIds } }, orderBy: [{ sucursalId: 'asc' }, { saborId: 'asc' }] }),

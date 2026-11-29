@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { TurnoInventarioSucursal } from '@prisma/client';
-import { ArrayUnique, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsPositive, IsString, Matches, ValidateNested } from 'class-validator';
+import { ArrayUnique, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsPositive, IsString, Length, Matches, ValidateNested } from 'class-validator';
 
 export class FechaInventarioQueryDto {
   @IsDateString({ strict: true }) fecha!: string;
@@ -36,4 +36,11 @@ export class GuardarInventarioDto extends FechaInventarioQueryDto {
   @IsArray() @ValidateNested({ each: true }) @Type(() => DetalleInventarioDto)
   @ArrayUnique((item: DetalleInventarioDto) => item.saborId, { message: 'No repitas sabores en el reporte' })
   detalles!: DetalleInventarioDto[];
+}
+
+export class CorregirInventarioDto {
+  @IsArray() @ValidateNested({ each: true }) @Type(() => DetalleInventarioDto)
+  @ArrayUnique((item: DetalleInventarioDto) => item.saborId, { message: 'No repitas sabores en el reporte' })
+  detalles!: DetalleInventarioDto[];
+  @IsString() @Length(3, 500, { message: 'Indica el motivo de la corrección (3 a 500 caracteres)' }) motivo!: string;
 }

@@ -39,7 +39,7 @@ describe('protección del administrador general', () => {
   it('evita quitar el rol del último administrador activo', async () => {
     const transaction = {
       $executeRaw: vi.fn(),
-      rol: { findMany: vi.fn().mockResolvedValue([{ id: 2, codigo: 'ADMIN_SUCURSALES' }]) },
+      rol: { findMany: vi.fn().mockResolvedValue([{ id: 2, codigo: 'OPERADOR_PRODUCCION' }]) },
       usuarioInterno: { findUnique: vi.fn().mockResolvedValue(lastAdmin), count: vi.fn().mockResolvedValue(1) },
       usuarioRol: { deleteMany: vi.fn(), createMany: vi.fn() },
       sesion: { updateMany: vi.fn() },
@@ -47,7 +47,7 @@ describe('protección del administrador general', () => {
     };
     const { auth } = serviceWith(transaction);
 
-    await expect(auth.setUserRoles(1, ['ADMIN_SUCURSALES'], 1)).rejects.toBeInstanceOf(ConflictException);
+    await expect(auth.setUserRoles(1, ['OPERADOR_PRODUCCION'], 1)).rejects.toBeInstanceOf(ConflictException);
     expect(transaction.$executeRaw).toHaveBeenCalledTimes(1);
     expect(transaction.usuarioRol.deleteMany).not.toHaveBeenCalled();
     expect(transaction.eventoAuditoria.create).not.toHaveBeenCalled();

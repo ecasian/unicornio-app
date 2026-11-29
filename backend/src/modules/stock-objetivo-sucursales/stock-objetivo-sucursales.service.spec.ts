@@ -52,8 +52,9 @@ function createService(initial?: Partial<State>) {
       },
     },
     reporteInventarioSucursal: {
-      findUnique: async ({ where }: { where: { sucursalId_fecha_turno: { sucursalId: number; fecha: Date; turno: TurnoInventarioSucursal } } }) => {
-        const report = state.reportes.find((item) => item.sucursalId === where.sucursalId_fecha_turno.sucursalId && item.fecha.toISOString() === where.sucursalId_fecha_turno.fecha.toISOString() && item.turno === where.sucursalId_fecha_turno.turno);
+      findFirst: async ({ where }: { where: { sucursalId: number; fecha: Date; turno: TurnoInventarioSucursal; estado: { not: string } } }) => {
+        const report = state.reportes.find((item) => item.sucursalId === where.sucursalId && item.fecha.toISOString() === where.fecha.toISOString() && item.turno === where.turno
+          && (item as { estado?: string }).estado !== where.estado.not);
         return report ? { ...report, detalles: report.detalles.map((detail) => ({ ...detail, sabor: state.sabores.find(({ id }) => id === detail.saborId)! })) } : null;
       },
     },

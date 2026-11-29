@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { Prisma, PrismaClient, TurnoInventarioSucursal } from '@prisma/client';
 import { AppModule } from '../dist/app.module.js';
+import { createVerifierSession } from './verifier-session.mjs';
 
 const prisma = new PrismaClient();
 const suffix = randomUUID().slice(0, 8);
@@ -12,10 +13,11 @@ let sucursal;
 let sabores = [];
 let reporte;
 let app;
+let verifier;
 let base;
 
 async function api(path, method = 'GET', body) {
-  const response = await globalThis.fetch(`${base}${path}`, {
+  const response = await verifier.fetch(`${base}${path}`, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -52,6 +54,7 @@ try {
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   await app.listen(0, '127.0.0.1');
+  verifier = await createVerifierSession(prisma, 'propuesta');
   const address = app.getHttpServer().address();
   base = `http://127.0.0.1:${address.port}/api`;
   assert.equal((await api('/propuestas-abastecimiento')).status, 400);
@@ -128,6 +131,29 @@ try {
   assert.equal(dailySummary.data.propuestas.length, 1);
   assert.equal(dailySummary.data.propuestas[0].version, 4);
 
+  // Corregir el cierre vespertino fuente deja obsoleta la propuesta y el recálculo usa la versión corregida.
+  // El surtido de la sucursal es fresa, nuez y mango (natural no tiene objetivo), así que la corrección exige esos tres.
+  const correction = await api(`/inventario-sucursales/reportes/${reporte.id}/correcciones`, 'POST', {
+    detalles: [{ saborId: fresa.id, litros: '2' }, { saborId: nuez.id, litros: '0' }, { saborId: mango.id, litros: '1' }],
+    motivo: 'Conteo vespertino corregido',
+  });
+  assert.equal(correction.status, 201, JSON.stringify(correction.data));
+  assert.equal(correction.data.corrigeReporteId, reporte.id);
+  assert.equal((await prisma.reporteInventarioSucursal.findUniqueOrThrow({ where: { id: reporte.id } })).estado, 'SUSTITUIDO');
+  const afterCorrection = await api(`/propuestas-abastecimiento/${nextVersion.data.id}`);
+  assert.equal(afterCorrection.data.obsoleta, true, 'La corrección del cierre fuente debe dejar obsoleta la propuesta');
+  const recalculatedFromCorrection = await api(`/propuestas-abastecimiento/${nextVersion.data.id}/recalcular`, 'POST');
+  assert.equal(recalculatedFromCorrection.status, 201);
+  assert.equal(recalculatedFromCorrection.data.fuente.reporteId, correction.data.id);
+  assert.equal(recalculatedFromCorrection.data.detalles.find((item) => item.saborId === fresa.id).sugerenciaLitros, '10');
+  assert.equal(recalculatedFromCorrection.data.detalles.find((item) => item.saborId === mango.id).sugerenciaLitros, '4');
+  assert.equal(recalculatedFromCorrection.data.detalles.find((item) => item.saborId === natural.id).estadoReferencia, 'SIN_DATOS');
+  const repeatedCorrection = await api(`/inventario-sucursales/reportes/${reporte.id}/correcciones`, 'POST', {
+    detalles: [{ saborId: fresa.id, litros: '3' }, { saborId: nuez.id, litros: '0' }, { saborId: mango.id, litros: '1' }],
+    motivo: 'Corrección sobre versión sustituida',
+  });
+  assert.equal(repeatedCorrection.status, 409);
+
   const beforeRollback = await prisma.propuestaAbastecimiento.count({ where: { sucursalId: sucursal.id } });
   await assert.rejects(prisma.$transaction(async (tx) => {
     const rolledBack = await tx.propuestaAbastecimiento.create({ data: { sucursalId: sucursal.id, fecha: new Date('2099-01-03T00:00:00.000Z'), version: 1 } });
@@ -149,16 +175,21 @@ try {
     prisma.concentradoSucursales.count(), prisma.loteYogurtBase.count(), prisma.pedidoProduccion.count(),
     prisma.cliente.count(), prisma.registroExistencias.count(), prisma.movimientoBitacora.count(),
   ]), protectedCounts);
-  globalThis.console.log('PASS: exact source snapshot, decimal suggestions, SIN DATOS manual decision, stale-source 409, recalculation/versioning, confirmation immutability, rollback and PostgreSQL concurrency');
+  globalThis.console.log('PASS: correction of the source closure makes the proposal stale and recalculation uses it; exact source snapshot, decimal suggestions, SIN DATOS manual decision, stale-source 409, recalculation/versioning, confirmation immutability, rollback and PostgreSQL concurrency');
 } finally {
   if (app) await app.close();
+  if (verifier) await verifier.close();
   if (sucursal) {
     const proposals = await prisma.propuestaAbastecimiento.findMany({ where: { sucursalId: sucursal.id }, select: { id: true } });
     if (proposals.length) await prisma.detallePropuestaAbastecimiento.deleteMany({ where: { propuestaId: { in: proposals.map(({ id }) => id) } } });
     await prisma.propuestaAbastecimiento.deleteMany({ where: { sucursalId: sucursal.id } });
     const reports = await prisma.reporteInventarioSucursal.findMany({ where: { sucursalId: sucursal.id }, select: { id: true } });
     if (reports.length) await prisma.detalleInventarioSucursal.deleteMany({ where: { reporteId: { in: reports.map(({ id }) => id) } } });
-    await prisma.reporteInventarioSucursal.deleteMany({ where: { sucursalId: sucursal.id } });
+    // Las correcciones referencian a la versión anterior con RESTRICT: se borra desde la versión más reciente.
+    for (;;) {
+      const removed = await prisma.reporteInventarioSucursal.deleteMany({ where: { sucursalId: sucursal.id, corregidoPor: { is: null } } });
+      if (!removed.count) break;
+    }
     await prisma.stockObjetivoSucursal.deleteMany({ where: { sucursalId: sucursal.id } });
     await prisma.sucursal.delete({ where: { id: sucursal.id } });
   }

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query, Req } from '@nestjs/common';
 import { CurrentUser, RequirePermission } from '../autenticacion/auth.security.js';
 import type { AuthenticatedRequest, AuthenticatedUser } from '../autenticacion/auth.security.js';
-import { AbrirCierreDto, CapturaInventarioQueryDto, GuardarInventarioDto, TurnoInventarioQueryDto } from './dto.js';
+import { AbrirCierreDto, CapturaInventarioQueryDto, CorregirInventarioDto, GuardarInventarioDto, TurnoInventarioQueryDto } from './dto.js';
 import { InventarioSucursalesService } from './inventario-sucursales.service.js';
 
 @Controller('inventario-sucursales')
@@ -23,6 +23,10 @@ export class InventarioSucursalesController {
   @Put('reportes') guardar(@Body() data: GuardarInventarioDto, @CurrentUser() user?: AuthenticatedUser, @Req() request?: AuthenticatedRequest) { return this.service.guardar(data, user?.sucursalId, user, request?.sessionId); }
 
   @Post('reportes/:id/confirmacion') confirmar(@Param('id', ParseIntPipe) id: number, @CurrentUser() user?: AuthenticatedUser, @Req() request?: AuthenticatedRequest) { return this.service.confirmar(id, user, request?.sessionId); }
+
+  @Post('reportes/:id/correcciones') corregir(@Param('id', ParseIntPipe) id: number, @Body() data: CorregirInventarioDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.service.corregir(id, data, user);
+  }
 
   @Get() consultar(@Query() query: TurnoInventarioQueryDto, @CurrentUser() user?: AuthenticatedUser) { return this.service.consultar(query.fecha, query.turno, user?.sucursalId); }
 }

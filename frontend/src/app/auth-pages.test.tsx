@@ -18,7 +18,7 @@ const user: AuthUser = {
   username: 'fer',
   nombre: 'Fer',
   repartidorId: null,
-  roles: ['ADMIN_SUCURSALES'],
+  roles: ['OPERADOR_PRODUCCION'],
   permissions: ['auth:session', 'inventario-sucursales:manage', 'inventario-sucursales:read', 'sucursales:manage'],
 };
 const flush = async () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });

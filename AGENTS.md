@@ -241,8 +241,10 @@ a la sesión. La sesión opaca se guarda por hash en PostgreSQL y viaja en cooki
 host-only, `HttpOnly`, `SameSite=Lax`, `Path=/`; `Secure` se activa cuando
 `PUBLIC_ORIGIN` usa HTTPS. No se usan JWT ni tokens en `localStorage`.
 
-Roles iniciales: `ADMIN_GENERAL`, `ADMIN_SUCURSALES`, `REPARTIDOR` y
-`OPERADOR_PRODUCCION`. Los permisos se guardan en tablas relacionales; las rutas
+Roles vigentes: `ADMIN_GENERAL` (dueños, acceso total), `REPARTIDOR`,
+`OPERADOR_PRODUCCION` y `CAPTURISTA_SUCURSAL` (empleada de sucursal). El rol
+`ADMIN_SUCURSALES` se retiró: sus cuentas pasaron a `ADMIN_GENERAL` con
+sesiones revocadas y auditoría de migración. Los permisos se guardan en tablas relacionales; las rutas
 sin matriz explícita se deniegan. El primer administrador se crea solo con el
 comando interactivo `npm run bootstrap:admin`, después de migrar la base; no hay
 credenciales por defecto. Cambiar roles, desactivar usuario o restablecer

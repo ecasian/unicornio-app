@@ -206,17 +206,16 @@ try {
     check(!JSON.stringify(publicProfile).match(/password|hash/i), `La sesiÃ³n de ${name} expuso credenciales o hash.`);
     return { account, session, publicProfile };
   };
-  const branchAdmin = await createProfile('ADMIN_SUCURSALES', ['ADMIN_SUCURSALES']);
   const productionOperator = await createProfile('OPERADOR_PRODUCCION', ['OPERADOR_PRODUCCION']);
   const courierProfile = await createProfile('REPARTIDOR', ['REPARTIDOR'], courierId);
-  const multiProfile = await createProfile('MULTI_ROLE', ['ADMIN_SUCURSALES', 'OPERADOR_PRODUCCION']);
-  const branchAllowed = await fetchLocal(`${origin}/api/sucursales`, { headers: { Cookie: branchAdmin.session.cookie } });
-  const branchDenied = await fetchLocal(`${origin}/api/auth/users`, { headers: { Cookie: branchAdmin.session.cookie } });
-  check(branchAllowed.status === 200 && branchDenied.status === 403, 'ADMIN_SUCURSALES no respetÃ³ la separaciÃ³n de permisos.');
+  const multiProfile = await createProfile('MULTI_ROLE', ['REPARTIDOR', 'OPERADOR_PRODUCCION'], otherCourierId);
+  const branchAllowed = await fetchLocal(`${origin}/api/sucursales`, { headers: { Cookie: productionOperator.session.cookie } });
+  const branchDenied = await fetchLocal(`${origin}/api/auth/users`, { headers: { Cookie: productionOperator.session.cookie } });
+  check(branchAllowed.status === 200 && branchDenied.status === 403, 'OPERADOR_PRODUCCION pudo administrar usuarios o no pudo consultar sucursales.');
   const productionAllowed = await fetchLocal(`${origin}/api/yogurt-base?fecha=${new Date().toISOString().slice(0, 10)}`, { headers: { Cookie: productionOperator.session.cookie } });
   const productionDenied = await fetchLocal(`${origin}/api/clientes`, { headers: { Cookie: productionOperator.session.cookie } });
   check(productionAllowed.status === 200 && productionDenied.status === 403, `OPERADOR_PRODUCCION no respetÃ³ la separaciÃ³n de permisos (permitido ${productionAllowed.status}, restringido ${productionDenied.status}).`);
-  const multiBranch = await fetchLocal(`${origin}/api/sucursales`, { headers: { Cookie: multiProfile.session.cookie } });
+  const multiBranch = await fetchLocal(`${origin}/api/clientes`, { headers: { Cookie: multiProfile.session.cookie } });
   const multiProduction = await fetchLocal(`${origin}/api/yogurt-base?fecha=${new Date().toISOString().slice(0, 10)}`, { headers: { Cookie: multiProfile.session.cookie } });
   check(multiBranch.status === 200 && multiProduction.status === 200, 'Los permisos de roles mÃºltiples no se combinaron.');
   const courierListResponse = await fetchLocal(`${origin}/api/repartidores`, { headers: { Cookie: courierProfile.session.cookie } });
@@ -248,7 +247,7 @@ try {
   check((await createAttempt({ ...sample, roles: ['REPARTIDOR'], repartidorId: courierId })).status === 409, 'Ficha duplicada sin 409.');
   const createManaged = await fetchLocal(`${origin}/api/auth/users`, {
     method: 'POST', headers: { Origin: origin, Cookie: adminCookieHeader, 'X-CSRF-Token': adminCsrfToken, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ nombre: 'Managed Auth Test', username: `managed-${suffix}`, password: managedPassword, roles: ['OPERADOR_PRODUCCION'] }),
+    body: JSON.stringify({ nombre: 'Managed Auth Test', username: `managed-${suffix}`, password: managedPassword, roles: ['ADMIN_GENERAL'] }),
   });
   check(createManaged.status === 201, `ADMIN_GENERAL no pudo crear usuario (HTTP ${createManaged.status}).`);
   managedUserId = (await createManaged.json()).id;
@@ -259,7 +258,7 @@ try {
   check(managedBeforeRoleChange.status === 200, 'La nueva cuenta no iniciÃ³ sesiÃ³n antes de cambiar roles.');
   const roleUpdate = await fetchLocal(`${origin}/api/auth/users/${managedUserId}/roles`, {
     method: 'PUT', headers: { Origin: origin, Cookie: adminCookieHeader, 'X-CSRF-Token': adminCsrfToken, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ roles: ['ADMIN_SUCURSALES'] }),
+    body: JSON.stringify({ roles: ['OPERADOR_PRODUCCION'] }),
   });
   check(roleUpdate.status === 200, 'El cambio de roles no pudo guardarse.');
   const revokedByRoleChange = await fetchLocal(`${origin}/api/auth/session`, { headers: { Cookie: beforeRoleChange.cookie } });
@@ -268,7 +267,7 @@ try {
   const managedAfterRoleChange = await fetchLocal(`${origin}/api/auth/session`, { headers: { Cookie: afterRoleChange.cookie } });
   check(managedAfterRoleChange.status === 200, 'El usuario no pudo iniciar una sesiÃ³n con el rol actualizado.');
   const deniedAfterRoleChange = await fetchLocal(`${origin}/api/auth/users`, { headers: { Cookie: afterRoleChange.cookie } });
-  check(deniedAfterRoleChange.status === 403, 'ADMIN_SUCURSALES obtuvo permisos de administraciÃ³n general.');
+  check(deniedAfterRoleChange.status === 403, 'La cuenta conservó la administración general después de quitarle ADMIN_GENERAL.');
   const replacementPassword = randomBytes(24).toString('base64url');
   const passwordReset = await fetchLocal(`${origin}/api/auth/users/${managedUserId}/password`, {
     method: 'PATCH', headers: { Origin: origin, Cookie: adminCookieHeader, 'X-CSRF-Token': adminCsrfToken, 'Content-Type': 'application/json' },

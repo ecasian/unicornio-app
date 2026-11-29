@@ -31,7 +31,6 @@ beforeEach(() => {
     if (url === '/api/repartidores?activo=true') return json([{ id: 5, nombre: 'Fer Demo', activo: true }]);
     if (url === '/api/auth/roles') return json([
       { codigo: 'ADMIN_GENERAL', nombre: 'Administrador general' },
-      { codigo: 'ADMIN_SUCURSALES', nombre: 'Administrador de sucursales' },
       { codigo: 'REPARTIDOR', nombre: 'Repartidor' },
       { codigo: 'OPERADOR_PRODUCCION', nombre: 'Operador de producción' },
     ]);

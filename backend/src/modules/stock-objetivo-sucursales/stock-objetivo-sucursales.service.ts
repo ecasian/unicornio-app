@@ -103,8 +103,8 @@ export class StockObjetivoSucursalesService {
     const [objetivos, activeFlavors, report] = await Promise.all([
       this.prisma.stockObjetivoSucursal.findMany({ where: { sucursalId }, include: includeSabor, orderBy: { saborId: 'asc' } }),
       this.prisma.sabor.findMany({ where: { activo: true }, select: { id: true, nombre: true, activo: true }, orderBy: { nombre: 'asc' } }),
-      this.prisma.reporteInventarioSucursal.findUnique({
-        where: { sucursalId_fecha_turno: { sucursalId, fecha: day, turno } },
+      this.prisma.reporteInventarioSucursal.findFirst({
+        where: { sucursalId, fecha: day, turno, estado: { not: EstadoInventarioSucursal.SUSTITUIDO } },
         include: { detalles: { include: { sabor: { select: { id: true, nombre: true, activo: true } } }, orderBy: { saborId: 'asc' } } },
       }),
     ]);

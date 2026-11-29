@@ -36,7 +36,6 @@ function currentNavigationItem(pathname: string, permissions: string[]) {
 
 const roleLabels: Record<string, string> = {
   ADMIN_GENERAL: 'Administrador general',
-  ADMIN_SUCURSALES: 'Administrador de sucursales',
   REPARTIDOR: 'Repartidor',
   CAPTURISTA_SUCURSAL: 'Empleada de sucursal',
   OPERADOR_PRODUCCION: 'Operador de producción',

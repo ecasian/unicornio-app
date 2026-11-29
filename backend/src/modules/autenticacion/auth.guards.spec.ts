@@ -114,6 +114,7 @@ describe('permission matrix', () => {
     expect(resolveRequiredPermission('GET', '/api/pos/terminal/catalogo')).toBeUndefined();
     expect(resolveRequiredPermission('POST', '/api/pos/terminal/sesiones')).toBeUndefined();
     expect(resolveRequiredPermission('POST', '/api/pos/terminal/ventas')).toBeUndefined();
+    expect(resolveRequiredPermission('POST', '/api/pos/terminal/sincronizacion')).toBeUndefined();
     const prisma = { eventoAuditoria: { create: vi.fn().mockResolvedValue({}) } } as unknown as PrismaService;
     const guard = new PermissionsGuard(new Reflector(), prisma);
     await expect(guard.canActivate(context('/api/auth/users', 'GET', ['auth:session']))).rejects.toBeInstanceOf(ForbiddenException);

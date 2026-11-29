@@ -1,7 +1,10 @@
 import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PosTerminalRoute } from '../autenticacion/auth.security.js';
-import { AbrirTurnoDto, CancelarVentaDto, CorteXDto, CorteZDto, EmparejarTerminalDto, IniciarSesionPosDto, MovimientoCajaDto, RegistrarVentaDto } from './dto.js';
+import { AbrirTurnoDto, CancelarVentaDto, CorteXDto, CorteZDto, EmparejarTerminalDto, IniciarSesionPosDto, MovimientoCajaDto, RegistrarVentaDto, SincronizarDto } from './dto.js';
+import { PosSincronizacionService } from './pos-sincronizacion.service.js';
+import { esTokenBienFormado } from './pos-tokens.js';
+import { CABECERA_SESION_POS } from './pos-terminal.guard.js';
 import { PosCajaService } from './pos-caja.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
@@ -21,6 +24,7 @@ export class PosTerminalController {
   constructor(
     private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService,
     private readonly ventas: PosVentasService, private readonly caja: PosCajaService,
+    private readonly sincronizacion: PosSincronizacionService,
   ) {}
 
   @Post('emparejamiento')
@@ -58,6 +62,17 @@ export class PosTerminalController {
   @ApiOperation({ summary: 'Registrar una venta cobrada (idempotente por uuid)' })
   registrarVenta(@Body() data: RegistrarVentaDto, @Req() request: PosRequest) {
     return this.ventas.registrar(request.posTerminal!, request.authUser!, data, request.auditRequestId);
+  }
+
+  @Post('sincronizacion')
+  @HttpCode(200)
+  @PosTerminalRoute('terminal')
+  @ApiHeader({ name: 'X-Pos-Sesion', description: 'Sesión de la cajera actual (opcional)', required: false })
+  @ApiOperation({ summary: 'Subir en orden la cola de operaciones de la tablet (idempotente por uuid)' })
+  async sincronizar(@Body() data: SincronizarDto, @Req() request: PosRequest) {
+    const token = request.headers[CABECERA_SESION_POS];
+    const sesion = esTokenBienFormado(token) ? await this.terminales.autenticarSesion(request.posTerminal!, token) : null;
+    return this.sincronizacion.sincronizar(request.posTerminal!, sesion?.user ?? null, data.operaciones, request.auditRequestId);
   }
 
   @Get('turno')

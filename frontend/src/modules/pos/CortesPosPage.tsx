@@ -49,6 +49,9 @@ export function CortesPosPage() {
           <h2 className="text-lg font-bold">{turno.sucursal.nombre} · {turno.cajera.nombre}</h2>
           <p className="text-sm text-slate-600">Abrió {hora(turno.abiertoAt)} · {turno.estado === 'ABIERTO' ? 'Turno abierto' : `Cerró ${hora(turno.cerradoAt)}${turno.cerradoPor && turno.cerradoPor.id !== turno.cajera.id ? ` (cortó ${turno.cerradoPor.nombre})` : ''}`}</p>
           {turno.cierreAutorizadoPor && <p className="text-sm text-slate-600">Corte autorizado por {turno.cierreAutorizadoPor.nombre}</p>}
+          {(turno.abiertoSinConexion || turno.cerradoSinConexion || Boolean(turno.ventasSinConexion)) && <p className="mt-1 inline-block rounded-full bg-sky-100 px-3 py-0.5 text-xs font-bold text-sky-900">
+            Sin internet: {[turno.abiertoSinConexion && 'apertura', turno.cerradoSinConexion && 'corte', turno.ventasSinConexion ? `${turno.ventasSinConexion} ventas` : null].filter(Boolean).join(', ')}
+          </p>}
         </div>
         <span className={`rounded-full px-3 py-1 text-sm font-bold ${estiloDiferencia(turno.diferencia)}`}>
           {turno.diferencia === null ? 'Sin corte' : Number(turno.diferencia) === 0 ? 'Cuadró' : `${Number(turno.diferencia) < 0 ? 'Faltante' : 'Sobrante'} ${pesos(String(Math.abs(Number(turno.diferencia))))}`}
@@ -65,6 +68,12 @@ export function CortesPosPage() {
         <div><dt className="text-slate-500">Aperturas sin venta</dt><dd className="font-bold">{turno.resumen.aperturasCajon}</dd></div>
       </dl>
       {turno.notaCierre && <p className="rounded bg-slate-50 p-3 text-sm">Nota del corte: {turno.notaCierre}</p>}
+      {Boolean(turno.ventasConDiferencias?.length) && <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">
+        <p className="font-semibold text-amber-950">Ventas sin internet que no coincidieron con el catálogo (se registraron como se cobraron):</p>
+        <ul className="mt-1 list-disc pl-5 text-amber-950">
+          {turno.ventasConDiferencias!.map((venta) => <li key={venta.folio}>Folio {venta.folio}: {venta.diferencias.map((d) => d.detalle).join('; ')}</li>)}
+        </ul>
+      </div>}
     </article>)}
   </section>;
 }

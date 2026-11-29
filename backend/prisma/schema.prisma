@@ -797,6 +797,10 @@ model VentaPos {
   versionCatalogo  String
   /// Turno de caja en el que se cobró (nulo solo en ventas previas a la fase de caja).
   turnoId          Int?
+  /// Se cobró sin internet y se subió después desde la cola de la tablet.
+  sinConexion      Boolean           @default(false)
+  /// Diferencias contra el catálogo al sincronizar (precio, sabor, producto, regalo); nulo si coincidió.
+  diferencias      Json?
   createdAt        DateTime          @default(now())
   turno            TurnoCaja?        @relation(fields: [turnoId], references: [id], onDelete: Restrict)
   cancelacion      CancelacionVentaPos?
@@ -862,6 +866,9 @@ model TurnoCaja {
   cerradoAt          DateTime?
   cerradoPorId       Int?
   cierreAutorizadoPorId Int?
+  /// Apertura o cierre hechos sin internet y subidos desde la cola de la tablet.
+  abiertoSinConexion Boolean               @default(false)
+  cerradoSinConexion Boolean               @default(false)
   efectivoEsperado   Decimal?              @db.Decimal(10, 2)
   efectivoContado    Decimal?              @db.Decimal(10, 2)
   diferencia         Decimal?              @db.Decimal(10, 2)
@@ -894,6 +901,7 @@ model MovimientoCaja {
   tipo      TipoMovimientoCaja
   monto     Decimal            @db.Decimal(10, 2)
   motivo    String
+  sinConexion Boolean          @default(false)
   createdAt DateTime           @default(now())
   turno     TurnoCaja          @relation(fields: [turnoId], references: [id], onDelete: Restrict)
   usuario   UsuarioInterno     @relation(fields: [usuarioId], references: [id], onDelete: Restrict)

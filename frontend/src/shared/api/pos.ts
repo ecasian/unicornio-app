@@ -64,6 +64,10 @@ export type CorteCaja = {
   efectivoContado: string | null;
   diferencia: string | null;
   notaCierre: string | null;
+  abiertoSinConexion?: boolean;
+  cerradoSinConexion?: boolean;
+  ventasSinConexion?: number;
+  ventasConDiferencias?: { folio: string; diferencias: { tipo: string; detalle: string }[] }[];
 };
 
 const json = (method: string, body: unknown) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

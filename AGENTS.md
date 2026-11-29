@@ -144,7 +144,26 @@ con su contraseña (permiso `pos:vender`). En la tablet la persona se elige de u
 la lista no incluye hashes ni datos de contacto. La app no tiene bloqueo por
 inactividad: la sesión termina al cerrarla, al entrar otra persona o a las 12 horas.
 
-Fases siguientes planeadas, cada una con su propio slice: venta y ticket, caja
+Fase 2 (autorizada): venta y ticket. La tablet arma el ticket, genera el `uuid` de
+la venta (idempotencia: reenviarlo devuelve la misma venta) y el consecutivo de su
+folio (`<terminal>-<consecutivo>`, único por terminal; el ERP informa el último al
+abrir la caja). El servidor valida contra el catálogo vigente de la sucursal: precio
+efectivo, sabor del surtido cuando el producto lo requiere, promoción y pagos; si algo
+cambió responde conflicto y la tablet actualiza su catálogo. `VentaPos`,
+`DetalleVentaPos` (nombre, sabor y precio congelados) y `PagoVentaPos` no se
+modifican (trigger). Métodos de pago: efectivo (con recibido y cambio), tarjeta de
+crédito, tarjeta de débito y transferencia; se permite pago mixto, un pago por método,
+y solo se registra el método y el monto. No se registran toppings. Promoción
+autorizada: por cada 2 unidades de productos con `cuentaParaRegalo` (litro en envase)
+se regala 1 `regaloPredeterminado` (bolsita de trigo) en $0; puede cambiarse por un
+producto `canjeableComoRegalo` pagando $2 (nunca coco tostado); la tablet la aplica
+sola y el servidor rechaza regalos de más. Ticket ESC/POS de 80 mm impreso por red
+(IP y puerto por terminal) con dirección y teléfono por sucursal y un mensaje común;
+el cajón se abre con el pulso de la impresora al cobrar con efectivo. La lista de
+cajeras se ordena por uso de esa caja en los últimos 30 días, sin configuración.
+En esta fase la venta requiere internet; la cola sin conexión es de la fase 4.
+
+Fases siguientes planeadas, cada una con su propio slice: caja
 (apertura, movimientos, cortes, cancelaciones con clave de administrador),
 operación sin internet con sincronización idempotente, descuento de inventario
 de sucursal en tiempo real, pedidos anticipados y vista remota para los dueños.

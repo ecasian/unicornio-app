@@ -5,7 +5,10 @@ import {
 } from '../../shared/api/pos';
 import { sucursalesApi, type Sucursal } from '../../shared/api/sucursales';
 
-const VACIO: ProductoPosInput = { nombre: '', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 0, precioBase: '', orden: 0 };
+const VACIO: ProductoPosInput = {
+  nombre: '', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 0, precioBase: '', orden: 0,
+  cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false,
+};
 const pesos = (valor: string) => `$${Number(valor).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function valido(data: ProductoPosInput): boolean {
@@ -75,6 +78,21 @@ function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string;
       <input type="checkbox" checked={data.requiereSabor} onChange={(event) => set('requiereSabor', event.currentTarget.checked)} className="size-5" />
       Se elige sabor al venderlo
     </label>
+    <fieldset className="space-y-1 rounded-lg border p-3">
+      <legend className="px-1 text-sm font-semibold">Promoción de regalo (por cada 2 que suman, 1 regalo)</legend>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" aria-label="Suma para el regalo" checked={data.cuentaParaRegalo} onChange={(event) => { const valor = event.currentTarget.checked; setData((previo) => ({ ...previo, cuentaParaRegalo: valor, ...(valor ? { regaloPredeterminado: false, canjeableComoRegalo: false } : {}) })); }} className="size-5" />
+        Suma para ganar el regalo (por ejemplo, litro en envase)
+      </label>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" aria-label="Es el regalo" checked={data.regaloPredeterminado} disabled={data.cuentaParaRegalo} onChange={(event) => set('regaloPredeterminado', event.currentTarget.checked)} className="size-5" />
+        Es el regalo que se agrega solo, sin costo (solo un producto)
+      </label>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" aria-label="Se puede pedir a cambio" checked={data.canjeableComoRegalo} disabled={data.cuentaParaRegalo} onChange={(event) => set('canjeableComoRegalo', event.currentTarget.checked)} className="size-5" />
+        Se puede pedir en lugar del regalo pagando $2
+      </label>
+    </fieldset>
     {guardar.error && <p role="alert" className="text-sm text-red-800">{guardar.error.message}</p>}
     <div className="flex gap-3">
       <button type="submit" disabled={!valido(data) || guardar.isPending} className="min-h-11 rounded bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">{guardar.isPending ? 'Guardando…' : 'Guardar producto'}</button>
@@ -92,8 +110,8 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
     onSuccess: () => void client.invalidateQueries({ queryKey: ['pos', 'productos'] }),
   });
   if (editando) {
-    const { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden } = producto;
-    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden }} onDone={() => setEditando(false)} />;
+    const { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo } = producto;
+    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo }} onDone={() => setEditando(false)} />;
   }
   return <article className={`space-y-2 rounded-xl bg-white p-4 shadow-sm ${producto.activo ? '' : 'opacity-70'}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -102,6 +120,9 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
         <p className="text-sm text-slate-600">
           {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}
         </p>
+        {(producto.cuentaParaRegalo || producto.regaloPredeterminado || producto.canjeableComoRegalo) && <p className="text-sm font-semibold text-emerald-800">
+          {producto.cuentaParaRegalo ? 'Suma para el regalo' : producto.regaloPredeterminado ? 'Regalo de la promoción' : 'Se puede pedir a cambio del regalo (+$2)'}
+        </p>}
         {producto.preciosSucursal.length > 0 && <p className="text-sm text-fuchsia-900">{producto.preciosSucursal.map((item) => `${item.sucursal}: ${pesos(item.precio)}`).join(' · ')}</p>}
       </div>
       <div className="flex flex-wrap gap-2">

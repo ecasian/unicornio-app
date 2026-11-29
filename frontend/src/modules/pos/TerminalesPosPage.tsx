@@ -89,7 +89,76 @@ export function TerminalesPosPage() {
             <button type="button" disabled={revocar.isPending} onClick={() => confirmarRevocacion(terminal)} className="min-h-11 rounded border border-red-700 px-3 font-semibold text-red-800 disabled:opacity-50">Revocar</button>
           </>}
         </div>
+        {terminal.estado !== 'REVOCADA' && <ImpresoraForm terminal={terminal} />}
       </article>)}
     </div>
+
+    <DatosTicket />
   </section>;
+}
+
+const HOST_VALIDO = /^[A-Za-z0-9.-]{1,253}$/;
+
+/** Dirección de la impresora de tickets en la red de la sucursal (puerto 9100 por defecto). */
+function ImpresoraForm({ terminal }: { terminal: TerminalPos }) {
+  const client = useQueryClient();
+  const [host, setHost] = useState(terminal.impresoraHost ?? '');
+  const [puerto, setPuerto] = useState(String(terminal.impresoraPuerto ?? 9100));
+  const guardar = useMutation({
+    mutationFn: () => posApi.configurarImpresora(terminal.id, host.trim() || null, Number(puerto)),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['pos', 'terminales'] }),
+  });
+  const valido = (!host.trim() || HOST_VALIDO.test(host.trim())) && /^\d+$/.test(puerto) && Number(puerto) >= 1 && Number(puerto) <= 65535;
+  const cambios = host.trim() !== (terminal.impresoraHost ?? '') || Number(puerto) !== (terminal.impresoraPuerto ?? 9100);
+  return <form className="flex w-full flex-wrap items-end gap-3 border-t pt-3" onSubmit={(event) => { event.preventDefault(); guardar.mutate(); }}>
+    <label className="grid gap-1 text-sm">Impresora de tickets (IP en la red de la sucursal)
+      <input aria-label={`IP de la impresora de ${terminal.nombre}`} placeholder="192.168.1.50" value={host} onChange={(event) => setHost(event.currentTarget.value)} className="min-h-11 rounded border px-3" />
+    </label>
+    <label className="grid w-24 gap-1 text-sm">Puerto
+      <input aria-label={`Puerto de la impresora de ${terminal.nombre}`} inputMode="numeric" value={puerto} onChange={(event) => setPuerto(event.currentTarget.value.trim())} className="min-h-11 rounded border px-3" />
+    </label>
+    <button type="submit" disabled={!valido || !cambios || guardar.isPending} className="min-h-11 rounded bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">{guardar.isPending ? 'Guardando…' : 'Guardar impresora'}</button>
+    {!terminal.impresoraHost && <p className="text-sm text-amber-900">Sin impresora: la caja mostrará el ticket en pantalla.</p>}
+    {guardar.error && <p role="alert" className="text-sm text-red-800">{guardar.error.message}</p>}
+  </form>;
+}
+
+/** Mensaje común y dirección/teléfono de cada sucursal que se imprimen en el ticket. */
+function DatosTicket() {
+  const ticket = useQuery({ queryKey: ['pos', 'ticket'], queryFn: posApi.ticket });
+  if (ticket.isPending) return <p role="status" className="rounded bg-white p-4">Cargando datos del ticket…</p>;
+  if (ticket.error) return <p role="alert" className="rounded bg-red-100 p-4 text-red-900">{ticket.error.message}</p>;
+  return <DatosTicketForm key={JSON.stringify(ticket.data)} inicial={ticket.data} />;
+}
+
+function DatosTicketForm({ inicial }: { inicial: Awaited<ReturnType<typeof posApi.ticket>> }) {
+  const client = useQueryClient();
+  const visibles = inicial.sucursales.filter((item) => item.activo);
+  const [mensaje, setMensaje] = useState(inicial.mensaje);
+  const [datos, setDatos] = useState(() => Object.fromEntries(visibles.map((item) => [item.id, { direccion: item.direccionTicket ?? '', telefono: item.telefonoTicket ?? '' }])));
+  const guardar = useMutation({
+    mutationFn: () => posApi.configurarTicket(mensaje.trim(), visibles.map((item) => ({ sucursalId: item.id, ...datos[item.id] }))),
+    onSuccess: (data) => client.setQueryData(['pos', 'ticket'], data),
+  });
+  const cambiar = (id: number, campo: 'direccion' | 'telefono', valor: string) => setDatos((previo) => ({ ...previo, [id]: { ...previo[id], [campo]: valor } }));
+  return <form className="space-y-4 rounded-xl bg-white p-5 shadow-sm" onSubmit={(event) => { event.preventDefault(); guardar.mutate(); }}>
+    <h2 className="text-xl font-bold">Datos del ticket</h2>
+    <label className="grid gap-1 text-sm">Mensaje al final del ticket (todas las sucursales)
+      <input aria-label="Mensaje del ticket" maxLength={200} value={mensaje} onChange={(event) => setMensaje(event.currentTarget.value)} className="min-h-11 rounded border px-3" />
+    </label>
+    <div className="space-y-3">
+      {visibles.map((sucursal) => <fieldset key={sucursal.id} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[2fr_1fr]">
+        <legend className="px-1 font-semibold">{sucursal.nombre}</legend>
+        <label className="grid gap-1 text-sm">Dirección
+          <input aria-label={`Dirección de ${sucursal.nombre}`} maxLength={160} value={datos[sucursal.id]?.direccion ?? ''} onChange={(event) => cambiar(sucursal.id, 'direccion', event.currentTarget.value)} className="min-h-11 rounded border px-3" />
+        </label>
+        <label className="grid gap-1 text-sm">Teléfono
+          <input aria-label={`Teléfono de ${sucursal.nombre}`} maxLength={30} inputMode="tel" value={datos[sucursal.id]?.telefono ?? ''} onChange={(event) => cambiar(sucursal.id, 'telefono', event.currentTarget.value)} className="min-h-11 rounded border px-3" />
+        </label>
+      </fieldset>)}
+    </div>
+    {guardar.error && <p role="alert" className="text-sm text-red-800">{guardar.error.message}</p>}
+    {guardar.isSuccess && <p role="status" className="text-sm text-emerald-800">Guardado. Las cajas lo toman al actualizar su catálogo.</p>}
+    <button type="submit" disabled={!mensaje.trim() || guardar.isPending} className="min-h-11 rounded bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">{guardar.isPending ? 'Guardando…' : 'Guardar datos del ticket'}</button>
+  </form>;
 }

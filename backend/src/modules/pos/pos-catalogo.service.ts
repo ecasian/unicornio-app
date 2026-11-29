@@ -3,11 +3,13 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
-import type { ActualizarProductoDto, CrearProductoDto, PrecioSucursalDto } from './dto.js';
+import type { ActualizarProductoDto, ConfigurarTicketDto, CrearProductoDto, PrecioSucursalDto } from './dto.js';
+import type { TerminalAutenticada } from './pos-terminales.service.js';
+import { CARGO_CAMBIO_REGALO, REGALO_CADA } from './promocion.js';
 
 const selectProducto = {
   id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true, activo: true,
-  createdAt: true, updatedAt: true,
+  cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true, createdAt: true, updatedAt: true,
   preciosSucursal: { select: { sucursalId: true, precio: true, sucursal: { select: { nombre: true } } }, orderBy: { sucursalId: 'asc' } },
 } as const;
 
@@ -17,14 +19,28 @@ function vistaProducto(producto: FilaProducto) {
   return {
     id: producto.id, nombre: producto.nombre, categoria: producto.categoria, requiereSabor: producto.requiereSabor,
     toppingsIncluidos: producto.toppingsIncluidos, precioBase: producto.precioBase.toFixed(2), orden: producto.orden, activo: producto.activo,
+    cuentaParaRegalo: producto.cuentaParaRegalo, regaloPredeterminado: producto.regaloPredeterminado, canjeableComoRegalo: producto.canjeableComoRegalo,
     createdAt: producto.createdAt, updatedAt: producto.updatedAt,
     preciosSucursal: producto.preciosSucursal.map(({ sucursalId, precio, sucursal }) => ({ sucursalId, sucursal: sucursal.nombre, precio: precio.toFixed(2) })),
   };
 }
 
 function nombreDuplicado(error: unknown): never {
-  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('Ya existe un producto con ese nombre');
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+    if (String(error.meta?.target ?? '').includes('regaloPredeterminado')) throw new ConflictException('Ya hay otro producto marcado como regalo predeterminado');
+    throw new ConflictException('Ya existe un producto con ese nombre');
+  }
+  if (error instanceof Prisma.PrismaClientUnknownRequestError && /ProductoPos_regalo_check/.test(error.message)) {
+    throw new BadRequestException('Un producto que suma para la promoción no puede ser también regalo');
+  }
   throw error;
+}
+
+type Banderas = { cuentaParaRegalo?: boolean; regaloPredeterminado?: boolean; canjeableComoRegalo?: boolean };
+function validarBanderas(data: Banderas) {
+  if (data.cuentaParaRegalo && (data.regaloPredeterminado || data.canjeableComoRegalo)) {
+    throw new BadRequestException('Un producto que suma para la promoción no puede ser también regalo');
+  }
 }
 
 @Injectable()
@@ -37,11 +53,13 @@ export class PosCatalogoService {
   }
 
   async crearProducto(data: CrearProductoDto) {
+    validarBanderas(data);
     const producto = await this.prisma.$transaction(async (tx) => {
       const creado = await tx.productoPos.create({
         data: {
           nombre: data.nombre.trim(), categoria: data.categoria, requiereSabor: data.requiereSabor,
           toppingsIncluidos: data.toppingsIncluidos ?? 0, precioBase: new Prisma.Decimal(data.precioBase), orden: data.orden ?? 0,
+          cuentaParaRegalo: data.cuentaParaRegalo ?? false, regaloPredeterminado: data.regaloPredeterminado ?? false, canjeableComoRegalo: data.canjeableComoRegalo ?? false,
         },
         select: selectProducto,
       });
@@ -52,6 +70,7 @@ export class PosCatalogoService {
   }
 
   async actualizarProducto(id: number, data: ActualizarProductoDto) {
+    validarBanderas(data);
     const producto = await this.prisma.$transaction(async (tx) => {
       const existente = await tx.productoPos.findUnique({ where: { id }, select: { id: true } });
       if (!existente) throw new NotFoundException('Producto no encontrado');
@@ -60,6 +79,7 @@ export class PosCatalogoService {
         data: {
           nombre: data.nombre?.trim(), categoria: data.categoria, requiereSabor: data.requiereSabor, toppingsIncluidos: data.toppingsIncluidos,
           precioBase: data.precioBase === undefined ? undefined : new Prisma.Decimal(data.precioBase), orden: data.orden, activo: data.activo,
+          cuentaParaRegalo: data.cuentaParaRegalo, regaloPredeterminado: data.regaloPredeterminado, canjeableComoRegalo: data.canjeableComoRegalo,
         },
         select: selectProducto,
       });
@@ -96,17 +116,47 @@ export class PosCatalogoService {
     return vistaProducto(producto);
   }
 
+  /** Datos que se imprimen en el ticket: mensaje común y dirección/teléfono por sucursal. */
+  async configuracionTicket() {
+    const [config, sucursales] = await Promise.all([
+      this.prisma.configuracionTicketPos.findUnique({ where: { id: 1 } }),
+      this.prisma.sucursal.findMany({ select: { id: true, nombre: true, activo: true, direccionTicket: true, telefonoTicket: true }, orderBy: { nombre: 'asc' } }),
+    ]);
+    return { mensaje: config?.mensaje ?? '¡Gracias por tu compra!', sucursales };
+  }
+
+  async configurarTicket(data: ConfigurarTicketDto) {
+    const ids = new Set<number>();
+    for (const { sucursalId } of data.sucursales) {
+      if (ids.has(sucursalId)) throw new BadRequestException('No repitas sucursales');
+      ids.add(sucursalId);
+    }
+    const limpio = (valor: string | null | undefined) => (valor?.trim() ? valor.trim() : null);
+    await this.prisma.$transaction(async (tx) => {
+      const existentes = ids.size ? await tx.sucursal.count({ where: { id: { in: [...ids] } } }) : 0;
+      if (existentes !== ids.size) throw new BadRequestException('Alguna sucursal no existe');
+      await tx.configuracionTicketPos.upsert({ where: { id: 1 }, create: { id: 1, mensaje: data.mensaje.trim() }, update: { mensaje: data.mensaje.trim() } });
+      for (const sucursal of data.sucursales) {
+        await tx.sucursal.update({ where: { id: sucursal.sucursalId }, data: { direccionTicket: limpio(sucursal.direccion), telefonoTicket: limpio(sucursal.telefono) } });
+      }
+      await recordMutationSucceededInTransaction(tx);
+    });
+    return this.configuracionTicket();
+  }
+
   /**
    * Catálogo que descarga la terminal: productos activos con el precio efectivo de
    * su sucursal y los sabores que la sucursal vende (los que tienen stock objetivo
    * configurado por los dueños y están activos). `version` cambia con cualquier ajuste.
    */
-  async catalogoTerminal(sucursal: { id: number; nombre: string }) {
-    const [productos, objetivos] = await Promise.all([
+  async catalogoTerminal(terminal: TerminalAutenticada) {
+    const { sucursal } = terminal;
+    const [productos, objetivos, datos, config] = await Promise.all([
       this.prisma.productoPos.findMany({
         where: { activo: true },
         select: {
           id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true,
+          cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true,
           preciosSucursal: { where: { sucursalId: sucursal.id }, select: { precio: true } },
         },
         orderBy: [{ categoria: 'asc' }, { orden: 'asc' }, { id: 'asc' }],
@@ -115,9 +165,20 @@ export class PosCatalogoService {
         where: { sucursalId: sucursal.id, sabor: { activo: true } },
         select: { sabor: { select: { id: true, nombre: true } } },
       }),
+      this.prisma.terminalPos.findUniqueOrThrow({
+        where: { id: terminal.id },
+        select: { impresoraHost: true, impresoraPuerto: true, sucursal: { select: { direccionTicket: true, telefonoTicket: true } } },
+      }),
+      this.prisma.configuracionTicketPos.findUnique({ where: { id: 1 }, select: { mensaje: true } }),
     ]);
     const contenido = {
       sucursal,
+      ticket: {
+        direccion: datos.sucursal.direccionTicket, telefono: datos.sucursal.telefonoTicket,
+        mensaje: config?.mensaje ?? '¡Gracias por tu compra!',
+      },
+      impresora: datos.impresoraHost ? { host: datos.impresoraHost, puerto: datos.impresoraPuerto } : null,
+      promocion: { regaloCada: REGALO_CADA, cargoCambio: CARGO_CAMBIO_REGALO },
       sabores: objetivos.map(({ sabor }) => sabor).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
       productos: productos.map(({ preciosSucursal, precioBase, ...producto }) => ({
         ...producto, precio: (preciosSucursal[0]?.precio ?? precioBase).toFixed(2),

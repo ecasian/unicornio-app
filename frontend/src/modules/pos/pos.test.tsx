@@ -32,8 +32,16 @@ const terminalActiva = {
   id: 9, nombre: 'Caja Colibrí', sucursal: { id: 1, nombre: 'Colibrí' }, estado: 'ACTIVA', emparejadaAt: '2026-11-27T15:00:00.000Z',
   ultimoUsoAt: '2026-11-27T16:00:00.000Z', revocadaAt: null, codigoVenceAt: null, createdAt: '2026-11-27T14:00:00.000Z',
 };
+const ticket = {
+  mensaje: '¡Gracias por tu compra!',
+  sucursales: [
+    { id: 1, nombre: 'Colibrí', activo: true, direccionTicket: 'Av. Colibrí 1', telefonoTicket: null },
+    { id: 2, nombre: 'San Fernando', activo: true, direccionTicket: null, telefonoTicket: null },
+  ],
+};
 const vaso = {
   id: 4, nombre: 'Vaso chico 290 ml', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 2, precioBase: '41.00', orden: 1, activo: true,
+  cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false,
   preciosSucursal: [{ sucursalId: 2, sucursal: 'San Fernando', precio: '52.00' }],
 };
 
@@ -46,6 +54,9 @@ beforeEach(() => {
     const url = String(input); calls.push({ url, init });
     const method = init?.method ?? 'GET';
     if (url.endsWith('/sucursales')) return json(sucursales);
+    if (url.endsWith('/pos/ticket') && method === 'PUT') return json({ ...ticket, mensaje: JSON.parse(String(init?.body)).mensaje });
+    if (url.endsWith('/pos/ticket')) return json(ticket);
+    if (url.endsWith('/impresora')) return json({ ...terminalActiva, impresoraHost: '192.168.1.50', impresoraPuerto: 9100 });
     if (url.endsWith('/pos/terminales') && method === 'POST') {
       return json({ ...terminalActiva, id: 10, nombre: 'Caja San Fernando', sucursal: { id: 2, nombre: 'San Fernando' }, estado: 'PENDIENTE', emparejadaAt: null, codigoVenceAt: '2026-11-27T18:15:00.000Z', codigo: 'K7MQ2XPA' }, 201);
     }
@@ -92,6 +103,27 @@ describe('Terminales de caja', () => {
   });
 });
 
+describe('Impresora y datos del ticket', () => {
+  it('guarda la IP de la impresora de una terminal', async () => {
+    await render(<TerminalesPosPage />);
+    expect(container.textContent).toContain('Sin impresora: la caja mostrará el ticket en pantalla.');
+    await act(async () => type(field('IP de la impresora de Caja Colibrí'), '192.168.1.50'));
+    await act(async () => button('Guardar impresora').click()); await flush();
+    expect(body('PUT', '/pos/terminales/9/impresora')).toEqual({ host: '192.168.1.50', puerto: 9100 });
+  });
+
+  it('guarda el mensaje y los datos de cada sucursal', async () => {
+    await render(<TerminalesPosPage />);
+    expect(field<HTMLInputElement>('Dirección de Colibrí').value).toBe('Av. Colibrí 1');
+    await act(async () => { type(field('Mensaje del ticket'), '¡Vuelve pronto!'); type(field('Teléfono de San Fernando'), '55 1234 5678'); });
+    await act(async () => button('Guardar datos del ticket').click()); await flush();
+    expect(body('PUT', '/pos/ticket')).toEqual({ mensaje: '¡Vuelve pronto!', sucursales: [
+      { sucursalId: 1, direccion: 'Av. Colibrí 1', telefono: '' },
+      { sucursalId: 2, direccion: '', telefono: '55 1234 5678' },
+    ] });
+  });
+});
+
 describe('Productos y precios del punto de venta', () => {
   it('lists products by category with their branch prices', async () => {
     await render(<ProductosPosPage />);
@@ -109,7 +141,10 @@ describe('Productos y precios del punto de venta', () => {
     const sabor = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
     await act(async () => sabor.click());
     await act(async () => button('Guardar producto').click()); await flush();
-    expect(body('POST', '/pos/productos')).toEqual({ nombre: 'Granola chica 130 g', categoria: 'CEREAL', requiereSabor: false, toppingsIncluidos: 0, precioBase: '30', orden: 0 });
+    expect(body('POST', '/pos/productos')).toEqual({
+      nombre: 'Granola chica 130 g', categoria: 'CEREAL', requiereSabor: false, toppingsIncluidos: 0, precioBase: '30', orden: 0,
+      cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false,
+    });
   });
 
   it('replaces branch prices, leaving empty branches on the base price', async () => {
@@ -119,6 +154,18 @@ describe('Productos y precios del punto de venta', () => {
     await act(async () => { type(field('Precio en San Fernando'), ''); type(field('Precio en Colibrí'), '42'); });
     await act(async () => button('Guardar precios').click()); await flush();
     expect(body('PUT', '/pos/productos/4/precios-sucursal')).toEqual({ precios: [{ sucursalId: 1, precio: '42' }] });
+  });
+
+  it('marca un producto que suma para la promoción y desactiva las opciones de regalo', async () => {
+    await render(<ProductosPosPage />);
+    await act(async () => button('Agregar producto').click());
+    await act(async () => { type(field('Nombre del producto'), 'Litro envase'); type(field('Categoría'), 'LITRO'); type(field('Precio base'), '65'); });
+    await act(async () => field<HTMLInputElement>('Es el regalo').click());
+    await act(async () => field<HTMLInputElement>('Suma para el regalo').click());
+    expect(field<HTMLInputElement>('Es el regalo').checked).toBe(false);
+    expect(field<HTMLInputElement>('Es el regalo').disabled).toBe(true);
+    await act(async () => button('Guardar producto').click()); await flush();
+    expect(body('POST', '/pos/productos')).toMatchObject({ cuentaParaRegalo: true, regaloPredeterminado: false, canjeableComoRegalo: false });
   });
 
   it('deactivates instead of deleting', async () => {

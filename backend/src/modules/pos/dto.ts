@@ -46,6 +46,15 @@ export class CrearProductoDto {
 
   @ApiPropertyOptional({ default: 0 }) @IsOptional() @IsInt() @Min(0) @Max(9999)
   orden?: number;
+
+  @ApiPropertyOptional({ default: false, description: 'Suma para ganar el regalo de la promoción' }) @IsOptional() @IsBoolean()
+  cuentaParaRegalo?: boolean;
+
+  @ApiPropertyOptional({ default: false, description: 'Es el regalo que se agrega solo' }) @IsOptional() @IsBoolean()
+  regaloPredeterminado?: boolean;
+
+  @ApiPropertyOptional({ default: false, description: 'Puede elegirse como regalo pagando el cargo por cambio' }) @IsOptional() @IsBoolean()
+  canjeableComoRegalo?: boolean;
 }
 
 export class ActualizarProductoDto {
@@ -69,6 +78,15 @@ export class ActualizarProductoDto {
 
   @ApiPropertyOptional() @IsOptional() @IsBoolean()
   activo?: boolean;
+
+  @ApiPropertyOptional() @IsOptional() @IsBoolean()
+  cuentaParaRegalo?: boolean;
+
+  @ApiPropertyOptional() @IsOptional() @IsBoolean()
+  regaloPredeterminado?: boolean;
+
+  @ApiPropertyOptional() @IsOptional() @IsBoolean()
+  canjeableComoRegalo?: boolean;
 }
 
 export class PrecioSucursalDto {
@@ -83,4 +101,84 @@ export class ReemplazarPreciosSucursalDto {
   @ApiProperty({ type: [PrecioSucursalDto], description: 'Lista completa de precios específicos; las sucursales omitidas usan el precio base' })
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PrecioSucursalDto)
   precios!: PrecioSucursalDto[];
+}
+
+// ---- Fase 2: venta, ticket e impresora ----------------------------------------
+
+const MONTO = /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/;
+const METODOS = ['EFECTIVO', 'TARJETA_CREDITO', 'TARJETA_DEBITO', 'TRANSFERENCIA'] as const;
+
+export class RenglonVentaDto {
+  @ApiProperty() @IsInt() @Min(1)
+  productoId!: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1)
+  saborId?: number;
+
+  @ApiProperty() @IsInt() @Min(1) @Max(999)
+  cantidad!: number;
+
+  @ApiProperty({ example: '41.00' }) @IsString() @Matches(MONTO)
+  precioUnitario!: string;
+
+  @ApiProperty() @IsBoolean()
+  esRegalo!: boolean;
+}
+
+export class PagoVentaDto {
+  @ApiProperty({ enum: METODOS }) @IsIn(METODOS)
+  metodo!: (typeof METODOS)[number];
+
+  @ApiProperty({ example: '84.00', description: 'Monto aplicado a la venta con este método' }) @IsString() @Matches(MONTO)
+  monto!: string;
+
+  @ApiPropertyOptional({ example: '100.00', description: 'Solo efectivo: lo que entregó el cliente' }) @IsOptional() @IsString() @Matches(MONTO)
+  recibido?: string;
+}
+
+export class RegistrarVentaDto {
+  @ApiProperty({ description: 'UUID generado por la tablet; repetirlo devuelve la misma venta' }) @IsString() @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+  uuid!: string;
+
+  @ApiProperty({ description: 'Consecutivo del folio en esta terminal' }) @IsInt() @Min(1) @Max(99999999)
+  consecutivo!: number;
+
+  @ApiProperty() @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
+  vendidaAt!: string;
+
+  @ApiProperty() @IsString() @Length(1, 64)
+  versionCatalogo!: string;
+
+  @ApiProperty({ type: [RenglonVentaDto] }) @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RenglonVentaDto)
+  renglones!: RenglonVentaDto[];
+
+  @ApiProperty({ type: [PagoVentaDto] }) @IsArray() @ArrayMaxSize(4) @ValidateNested({ each: true }) @Type(() => PagoVentaDto)
+  pagos!: PagoVentaDto[];
+}
+
+export class ConfigurarImpresoraDto {
+  @ApiPropertyOptional({ example: '192.168.1.50', nullable: true }) @IsOptional() @IsString() @Matches(/^[A-Za-z0-9.-]{1,253}$/)
+  host?: string | null;
+
+  @ApiPropertyOptional({ default: 9100 }) @IsOptional() @IsInt() @Min(1) @Max(65535)
+  puerto?: number;
+}
+
+export class DatosTicketSucursalDto {
+  @ApiProperty() @IsInt() @Min(1)
+  sucursalId!: number;
+
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @Length(0, 160)
+  direccion?: string | null;
+
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @Length(0, 30)
+  telefono?: string | null;
+}
+
+export class ConfigurarTicketDto {
+  @ApiProperty({ example: '¡Gracias por tu compra!' }) @IsString() @Length(1, 200) @Matches(/\S/)
+  mensaje!: string;
+
+  @ApiProperty({ type: [DatosTicketSucursalDto] }) @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => DatosTicketSucursalDto)
+  sucursales!: DatosTicketSucursalDto[];
 }

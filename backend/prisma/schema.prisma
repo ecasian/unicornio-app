@@ -63,6 +63,7 @@ model UsuarioInterno {
   traspasosResueltos TraspasoSucursal[] @relation("TraspasoResueltoPor")
   traspasosCancelados TraspasoSucursal[] @relation("TraspasoCanceladoPor")
   sesionesPos SesionPos[]
+  ventasPos VentaPos[]
 }
 
 model Rol {
@@ -200,6 +201,7 @@ model Sabor {
   conteosProduccion DetalleConteoProduccion[]
   movimientosProduccion MovimientoInventarioProduccion[]
   detallesTraspaso DetalleTraspaso[]
+  detallesVentaPos DetalleVentaPos[]
 }
 
 model LoteYogurtBase {
@@ -252,6 +254,10 @@ model Sucursal {
   traspasos TraspasoSucursal[]
   terminalesPos TerminalPos[]
   preciosPos PrecioProductoPosSucursal[]
+  ventasPos VentaPos[]
+  /// Datos impresos en el ticket del POS.
+  direccionTicket String?
+  telefonoTicket String?
 }
 
 model StockObjetivoSucursal {
@@ -673,10 +679,14 @@ model TerminalPos {
   emparejadaAt  DateTime?
   revocadaAt    DateTime?
   ultimoUsoAt   DateTime?
+  /// Impresora de tickets en la red de la sucursal (ESC/POS por TCP).
+  impresoraHost   String?
+  impresoraPuerto Int       @default(9100)
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   sucursal      Sucursal    @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   sesiones      SesionPos[]
+  ventas        VentaPos[]
 
   @@index([sucursalId, revocadaAt])
 }
@@ -719,9 +729,16 @@ model ProductoPos {
   precioBase        Decimal                     @db.Decimal(10, 2)
   orden             Int                         @default(0)
   activo            Boolean                     @default(true)
+  /// Promoción de regalo: estos productos suman para ganar un regalo (p. ej. litro en envase).
+  cuentaParaRegalo     Boolean                  @default(false)
+  /// Regalo que se agrega solo, sin costo (p. ej. bolsita de trigo). Solo uno a la vez.
+  regaloPredeterminado Boolean                  @default(false)
+  /// Puede elegirse en lugar del regalo predeterminado pagando el cargo por cambio.
+  canjeableComoRegalo  Boolean                  @default(false)
   createdAt         DateTime                    @default(now())
   updatedAt         DateTime                    @updatedAt
   preciosSucursal   PrecioProductoPosSucursal[]
+  detallesVenta     DetalleVentaPos[]
 
   @@index([activo, categoria, orden])
 }
@@ -738,4 +755,76 @@ model PrecioProductoPosSucursal {
 
   @@id([productoId, sucursalId])
   @@index([sucursalId])
+}
+
+/// Texto del ticket común a todas las sucursales (fila única id = 1).
+model ConfiguracionTicketPos {
+  id        Int      @id @default(1)
+  mensaje   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum MetodoPagoPos {
+  EFECTIVO
+  TARJETA_CREDITO
+  TARJETA_DEBITO
+  TRANSFERENCIA
+}
+
+/// Venta cobrada en una terminal. La tablet genera `uuid` (idempotencia) y el
+/// consecutivo de su folio; el servidor valida precios, sabores, promoción y pagos.
+/// Es inmutable: las cancelaciones llegan en la fase de caja.
+model VentaPos {
+  id               Int               @id @default(autoincrement())
+  uuid             String            @unique @db.Uuid
+  terminalId       Int
+  sucursalId       Int
+  usuarioId        Int
+  consecutivo      Int
+  vendidaAt        DateTime
+  total            Decimal           @db.Decimal(10, 2)
+  efectivoRecibido Decimal?          @db.Decimal(10, 2)
+  cambio           Decimal           @default(0) @db.Decimal(10, 2)
+  versionCatalogo  String
+  createdAt        DateTime          @default(now())
+  terminal         TerminalPos       @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  sucursal         Sucursal          @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  usuario          UsuarioInterno    @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  detalles         DetalleVentaPos[]
+  pagos            PagoVentaPos[]
+
+  @@unique([terminalId, consecutivo])
+  @@index([sucursalId, vendidaAt])
+  @@index([usuarioId, vendidaAt])
+}
+
+/// Renglón de la venta con nombre y precio congelados al momento de vender.
+model DetalleVentaPos {
+  ventaId        Int
+  renglon        Int
+  productoId     Int
+  nombreProducto String
+  saborId        Int?
+  nombreSabor    String?
+  cantidad       Int
+  precioUnitario Decimal     @db.Decimal(10, 2)
+  importe        Decimal     @db.Decimal(10, 2)
+  esRegalo       Boolean     @default(false)
+  venta          VentaPos    @relation(fields: [ventaId], references: [id], onDelete: Restrict)
+  producto       ProductoPos @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  sabor          Sabor?      @relation(fields: [saborId], references: [id], onDelete: Restrict)
+
+  @@id([ventaId, renglon])
+  @@index([productoId])
+  @@index([saborId])
+}
+
+model PagoVentaPos {
+  ventaId Int
+  metodo  MetodoPagoPos
+  monto   Decimal       @db.Decimal(10, 2)
+  venta   VentaPos      @relation(fields: [ventaId], references: [id], onDelete: Restrict)
+
+  @@id([ventaId, metodo])
 }

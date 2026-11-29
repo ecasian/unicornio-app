@@ -1,9 +1,10 @@
 import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PosTerminalRoute } from '../autenticacion/auth.security.js';
-import { EmparejarTerminalDto, IniciarSesionPosDto } from './dto.js';
+import { EmparejarTerminalDto, IniciarSesionPosDto, RegistrarVentaDto } from './dto.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
+import { PosVentasService } from './pos-ventas.service.js';
 import { PosTerminalGuard } from './pos-terminal.guard.js';
 import type { PosRequest } from './pos-terminal.guard.js';
 
@@ -16,7 +17,7 @@ import type { PosRequest } from './pos-terminal.guard.js';
 @UseGuards(PosTerminalGuard)
 @Controller('pos/terminal')
 export class PosTerminalController {
-  constructor(private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService) {}
+  constructor(private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService, private readonly ventas: PosVentasService) {}
 
   @Post('emparejamiento')
   @HttpCode(200)
@@ -29,22 +30,30 @@ export class PosTerminalController {
   @Get()
   @PosTerminalRoute('terminal')
   @ApiOperation({ summary: 'Datos de la terminal autenticada' })
-  terminal(@Req() request: PosRequest) {
-    return request.posTerminal!;
+  async terminal(@Req() request: PosRequest) {
+    return { ...request.posTerminal!, ultimoConsecutivo: await this.ventas.ultimoConsecutivo(request.posTerminal!.id) };
   }
 
   @Get('catalogo')
   @PosTerminalRoute('terminal')
   @ApiOperation({ summary: 'Catálogo con precios de la sucursal de la terminal' })
   catalogoTerminal(@Req() request: PosRequest) {
-    return this.catalogo.catalogoTerminal(request.posTerminal!.sucursal);
+    return this.catalogo.catalogoTerminal(request.posTerminal!);
   }
 
   @Get('cajeras')
   @PosTerminalRoute('terminal')
   @ApiOperation({ summary: 'Personas que pueden iniciar sesión en la caja (se eligen en lista y capturan su PIN)' })
-  cajeras() {
-    return this.terminales.listarCajeras();
+  cajeras(@Req() request: PosRequest) {
+    return this.terminales.listarCajeras(request.posTerminal!.id);
+  }
+
+  @Post('ventas')
+  @PosTerminalRoute('cajera')
+  @ApiHeader({ name: 'X-Pos-Sesion', description: 'Token de sesión de cajera' })
+  @ApiOperation({ summary: 'Registrar una venta cobrada (idempotente por uuid)' })
+  registrarVenta(@Body() data: RegistrarVentaDto, @Req() request: PosRequest) {
+    return this.ventas.registrar(request.posTerminal!, request.authUser!, data, request.auditRequestId);
   }
 
   @Post('sesiones')

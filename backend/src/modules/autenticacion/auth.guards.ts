@@ -140,6 +140,7 @@ const rules: PermissionRule[] = [
   { method: 'PUT', path: /^\/api\/pos\/terminales\/\d+\/impresora$/, permission: 'pos:manage' },
   { method: 'GET', path: /^\/api\/pos\/ticket$/, permission: 'pos:manage' },
   { method: 'PUT', path: /^\/api\/pos\/ticket$/, permission: 'pos:manage' },
+  { method: 'GET', path: /^\/api\/pos\/cortes$/, permission: 'pos:manage' },
 ];
 
 export function resolveRequiredPermission(method: string, pathname: string): string | undefined {

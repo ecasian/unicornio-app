@@ -34,6 +34,7 @@
     "verify:yogurt-base-db": "prisma generate && npm run build && node scripts/verify-yogurt-base-db.mjs",
     "verify:pos-db": "prisma generate && npm run build && node scripts/verify-pos-db.mjs",
     "verify:pos-ventas-db": "prisma generate && npm run build && node scripts/verify-pos-ventas-db.mjs",
+    "verify:pos-caja-db": "prisma generate && npm run build && node scripts/verify-pos-caja-db.mjs",
     "seed:staging": "node scripts/seed-staging.mjs",
     "seed:pos-catalogo": "node scripts/seed-pos-catalogo.mjs"
   },

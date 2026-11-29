@@ -9,6 +9,7 @@ import process from 'node:process';
 import { URL } from 'node:url';
 import { PrismaClient } from '@prisma/client';
 import { AuthService } from '../dist/modules/autenticacion/auth.service.js';
+import { PosCajaService } from '../dist/modules/pos/pos-caja.service.js';
 import { PosCatalogoService } from '../dist/modules/pos/pos-catalogo.service.js';
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
 import { PosVentasService } from '../dist/modules/pos/pos-ventas.service.js';
@@ -21,10 +22,11 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database
 const prisma = new PrismaClient();
 const s = randomUUID().slice(0, 8);
 const created = { sabores: [], sucursales: [], usuarios: [], productos: [], terminales: [] };
-const auth = new AuthService(prisma, { get: (key) => (key === 'PUBLIC_ORIGIN' ? 'http://localhost:5173' : undefined) });
+const config = { get: (key) => (key === 'PUBLIC_ORIGIN' ? 'http://localhost:5173' : undefined) };
+const auth = new AuthService(prisma, config);
 const terminales = new PosTerminalesService(prisma, auth);
 const catalogo = new PosCatalogoService(prisma);
-const ventas = new PosVentasService(prisma);
+const ventas = new PosVentasService(prisma, new PosCajaService(prisma, auth, config));
 
 async function expectReject(promise, pattern, label) {
   try { await promise; } catch (error) {
@@ -73,6 +75,7 @@ try {
   const otra = await prisma.terminalPos.create({ data: { sucursalId: sucursal.id, nombre: 'Revocada', revocadaAt: new Date() } });
   created.terminales.push(otra.id);
   const cajera = { id: ana.id, username: ana.username, nombre: ana.nombre, repartidorId: null, roles: ['CAPTURISTA_SUCURSAL'], permissions: ['pos:vender'] };
+  await prisma.turnoCaja.create({ data: { uuid: randomUUID(), terminalId: alta.id, sucursalId: sucursal.id, usuarioId: ana.id, fondoInicial: 0 } });
 
   // Catálogo con promoción, ticket e impresora.
   await terminales.configurarImpresora(alta.id, ' 192.168.1.50 ', 9100);
@@ -142,9 +145,11 @@ try {
   console.log('PASS: venta con precio por sucursal, sabores del surtido, promoción con regalo y canje, pago mixto con cambio, idempotencia por uuid, folio único por caja, validaciones de catálogo y pagos, inmutabilidad, orden de cajeras por uso, ticket e impresora en el catálogo');
 } finally {
   const ventaIds = (await prisma.ventaPos.findMany({ where: { terminalId: { in: created.terminales } }, select: { id: true } })).map(({ id }) => id);
+  await prisma.cancelacionVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
   await prisma.pagoVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
   await prisma.detalleVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
   await prisma.ventaPos.deleteMany({ where: { id: { in: ventaIds } } });
+  await prisma.turnoCaja.deleteMany({ where: { terminalId: { in: created.terminales } } });
   await prisma.sesionPos.deleteMany({ where: { terminalId: { in: created.terminales } } });
   await prisma.terminalPos.deleteMany({ where: { id: { in: created.terminales } } });
   await prisma.precioProductoPosSucursal.deleteMany({ where: { productoId: { in: created.productos } } });

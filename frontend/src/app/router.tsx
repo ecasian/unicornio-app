@@ -23,6 +23,7 @@ import { InventarioProduccionPage } from '../modules/traspasos/InventarioProducc
 import { RecepcionTraspasosPage } from '../modules/traspasos/RecepcionTraspasosPage';
 import { TraspasosPage } from '../modules/traspasos/TraspasosPage';
 import { UbicacionesPage } from '../modules/ubicaciones/UbicacionesPage';
+import { CortesPosPage } from '../modules/pos/CortesPosPage';
 import { ProductosPosPage } from '../modules/pos/ProductosPosPage';
 import { TerminalesPosPage } from '../modules/pos/TerminalesPosPage';
 
@@ -45,6 +46,7 @@ export function AppRouter() {
       <Route path="/admin/ubicaciones" element={<UbicacionesPage />} />
       <Route path="/admin/pos/terminales" element={<TerminalesPosPage />} />
       <Route path="/admin/pos/productos" element={<ProductosPosPage />} />
+      <Route path="/admin/pos/cortes" element={<CortesPosPage />} />
       <Route path="/sucursales" element={<ConcentradoSucursalesPage />} />
       <Route path="/sucursales/stock-objetivo" element={<StockObjetivoSucursalPage />} />
       <Route path="/sucursales/propuesta-abastecimiento" element={<PropuestaAbastecimientoPage />} />

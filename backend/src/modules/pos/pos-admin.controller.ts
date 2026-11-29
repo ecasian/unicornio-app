@@ -1,16 +1,27 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, Matches, Min } from 'class-validator';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../autenticacion/auth.security.js';
 import type { AuthenticatedRequest, AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { ActualizarProductoDto, ConfigurarImpresoraDto, ConfigurarTicketDto, CrearProductoDto, CrearTerminalDto, ReemplazarPreciosSucursalDto } from './dto.js';
+import { PosCajaService } from './pos-caja.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
+
+class CortesQuery {
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  fecha?: string;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1)
+  sucursalId?: number;
+}
 
 /** Administración del punto de venta desde el ERP web (permiso pos:manage). */
 @ApiTags('pos-admin')
 @Controller('pos')
 export class PosAdminController {
-  constructor(private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService) {}
+  constructor(private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService, private readonly caja: PosCajaService) {}
 
   @Get('terminales')
   @ApiOperation({ summary: 'Listar terminales de caja' })
@@ -40,6 +51,12 @@ export class PosAdminController {
   @ApiOperation({ summary: 'Configurar la impresora de tickets de la terminal (vacío para quitarla)' })
   configurarImpresora(@Param('id', ParseIntPipe) id: number, @Body() data: ConfigurarImpresoraDto) {
     return this.terminales.configurarImpresora(id, data.host, data.puerto);
+  }
+
+  @Get('cortes')
+  @ApiOperation({ summary: 'Cortes de caja de un día (por apertura del turno), con diferencias' })
+  cortes(@Query() query: CortesQuery) {
+    return this.caja.cortes(query.fecha, query.sucursalId);
   }
 
   @Get('ticket')

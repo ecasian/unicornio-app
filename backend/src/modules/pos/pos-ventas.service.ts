@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { MetodoPagoPos, Prisma } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
+import { formatoFolio } from './folio.js';
+import { PosCajaService } from './pos-caja.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import type { RegistrarVentaDto } from './dto.js';
@@ -11,9 +13,7 @@ const D = (valor: string | number) => new Prisma.Decimal(valor);
 const MARGEN_FUTURO_MS = 5 * 60 * 1000;
 const ANTIGUEDAD_MAXIMA_MS = 24 * 60 * 60 * 1000;
 
-export function formatoFolio(terminalId: number, consecutivo: number): string {
-  return `${terminalId}-${String(consecutivo).padStart(6, '0')}`;
-}
+export { formatoFolio };
 
 type VentaGuardada = Prisma.VentaPosGetPayload<{ select: { id: true; uuid: true; terminalId: true; consecutivo: true; total: true; cambio: true; vendidaAt: true } }>;
 
@@ -33,7 +33,7 @@ const selectVenta = { id: true, uuid: true, terminalId: true, consecutivo: true,
  */
 @Injectable()
 export class PosVentasService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly caja: PosCajaService) {}
 
   async ultimoConsecutivo(terminalId: number): Promise<number> {
     const ultima = await this.prisma.ventaPos.aggregate({ where: { terminalId }, _max: { consecutivo: true } });
@@ -132,9 +132,10 @@ export class PosVentasService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const turno = await this.caja.turnoPropioBloqueado(tx, terminal.id, cajera.id);
         const venta = await tx.ventaPos.create({
           data: {
-            uuid: data.uuid, terminalId: terminal.id, sucursalId: terminal.sucursal.id, usuarioId: cajera.id, consecutivo: data.consecutivo,
+            uuid: data.uuid, terminalId: terminal.id, sucursalId: terminal.sucursal.id, usuarioId: cajera.id, consecutivo: data.consecutivo, turnoId: turno.id,
             vendidaAt, total, efectivoRecibido, cambio, versionCatalogo: data.versionCatalogo,
             detalles: { create: detalles },
             pagos: { create: data.pagos.map((pago) => ({ metodo: pago.metodo as MetodoPagoPos, monto: D(pago.monto) })) },

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { ConfigService } from '@nestjs/config';
 import { Prisma, TipoMovimientoCaja } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
+import { registrarCancelacion } from '../inventario-sucursales/inventario-vivo.ledger.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { AuthService } from '../autenticacion/auth.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
@@ -333,6 +334,8 @@ export class PosCajaService {
         const cancelacion = await tx.cancelacionVentaPos.create({
           data: { ventaId: venta.id, turnoId: abierto.id, solicitadaPorId: cajera.id, autorizadaPorId: admin.id, motivo: data.motivo.trim() },
         });
+        // La cancelación regresa al inventario de la sucursal los litros que la venta había descontado.
+        await registrarCancelacion(tx, cancelacion, terminal.sucursal.id);
         await tx.eventoAuditoria.create({ data: {
           actorUsuarioId: cajera.id, accion: 'POS_SALE_CANCELLED', ruta: `/api/pos/terminal/ventas/${venta.id}/cancelacion`, metodo: 'POST', resultado: 'SUCCESS', requestId,
           metadata: { ventaId: venta.id, cancelacionId: cancelacion.id, autorizadoPorId: admin.id },

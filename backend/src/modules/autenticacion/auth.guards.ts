@@ -111,6 +111,7 @@ const rules: PermissionRule[] = [
   { method: 'POST', path: /^\/api\/sucursales\/\d+\/necesidades\/confirmacion$/, permission: 'sucursales:manage' },
   { method: 'GET', path: /^\/api\/inventario-sucursales\/(captura|reporte)$/, permission: 'inventario-sucursales:manage' },
   { method: 'GET', path: /^\/api\/inventario-sucursales$/, permission: 'inventario-sucursales:read' },
+  { method: 'GET', path: /^\/api\/inventario-sucursales\/vivo(\/\d+)?$/, permission: 'inventario-sucursales:read' },
   { method: 'POST', path: /^\/api\/inventario-sucursales\/cierre\/abrir$/, permission: 'inventario-sucursales:manage' },
   { method: 'PUT', path: /^\/api\/inventario-sucursales\/reportes$/, permission: 'inventario-sucursales:manage' },
   { method: 'POST', path: /^\/api\/inventario-sucursales\/reportes\/\d+\/confirmacion$/, permission: 'inventario-sucursales:manage' },

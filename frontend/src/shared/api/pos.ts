@@ -34,10 +34,18 @@ export type ProductoPos = {
   cuentaParaRegalo: boolean;
   regaloPredeterminado: boolean;
   canjeableComoRegalo: boolean;
+  /** Litros de yogurt que descuenta cada unidad del inventario de la sucursal; null = no descuenta. */
+  litrosYogurt: string | null;
   preciosSucursal: { sucursalId: number; sucursal: string; precio: string }[];
 };
 export type ProductoPosInput = Pick<ProductoPos, 'nombre' | 'categoria' | 'requiereSabor' | 'toppingsIncluidos' | 'precioBase' | 'orden'
-  | 'cuentaParaRegalo' | 'regaloPredeterminado' | 'canjeableComoRegalo'>;
+  | 'cuentaParaRegalo' | 'regaloPredeterminado' | 'canjeableComoRegalo' | 'litrosYogurt'>;
+
+/** Litros por unidad: mayores que 0 y hasta 5, con hasta tres decimales. */
+export function litrosValidos(valor: string | null): boolean {
+  if (valor === null) return true;
+  return /^[0-5](?:\.\d{1,3})?$/.test(valor) && Number(valor) > 0 && Number(valor) <= 5;
+}
 
 export type ConfiguracionTicket = {
   mensaje: string;

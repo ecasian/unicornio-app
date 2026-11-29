@@ -1,18 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
-  CATEGORIAS_POS, ETIQUETA_CATEGORIA, PRECIO_VALIDO, posApi, type CategoriaPos, type ProductoPos, type ProductoPosInput,
+  CATEGORIAS_POS, ETIQUETA_CATEGORIA, PRECIO_VALIDO, litrosValidos, posApi, type CategoriaPos, type ProductoPos, type ProductoPosInput,
 } from '../../shared/api/pos';
 import { sucursalesApi, type Sucursal } from '../../shared/api/sucursales';
 
 const VACIO: ProductoPosInput = {
   nombre: '', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 0, precioBase: '', orden: 0,
-  cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false,
+  cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: null,
 };
 const pesos = (valor: string) => `$${Number(valor).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function valido(data: ProductoPosInput): boolean {
-  return Boolean(data.nombre.trim()) && PRECIO_VALIDO.test(data.precioBase) && data.toppingsIncluidos >= 0 && data.toppingsIncluidos <= 5 && data.orden >= 0;
+  return Boolean(data.nombre.trim()) && PRECIO_VALIDO.test(data.precioBase) && data.toppingsIncluidos >= 0 && data.toppingsIncluidos <= 5 && data.orden >= 0 && litrosValidos(data.litrosYogurt);
 }
 
 /** Productos del punto de venta: precio base para todas las sucursales y precios específicos por sucursal. */
@@ -74,6 +74,10 @@ function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string;
         <input aria-label="Orden en la caja" type="number" min={0} value={data.orden} onChange={(event) => set('orden', Number(event.currentTarget.value))} className="min-h-11 rounded border px-3" />
       </label>
     </div>
+    <label className="grid gap-1 text-sm sm:max-w-xs">Litros de yogurt por unidad
+      <input aria-label="Litros de yogurt por unidad" inputMode="decimal" placeholder="No descuenta" value={data.litrosYogurt ?? ''} onChange={(event) => set('litrosYogurt', event.currentTarget.value.trim() || null)} className="min-h-11 rounded border px-3" />
+      <span className="text-xs text-slate-500">Se descuentan del inventario de la sucursal en cada venta del sabor elegido (por ejemplo 0.290 para el vaso chico). Vacío: no descuenta.</span>
+    </label>
     <label className="flex min-h-11 items-center gap-2 text-sm">
       <input type="checkbox" checked={data.requiereSabor} onChange={(event) => set('requiereSabor', event.currentTarget.checked)} className="size-5" />
       Se elige sabor al venderlo
@@ -110,15 +114,15 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
     onSuccess: () => void client.invalidateQueries({ queryKey: ['pos', 'productos'] }),
   });
   if (editando) {
-    const { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo } = producto;
-    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo }} onDone={() => setEditando(false)} />;
+    const { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt } = producto;
+    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt }} onDone={() => setEditando(false)} />;
   }
   return <article className={`space-y-2 rounded-xl bg-white p-4 shadow-sm ${producto.activo ? '' : 'opacity-70'}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h3 className="font-bold">{producto.nombre} {!producto.activo && <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">Inactivo</span>}</h3>
         <p className="text-sm text-slate-600">
-          {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}
+          {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}{producto.litrosYogurt ? ` · descuenta ${producto.litrosYogurt} L` : ''}
         </p>
         {(producto.cuentaParaRegalo || producto.regaloPredeterminado || producto.canjeableComoRegalo) && <p className="text-sm font-semibold text-emerald-800">
           {producto.cuentaParaRegalo ? 'Suma para el regalo' : producto.regaloPredeterminado ? 'Regalo de la promoción' : 'Se puede pedir a cambio del regalo (+$2)'}

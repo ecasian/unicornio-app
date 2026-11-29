@@ -23,3 +23,11 @@ export function withCsrfMock(apiFetch: unknown, session?: Record<string, unknown
     return fetchMock(input, init);
   }) as typeof fetch;
 }
+
+/** Simula el GPS del celular con una lectura fija (dentro del radio en las pruebas). */
+export const UBICACION_PRUEBA = { latitud: 19.4326, longitud: -99.1332, precision: 8 };
+export function stubGeolocation(ubicacion = UBICACION_PRUEBA) {
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
+    getCurrentPosition: (success: PositionCallback) => success({ coords: { latitude: ubicacion.latitud, longitude: ubicacion.longitud, accuracy: ubicacion.precision } } as GeolocationPosition),
+  } });
+}

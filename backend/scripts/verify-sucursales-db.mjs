@@ -8,6 +8,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../dist/app.module.js';
 import { PrismaService } from '../dist/db/prisma.service.js';
+import { createVerifierSession } from './verifier-session.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 assert.ok(['localhost', '127.0.0.1', '::1'].includes(database.hostname), 'El verificador solo permite PostgreSQL local');
@@ -19,9 +20,10 @@ const suffix = randomUUID().replaceAll('-', '').slice(0, 10);
 const fixture = { sucursalIds: [], saborIds: [], dates: [], triggerName: `verify_sucursales_${suffix}`, functionName: `verify_sucursales_fail_${suffix}` };
 let triggerCreated = false;
 let functionCreated = false;
+let verifier;
 
 const api = async (base, init) => {
-  const response = await globalThis.fetch(base, init);
+  const response = await verifier.fetch(base, init);
   const text = await response.text();
   let body = null;
   if (text) {
@@ -49,6 +51,7 @@ try {
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   await app.listen(0, '127.0.0.1');
+  verifier = await createVerifierSession(prisma, 'sucursales');
   const base = `http://127.0.0.1:${app.getHttpServer().address().port}/api`;
   const historicalBefore = await readProtectedCounts();
   const baselineActiveSucursalIds = (await prisma.sucursal.findMany({ where: { activo: true }, select: { id: true } })).map(({ id }) => id);
@@ -254,6 +257,7 @@ try {
     console.error('Fixture cleanup failed:', error);
     process.exitCode = 1;
   } finally {
+    if (verifier) await verifier.close();
     await app.close();
   }
 }

@@ -1,8 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
+import { Prisma, TipoMovimientoProduccion } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
+import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
+import { lockInventarioProduccion } from '../inventario-produccion/inventario-produccion.ledger.js';
 import { businessCalendarDaysBetween, DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { AcondicionarDto, CrearLoteDto } from './dto.js';
 
@@ -72,7 +74,7 @@ export class YogurtBaseService {
     });
   }
 
-  async condition(data: AcondicionarDto) {
+  async condition(data: AcondicionarDto, actor?: AuthenticatedUser) {
     const prior = await this.prisma.acondicionamientoYogurtBase.findUnique({ where: { claveSolicitud: data.claveSolicitud } });
     if (prior) return this.idempotentResponse(prior, data);
     try {
@@ -90,6 +92,12 @@ export class YogurtBaseService {
         const available = Number(lot.litrosReales.minus(totals._sum.litrosConsumidos ?? new Prisma.Decimal(0)).toFixed(3));
         if (data.litrosConsumidos > available) throw new ConflictException(`Volumen excede la base disponible (${available} L)`);
         const movement = await tx.acondicionamientoYogurtBase.create({ data: { loteId: lot.id, saborId: sabor.id, claveSolicitud: data.claveSolicitud, litrosConsumidos: new Prisma.Decimal(data.litrosConsumidos), litrosObtenidos: new Prisma.Decimal(data.litrosObtenidos) } });
+        // Lo obtenido del saborizado entra al inventario de producto terminado de producción.
+        await lockInventarioProduccion(tx);
+        if (!movement.litrosObtenidos.isZero()) await tx.movimientoInventarioProduccion.create({ data: {
+          saborId: sabor.id, tipo: TipoMovimientoProduccion.SABORIZADO, litros: movement.litrosObtenidos,
+          acondicionamientoId: movement.id, actorUsuarioId: actor?.id ?? null,
+        } });
         const result = this.movementResponse(movement);
         await recordMutationSucceededInTransaction(tx);
         return result;

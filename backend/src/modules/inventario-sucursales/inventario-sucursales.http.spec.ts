@@ -70,7 +70,7 @@ describe('Inventario sucursales HTTP contract', () => {
     expect((await fetch(`${base}/reporte?sucursalId=1&fecha=2026-11-06&turno=NOCHE`)).status).toBe(400);
     expect((await fetch(`${base}/reporte?fecha=2026-11-06`)).status).toBe(400);
     expect((await fetch(`${base}/reportes/17/confirmacion`, { method: 'POST' })).status).toBe(201);
-    expect(service.confirmar).toHaveBeenCalledWith(17, undefined, undefined);
+    expect(service.confirmar).toHaveBeenCalledWith(17, undefined, undefined, undefined);
   });
 
   it('validates corrections: complete decimal rows and a reason, routed by report id', async () => {

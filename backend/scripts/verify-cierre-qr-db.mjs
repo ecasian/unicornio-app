@@ -17,6 +17,8 @@ if (process.env.PUBLIC_ORIGIN !== 'http://127.0.0.1:4174') throw new Error('PUBL
 const prisma = new PrismaService();
 await prisma.$connect();
 const branches = [];
+// Lectura a unos 11 m del punto de las sucursales de prueba.
+const enSitio = { latitud: 19.4327, longitud: -99.1332, precision: 8 };
 let sabor;
 try {
   const [{ database }] = await prisma.$queryRaw`SELECT current_database() AS database`;
@@ -34,7 +36,7 @@ try {
   assert.equal(employee.activo, true);
   const runId = randomUUID().slice(0, 8);
   for (const nombre of [`Verificador QR ${runId} A`, `Verificador QR ${runId} B`]) {
-    branches.push(await prisma.sucursal.create({ data: { nombre }, select: { id: true, nombre: true } }));
+    branches.push(await prisma.sucursal.create({ data: { nombre, latitud: 19.4326, longitud: -99.1332, radioMetros: 30 }, select: { id: true, nombre: true } }));
   }
   sabor = await prisma.sabor.create({ data: { nombre: `Fresa verificador QR ${runId}` } });
   // El cierre exige el surtido de la sucursal: sabores activos con stock objetivo.
@@ -76,46 +78,48 @@ try {
   const firstDate = `${year}-11-19`;
   process.env.LOCAL_DEMO_DATE = firstDate;
   const inventory = new InventarioSucursalesService(prisma, config);
-  const first = await inventory.abrirCierre(branches[0].id, 'VESPERTINO', login.user, session.id);
+  await assert.rejects(inventory.abrirCierre(branches[0].id, 'VESPERTINO', login.user, session.id), /Necesitamos tu ubicación/);
+  await assert.rejects(inventory.abrirCierre(branches[0].id, 'VESPERTINO', login.user, session.id, { latitud: 19.44, longitud: -99.1332, precision: 8 }), /Estás a \d+ m de la sucursal/);
+  const first = await inventory.abrirCierre(branches[0].id, 'VESPERTINO', login.user, session.id, enSitio);
   assert.equal(first.fecha, firstDate);
   await assert.rejects(inventory.reporte(branches[1].id, firstDate, 'MATUTINO', undefined, login.user, session.id));
   await assert.rejects(inventory.guardar({ sucursalId: branches[1].id, fecha: firstDate, turno: 'MATUTINO', detalles: [{ saborId: sabor.id, litros: '0' }] }, undefined, login.user, session.id));
   const saved = await inventory.guardar({ sucursalId: branches[0].id, fecha: firstDate, turno: 'VESPERTINO', detalles: [{ saborId: sabor.id, litros: '2.5' }] }, undefined, login.user, session.id);
   assert.equal(saved.estado, 'BORRADOR');
-  const confirmed = await inventory.confirmar(saved.id, login.user, session.id);
+  const confirmed = await inventory.confirmar(saved.id, login.user, session.id, enSitio);
   assert.equal(confirmed.confirmadoPor.id, employee.id);
   assert.ok((await prisma.sesion.findUniqueOrThrow({ where: { id: session.id } })).revokedAt);
   const relogin = await auth.login(username, pin, request, response);
   const secondSession = await prisma.sesion.findFirstOrThrow({ where: { usuarioId: employee.id, revokedAt: null, equipoPersonalId: { not: null } }, orderBy: { createdAt: 'desc' } });
-  await assert.rejects(inventory.confirmar(saved.id, relogin.user, secondSession.id));
+  await assert.rejects(inventory.confirmar(saved.id, relogin.user, secondSession.id, enSitio));
   process.env.LOCAL_DEMO_DATE = `${year}-11-20`;
   const nextInventory = new InventarioSucursalesService(prisma, config);
-  const second = await nextInventory.abrirCierre(branches[1].id, 'MATUTINO', relogin.user, secondSession.id);
+  const second = await nextInventory.abrirCierre(branches[1].id, 'MATUTINO', relogin.user, secondSession.id, enSitio);
   assert.equal(second.fecha, `${year}-11-20`);
   const next = await nextInventory.guardar({ sucursalId: branches[1].id, fecha: second.fecha, turno: 'MATUTINO', detalles: [{ saborId: sabor.id, litros: '0' }] }, undefined, relogin.user, secondSession.id);
-  assert.equal((await nextInventory.confirmar(next.id, relogin.user, secondSession.id)).confirmadoPor.id, employee.id);
+  assert.equal((await nextInventory.confirmar(next.id, relogin.user, secondSession.id, enSitio)).confirmadoPor.id, employee.id);
   // Un cierre por fecha y turno: ya cerró el matutino de este día en la sucursal B; no puede cerrarlo también en A.
   const third = await auth.login(username, pin, request, response);
   const thirdSession = await latestSession();
-  await assert.rejects(nextInventory.abrirCierre(branches[0].id, 'MATUTINO', third.user, thirdSession.id), /Ya confirmaste el cierre matutino/);
+  await assert.rejects(nextInventory.abrirCierre(branches[0].id, 'MATUTINO', third.user, thirdSession.id, enSitio), /Ya confirmaste el cierre matutino/);
   // Sí puede doblar turno: el vespertino del mismo día.
-  const doble = await nextInventory.abrirCierre(branches[1].id, 'VESPERTINO', third.user, thirdSession.id);
+  const doble = await nextInventory.abrirCierre(branches[1].id, 'VESPERTINO', third.user, thirdSession.id, enSitio);
   const dobleDraft = await nextInventory.guardar({ sucursalId: branches[1].id, fecha: doble.fecha, turno: 'VESPERTINO', detalles: [{ saborId: sabor.id, litros: '1.5' }] }, undefined, third.user, thirdSession.id);
-  assert.equal((await nextInventory.confirmar(dobleDraft.id, third.user, thirdSession.id)).confirmadoPor.id, employee.id);
+  assert.equal((await nextInventory.confirmar(dobleDraft.id, third.user, thirdSession.id, enSitio)).confirmadoPor.id, employee.id);
   // Defensa en la confirmación: dos sesiones abiertas en sucursales distintas para el mismo turno; solo una confirma.
   process.env.LOCAL_DEMO_DATE = `${year}-11-21`;
   const dayThree = new InventarioSucursalesService(prisma, config);
   const fourth = await auth.login(username, pin, request, response);
   const fourthSession = await latestSession();
-  const openA = await dayThree.abrirCierre(branches[0].id, 'MATUTINO', fourth.user, fourthSession.id);
+  const openA = await dayThree.abrirCierre(branches[0].id, 'MATUTINO', fourth.user, fourthSession.id, enSitio);
   const draftA = await dayThree.guardar({ sucursalId: branches[0].id, fecha: openA.fecha, turno: 'MATUTINO', detalles: [{ saborId: sabor.id, litros: '2' }] }, undefined, fourth.user, fourthSession.id);
   const fifth = await auth.login(username, pin, request, response);
   const fifthSession = await latestSession();
   assert.notEqual(fifthSession.id, fourthSession.id);
-  const openB = await dayThree.abrirCierre(branches[1].id, 'MATUTINO', fifth.user, fifthSession.id);
+  const openB = await dayThree.abrirCierre(branches[1].id, 'MATUTINO', fifth.user, fifthSession.id, enSitio);
   const draftB = await dayThree.guardar({ sucursalId: branches[1].id, fecha: openB.fecha, turno: 'MATUTINO', detalles: [{ saborId: sabor.id, litros: '3' }] }, undefined, fifth.user, fifthSession.id);
-  await dayThree.confirmar(draftA.id, fourth.user, fourthSession.id);
-  await assert.rejects(dayThree.confirmar(draftB.id, fifth.user, fifthSession.id), /Ya confirmaste el cierre matutino/);
+  await dayThree.confirmar(draftA.id, fourth.user, fourthSession.id, enSitio);
+  await assert.rejects(dayThree.confirmar(draftB.id, fifth.user, fifthSession.id, enSitio), /Ya confirmaste el cierre matutino/);
   assert.equal((await prisma.reporteInventarioSucursal.findUniqueOrThrow({ where: { id: draftB.id } })).estado, 'BORRADOR');
   const personalDevice = await prisma.equipoPersonal.findFirstOrThrow({ where: { usuarioId: employee.id, revocadoAt: null }, orderBy: { id: 'desc' } });
   await auth.revokePersonalDevice(personalDevice.id, admin.id);

@@ -8,7 +8,7 @@ import { authApi, type AuthUser } from '../shared/api/auth';
 const navItems = [
   { group: 'Sucursales', label: 'Concentrado', to: '/sucursales', permission: 'sucursales:manage' },
   { group: 'Sucursales', label: 'Inventario por turno', to: '/inventario-sucursales', permission: 'inventario-sucursales:manage' },
-  { group: 'Sucursales', label: 'Hojas QR de cierre', to: '/admin/qr-sucursales', permission: 'sucursales:manage' },
+  { group: 'Sucursales', label: 'Hojas QR de sucursal', to: '/admin/qr-sucursales', permission: 'sucursales:manage' },
   { group: 'Sucursales', label: 'Consulta de inventarios', to: '/inventario-sucursales/consulta', permission: 'inventario-sucursales:read' },
   { group: 'Sucursales', label: 'Objetivos', to: '/sucursales/stock-objetivo', permission: 'sucursales:manage' },
   { group: 'Sucursales', label: 'Propuestas', to: '/sucursales/propuesta-abastecimiento', permission: 'abastecimiento:manage' },
@@ -17,11 +17,14 @@ const navItems = [
   { group: 'Producción', label: 'Pedidos a producción', to: '/produccion', permission: 'produccion:read' },
   { group: 'Producción', label: 'YogurtBase', to: '/produccion/base', permission: 'produccion:read' },
   { group: 'Producción', label: 'Abastecimiento aprobado', to: '/produccion/abastecimiento-sucursales', permission: 'abastecimiento:read' },
+  { group: 'Producción', label: 'Inventario de producción', to: '/produccion/inventario', permission: 'inventario-produccion:read' },
+  { group: 'Producción', label: 'Traspasos a sucursales', to: '/produccion/traspasos', permission: 'traspasos:read' },
   { group: 'Administración', label: 'Usuarios y roles', to: '/admin/usuarios', permission: 'usuarios:manage' },
   { group: 'Administración', label: 'Auditoría', to: '/admin/auditoria', permission: 'auditoria:read' },
   { group: 'Administración', label: 'Fichas de repartidores', to: '/admin/repartidores', permission: 'repartidores:manage' },
   { group: 'Administración', label: 'Sabores', to: '/admin/sabores', permission: 'catalogo:manage' },
   { group: 'Administración', label: 'Visitas', to: '/admin/visitas', permission: 'visitas:read' },
+  { group: 'Administración', label: 'Ubicaciones', to: '/admin/ubicaciones', permission: 'ubicaciones:manage' },
 ] as const;
 
 const groups = ['Sucursales', 'Reparto', 'Producción', 'Administración'] as const;
@@ -80,6 +83,9 @@ function routePermission(path: string): string | undefined {
   if (path === '/repartidor') return 'reparto:operate';
   if (path === '/produccion' || path === '/produccion/base') return 'produccion:read';
   if (path === '/produccion/abastecimiento-sucursales') return 'abastecimiento:read';
+  if (path === '/produccion/inventario') return 'inventario-produccion:read';
+  if (path === '/produccion/traspasos') return 'traspasos:read';
+  if (path.startsWith('/recepcion/')) return 'traspasos:receive';
   if (path === '/sucursales') return 'sucursales:manage';
   if (path === '/sucursales/stock-objetivo') return 'sucursales:manage';
   if (path === '/sucursales/propuesta-abastecimiento') return 'abastecimiento:manage';
@@ -92,6 +98,7 @@ function routePermission(path: string): string | undefined {
   if (path === '/admin/repartidores') return 'repartidores:manage';
   if (path === '/admin/sabores') return 'catalogo:manage';
   if (path === '/admin/visitas') return 'visitas:read';
+  if (path === '/admin/ubicaciones') return 'ubicaciones:manage';
   if (path === '/admin/usuarios') return 'usuarios:manage';
   if (path === '/admin/auditoria') return 'auditoria:read';
   return undefined;

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router';
 import type { AuthUser } from '../../shared/api/auth';
 import { inventarioSucursalesApi, type InventarioReporte, type TurnoInventario } from '../../shared/api/inventario-sucursales';
+import { ubicacionSiRequiere } from '../../shared/ubicacion';
 import type { Closure } from './CierreQrPage';
 
 type Valores = Record<number, string>;
@@ -51,7 +52,7 @@ export function CapturaInventarioPage({ closure }: { closure?: Closure }) {
     onSuccess: () => { setBorrador(null); setNotice('Borrador guardado. Revísalo y confirma cuando esté correcto.'); void client.invalidateQueries({ queryKey: reportKey }); },
   });
   const confirm = useMutation({
-    mutationFn: () => inventarioSucursalesApi.confirmReport(saved!.id),
+    mutationFn: async () => inventarioSucursalesApi.confirmReport(saved!.id, await ubicacionSiRequiere(user)),
     onSuccess: (confirmed) => {
       setNotice('Inventario confirmado. El reporte queda inmutable.');
       if (closure) {

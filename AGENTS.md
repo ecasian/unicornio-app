@@ -87,10 +87,43 @@ No implementar la acción "Eliminar cliente" de los mockups.
 
 Unicornio tiene cinco sucursales propias.
 
-El módulo de sucursales NO pertenece al MVP actual.
+Los dueños autorizaron el módulo de sucursales: catálogo, stock objetivo,
+inventario por turno con cierre por QR, propuestas de abastecimiento,
+traspasos de producción a sucursal y verificación de presencia por ubicación. Cualquier funcionalidad nueva de sucursal
+fuera de esa lista requiere autorización explícita.
 
-Mantener el botón visible pero sin funcionalidad.
-No crear modelo, API ni lógica de sucursales.
+## Inventario de producción y traspasos
+
+Producción lleva su propio inventario de producto terminado en litros por
+sabor. Arranca con un conteo físico inicial por sabor; cada conteo posterior
+registra la diferencia contra el saldo del sistema. El saborizado
+(acondicionamiento de YogurtBase) suma automáticamente los litros obtenidos.
+
+Un traspaso de producción a sucursal se arma por sabor en cubetas de 10, 6 o
+4 L, o en litros sueltos para sabores que una sucursal vende poco. Al enviarlo
+se descuenta de producción; no se envía más de lo que hay. La empleada de turno
+lo recibe con su cuenta y PIN y registra la cantidad realmente recibida; a la
+sucursal solo se le acredita lo recibido. Si difiere de lo enviado, el traspaso
+queda con diferencia pendiente y solo `ADMIN_GENERAL` lo resuelve con una nota:
+ajustando producción a lo recibido o registrando la diferencia como pérdida.
+Un traspaso solo se cancela mientras está en camino (no recibido), con motivo
+obligatorio, por `ADMIN_GENERAL` o por quien lo envió; sus litros regresan a
+producción. No se envían traspasos hasta que producción registre su conteo
+inicial; los saborizados previos no se acreditan por separado.
+Las entregas a tiendas externas todavía no descuentan del inventario de
+producción.
+
+## Presencia física por ubicación
+
+Mientras no exista un equipo fijo por sucursal, las operaciones en sitio exigen
+que el celular esté dentro del radio del lugar: abrir y confirmar el cierre por
+QR y recibir un traspaso (en la sucursal), y enviar traspasos y registrar
+conteos (en producción). El administrador fija el punto y el radio de cada
+sucursal y de producción (30 m por defecto, entre 5 y 500 m, calibrable). Sin
+ubicación configurada, sin permiso de ubicación, con lectura imprecisa (peor
+que ± 50 m) o fuera del radio, la operación se bloquea. `ADMIN_GENERAL` opera
+desde cualquier lugar. La decisión se toma en el backend; solo se guardan la
+distancia y la precisión, nunca las coordenadas de la persona.
 
 ## Productos
 
@@ -173,7 +206,8 @@ anterior; acepta fechas pasadas o futuras explícitas. Solo muestra pedidos
 visita original; si la corrección sustituye el pedido o no genera uno nuevo,
 el anterior deja de aparecer. El detalle por tienda y el consolidado se
 derivan de los mismos pedidos y usan `cantidadSolicitada`. La vista no edita,
-crea ni envía pedidos. No implementar producción vespertina ni sucursales.
+crea ni envía pedidos. Esta vista no incluye producción vespertina ni
+sucursales.
 
 ## Historial administrativo de visitas
 
@@ -271,9 +305,9 @@ No implementar todavía:
 - dashboard
 - modelo predictivo
 - rutas
-- módulo funcional de sucursales
+- funcionalidad de sucursal no listada en «Sucursales»
 - facturación
-- POS
+- POS (planeado como slice posterior, con autorización propia)
 - ERP
 
 ## Environment Preflight & Quality Gates

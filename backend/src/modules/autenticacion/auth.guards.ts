@@ -114,6 +114,18 @@ const rules: PermissionRule[] = [
   { method: 'POST', path: /^\/api\/propuestas-abastecimiento\/\d+\/(recalcular|confirmacion)$/, permission: 'abastecimiento:manage' },
   { method: 'PUT', path: /^\/api\/propuestas-abastecimiento\/\d+\/decisiones$/, permission: 'abastecimiento:manage' },
   { method: 'GET', path: /^\/api\/abastecimiento-sucursales\/resumen$/, permission: 'abastecimiento:read' },
+  { method: 'GET', path: /^\/api\/inventario-produccion$/, permission: 'inventario-produccion:read' },
+  { method: 'POST', path: /^\/api\/inventario-produccion\/conteos$/, permission: 'inventario-produccion:manage' },
+  { method: 'GET', path: /^\/api\/traspasos$/, permission: 'traspasos:read' },
+  { method: 'GET', path: /^\/api\/traspasos\/recepcion\/\d+$/, permission: 'traspasos:receive' },
+  { method: 'POST', path: /^\/api\/traspasos$/, permission: 'traspasos:manage' },
+  { method: 'POST', path: /^\/api\/traspasos\/\d+\/recepcion$/, permission: 'traspasos:receive' },
+  { method: 'POST', path: /^\/api\/traspasos\/\d+\/resolucion$/, permission: 'traspasos:resolve' },
+  { method: 'POST', path: /^\/api\/traspasos\/\d+\/cancelacion$/, permission: 'traspasos:cancel' },
+  { method: 'GET', path: /^\/api\/ubicaciones$/, permission: 'ubicaciones:manage' },
+  { method: 'PUT', path: /^\/api\/ubicaciones\/produccion$/, permission: 'ubicaciones:manage' },
+  { method: 'PUT', path: /^\/api\/ubicaciones\/sucursales\/\d+$/, permission: 'ubicaciones:manage' },
+  { method: 'POST', path: /^\/api\/ubicaciones\/prueba$/, permission: 'ubicaciones:manage' },
 ];
 
 export function resolveRequiredPermission(method: string, pathname: string): string | undefined {

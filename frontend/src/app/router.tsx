@@ -19,6 +19,10 @@ import { AuthenticatedLayout, HomePage, LoginPage, RouteNotFound } from './AuthP
 import { ActivatePage } from '../modules/autenticacion/ActivatePage';
 import { CierreComprobantePage, CierreQrPage } from '../modules/inventario-sucursales/CierreQrPage';
 import { QrSheetsPage } from '../modules/inventario-sucursales/QrSheetsPage';
+import { InventarioProduccionPage } from '../modules/traspasos/InventarioProduccionPage';
+import { RecepcionTraspasosPage } from '../modules/traspasos/RecepcionTraspasosPage';
+import { TraspasosPage } from '../modules/traspasos/TraspasosPage';
+import { UbicacionesPage } from '../modules/ubicaciones/UbicacionesPage';
 
 export function AppRouter() {
   return (
@@ -32,7 +36,11 @@ export function AppRouter() {
       <Route path="/produccion" element={<ProduccionPage />} />
       <Route path="/produccion/abastecimiento-sucursales" element={<AbastecimientoSucursalesPage />} />
       <Route path="/produccion/base" element={<YogurtBasePage />} />
+      <Route path="/produccion/inventario" element={<InventarioProduccionPage />} />
+      <Route path="/produccion/traspasos" element={<TraspasosPage />} />
+      <Route path="/recepcion/:sucursalId" element={<RecepcionTraspasosPage />} />
       <Route path="/admin/visitas" element={<VisitasPage />} />
+      <Route path="/admin/ubicaciones" element={<UbicacionesPage />} />
       <Route path="/sucursales" element={<ConcentradoSucursalesPage />} />
       <Route path="/sucursales/stock-objetivo" element={<StockObjetivoSucursalPage />} />
       <Route path="/sucursales/propuesta-abastecimiento" element={<PropuestaAbastecimientoPage />} />

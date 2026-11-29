@@ -34,7 +34,7 @@ export class TraspasosService {
     return traspasos.map((item) => this.serialize(item));
   }
 
-  /** Traspasos pendientes de recibir en una sucursal; los usa la empleada al escanear el QR de recepción. */
+  /** Traspasos pendientes de recibir en una sucursal; los muestra la tablet de esa sucursal. */
   async pendientesDeSucursal(sucursalId: number) {
     const sucursal = await this.prisma.sucursal.findUnique({ where: { id: sucursalId }, select: { id: true, nombre: true, activo: true } });
     if (!sucursal?.activo) throw new NotFoundException('Sucursal activa no encontrada');
@@ -51,7 +51,7 @@ export class TraspasosService {
     const saborIds = [...new Set(data.detalles.map(({ saborId }) => saborId))];
     return this.prisma.$transaction(async (tx) => {
       await lockInventarioProduccion(tx);
-      const presencia = await verificarPresencia(tx, { tipo: 'PRODUCCION' }, data.ubicacion, actor);
+      const presencia = await verificarPresencia(tx, data.ubicacion, actor);
       if (!(await tx.conteoProduccion.findFirst({ select: { id: true } }))) {
         throw new ConflictException('Producción todavía no registra su conteo inicial. Regístralo en Inventario de producción antes de enviar traspasos.');
       }
@@ -87,14 +87,15 @@ export class TraspasosService {
    * Recepción en sucursal: la empleada registra lo realmente recibido en cada línea. A la sucursal solo se le
    * acredita lo recibido; si algo difiere, el traspaso queda CON_DIFERENCIA para que lo resuelva el administrador.
    */
-  async recibir(id: number, data: RecibirTraspasoDto, actor: AuthenticatedUser) {
+  /** Recepción en la tablet de la sucursal: la terminal emparejada a la sucursal da la presencia (fase 6). */
+  async recibir(id: number, data: RecibirTraspasoDto, actor: AuthenticatedUser, sucursalId: number) {
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "TraspasoSucursal" WHERE "id" = ${id} FOR UPDATE`);
       if (!rows.length) throw new NotFoundException('Traspaso no encontrado');
       const traspaso = await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: { detalles: true } });
       if (traspaso.estado === EstadoTraspaso.CANCELADO) throw new ConflictException('Este traspaso fue cancelado; ya no se puede recibir');
       if (traspaso.estado !== EstadoTraspaso.ENVIADO) throw new ConflictException('Este traspaso ya fue recibido');
-      const presencia = await verificarPresencia(tx, { tipo: 'SUCURSAL', sucursalId: traspaso.sucursalId }, data.ubicacion, actor);
+      if (traspaso.sucursalId !== sucursalId) throw new NotFoundException('Traspaso no encontrado en esta sucursal');
       const recibidas = new Map(data.detalles.map((linea) => [clave(linea.saborId, linea.formato), linea.cantidadRecibida]));
       if (recibidas.size !== data.detalles.length || recibidas.size !== traspaso.detalles.length
         || traspaso.detalles.some((linea) => !recibidas.has(clave(linea.saborId, linea.formato)))) {
@@ -114,7 +115,6 @@ export class TraspasosService {
       await tx.traspasoSucursal.update({ where: { id }, data: {
         estado: conDiferencia ? EstadoTraspaso.CON_DIFERENCIA : EstadoTraspaso.RECIBIDO,
         recibidoPorId: actor.id, recibidoAt, notaRecepcion: notaLimpia(data.nota),
-        recepcionDistanciaM: presencia?.distanciaM, recepcionPrecisionM: presencia?.precisionM,
       } });
       // A la sucursal solo se le acredita lo realmente recibido.
       await registrarTraspasoRecibido(tx, { id, sucursalId: traspaso.sucursalId, recibidoAt }, litrosRecibidos);

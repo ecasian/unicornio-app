@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { cierresDeTurno } from '../inventario-sucursales/cierre-turno.js';
 import { ConfigService } from '@nestjs/config';
 import { EstadoInventarioSucursal, Prisma, TurnoInventarioSucursal } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
@@ -103,10 +104,9 @@ export class StockObjetivoSucursalesService {
     const [objetivos, activeFlavors, report] = await Promise.all([
       this.prisma.stockObjetivoSucursal.findMany({ where: { sucursalId }, include: includeSabor, orderBy: { saborId: 'asc' } }),
       this.prisma.sabor.findMany({ where: { activo: true }, select: { id: true, nombre: true, activo: true }, orderBy: { nombre: 'asc' } }),
-      this.prisma.reporteInventarioSucursal.findFirst({
-        where: { sucursalId, fecha: day, turno, estado: { not: EstadoInventarioSucursal.SUSTITUIDO } },
-        include: { detalles: { include: { sabor: { select: { id: true, nombre: true, activo: true } } }, orderBy: { saborId: 'asc' } } },
-      }),
+      // Inventario del turno: el conteo de cierre de su último turno de caja (fase 6).
+      cierresDeTurno(this.prisma, { sucursalIds: [sucursalId], fecha: day, turno }, { detalles: { include: { sabor: { select: { id: true, nombre: true, activo: true } } }, orderBy: { saborId: 'asc' } } })
+        .then((porSucursal) => porSucursal.get(sucursalId) ?? null),
     ]);
     const objectiveByFlavor = new Map(objetivos.map((item) => [item.saborId, { name: item.sabor.nombre, active: item.sabor.activo, liters: item.litros }]));
     const existenceByFlavor = new Map((report?.estado === EstadoInventarioSucursal.CONFIRMADO ? report.detalles : []).map((item) => [item.saborId, { name: item.sabor.nombre, active: item.sabor.activo, liters: item.litros }]));

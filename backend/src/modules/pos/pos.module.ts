@@ -7,8 +7,10 @@ import { PosTerminalController } from './pos-terminal.controller.js';
 import { PosTerminalGuard } from './pos-terminal.guard.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
 import { PosVentasService } from './pos-ventas.service.js';
+import { TraspasosModule } from '../traspasos/traspasos.module.js';
 
 @Module({
+  imports: [TraspasosModule],
   controllers: [PosAdminController, PosTerminalController],
   providers: [PosTerminalesService, PosCatalogoService, PosVentasService, PosCajaService, PosSincronizacionService, PosTerminalGuard],
 })

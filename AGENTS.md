@@ -88,10 +88,15 @@ No implementar la acción "Eliminar cliente" de los mockups.
 Unicornio tiene cinco sucursales propias.
 
 Los dueños autorizaron el módulo de sucursales: catálogo, stock objetivo,
-inventario por turno con cierre por QR, propuestas de abastecimiento,
-traspasos de producción a sucursal, verificación de presencia por ubicación e
-inventario de yogurt en tiempo real (fase 5 del POS). Cualquier funcionalidad nueva de sucursal
-fuera de esa lista requiere autorización explícita.
+horarios de turno, conteos de inventario de apertura y cierre en la tablet de la
+sucursal (fase 6 del POS), propuestas de abastecimiento, traspasos de producción a
+sucursal recibidos en la tablet e inventario de yogurt en tiempo real (fase 5 del
+POS). Cualquier funcionalidad nueva de sucursal fuera de esa lista requiere
+autorización explícita.
+
+El cierre por QR, las invitaciones y los equipos personales de las empleadas se
+retiraron antes de operar (fase 6): cada sucursal tendrá su tablet. Sus tablas e
+historial se conservan; no tienen pantallas ni rutas.
 
 ## Inventario de producción y traspasos
 
@@ -103,7 +108,8 @@ registra la diferencia contra el saldo del sistema. El saborizado
 Un traspaso de producción a sucursal se arma por sabor en cubetas de 10, 6 o
 4 L, o en litros sueltos para sabores que una sucursal vende poco. Al enviarlo
 se descuenta de producción; no se envía más de lo que hay. La empleada de turno
-lo recibe con su cuenta y PIN y registra la cantidad realmente recibida; a la
+lo recibe en la tablet de la sucursal con su PIN y registra la cantidad realmente
+recibida (requiere internet); a la
 sucursal solo se le acredita lo recibido. Si difiere de lo enviado, el traspaso
 queda con diferencia pendiente y solo `ADMIN_GENERAL` lo resuelve con una nota:
 ajustando producción a lo recibido o registrando la diferencia como pérdida.
@@ -116,11 +122,11 @@ producción.
 
 ## Presencia física por ubicación
 
-Mientras no exista un equipo fijo por sucursal, las operaciones en sitio exigen
-que el celular esté dentro del radio del lugar: abrir y confirmar el cierre por
-QR y recibir un traspaso (en la sucursal), y enviar traspasos y registrar
-conteos (en producción). El administrador fija el punto y el radio de cada
-sucursal y de producción (30 m por defecto, entre 5 y 500 m, calibrable). Sin
+Producción no tiene equipo fijo: enviar traspasos y registrar conteos exigen
+que el celular esté dentro del radio de producción. En las sucursales la presencia
+la da la tablet emparejada a esa sucursal, así que ahí ya no se pide ubicación.
+El administrador fija el punto y el radio de producción (30 m por defecto, entre
+5 y 500 m, calibrable). Sin
 ubicación configurada, sin permiso de ubicación, con lectura imprecisa (peor
 que ± 50 m) o fuera del radio, la operación se bloquea. `ADMIN_GENERAL` opera
 desde cualquier lugar. La decisión se toma en el backend; solo se guardan la
@@ -210,6 +216,22 @@ saldo: se permite negativo y se marca. Los litros por unidad son `ProductoPos.li
 (editable con `pos:manage`; inicial: vaso chico 0.290, mediano 0.350, grande 0.470,
 ½ L 0.5, litro 1). Consulta de solo lectura en el ERP (`/inventario-sucursales/vivo`,
 permiso `inventario-sucursales:read`); la tablet no muestra saldos.
+
+Fase 6 (autorizada): turnos de caja ligados al horario y conteos en la tablet.
+Cada sucursal tiene horario matutino y vespertino (`HorarioTurnoSucursal`, editable
+por `ADMIN_GENERAL`); cada `TurnoCaja` pertenece a uno de esos turnos de una fecha
+local. Abrir caja exige el conteo de inventario de apertura; cerrar exige, en este
+orden, conteo de inventario de cierre, conteo de efectivo y corte Z. El corte solo
+se habilita a la hora de fin del turno; antes, únicamente con usuario y contraseña
+de un administrador y motivo (requiere internet). Se puede seguir vendiendo después
+de la hora mientras no se haga el corte. Quien dobla turno abre dos turnos de caja.
+Los conteos son a ciegas (no se muestra lo esperado), incluyen todo el surtido de
+la sucursal y funcionan sin internet con la cola de la fase 4. Cada conteo es un
+`ReporteInventarioSucursal` confirmado ligado a su turno de caja y marcado como
+apertura o cierre; alimenta el libro de la fase 5, se corrige con versiones por un
+administrador y el ERP muestra la diferencia de cada conteo por persona. Para la
+consulta de inventarios, las propuestas de abastecimiento y el stock objetivo, el
+inventario de un turno de sucursal es el conteo de cierre de su último turno de caja.
 
 Fases siguientes planeadas, cada una con su propio slice: pedidos anticipados y vista
 remota para los dueños.
@@ -369,7 +391,9 @@ host-only, `HttpOnly`, `SameSite=Lax`, `Path=/`; `Secure` se activa cuando
 Roles vigentes: `ADMIN_GENERAL` (dueños, acceso total), `REPARTIDOR`,
 `OPERADOR_PRODUCCION` y `CAPTURISTA_SUCURSAL` (empleada de sucursal). El rol
 `ADMIN_SUCURSALES` se retiró: sus cuentas pasaron a `ADMIN_GENERAL` con
-sesiones revocadas y auditoría de migración. Los permisos se guardan en tablas relacionales; las rutas
+sesiones revocadas y auditoría de migración. Las empleadas (`CAPTURISTA_SUCURSAL`)
+no entran al ERP web: operan solo en la tablet con el PIN de seis dígitos que les
+asigna un administrador. Los permisos se guardan en tablas relacionales; las rutas
 sin matriz explícita se deniegan. El primer administrador se crea solo con el
 comando interactivo `npm run bootstrap:admin`, después de migrar la base; no hay
 credenciales por defecto. Cambiar roles, desactivar usuario o restablecer

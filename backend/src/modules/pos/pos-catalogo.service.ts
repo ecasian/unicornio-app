@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
+import { aHora } from '../sucursales/horarios.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import type { ActualizarProductoDto, ConfigurarTicketDto, CrearProductoDto, PrecioSucursalDto } from './dto.js';
 import type { TerminalAutenticada } from './pos-terminales.service.js';
@@ -162,7 +163,7 @@ export class PosCatalogoService {
    */
   async catalogoTerminal(terminal: TerminalAutenticada) {
     const { sucursal } = terminal;
-    const [productos, objetivos, datos, config] = await Promise.all([
+    const [productos, objetivos, datos, config, horarios] = await Promise.all([
       this.prisma.productoPos.findMany({
         where: { activo: true },
         select: {
@@ -181,6 +182,7 @@ export class PosCatalogoService {
         select: { impresoraHost: true, impresoraPuerto: true, sucursal: { select: { direccionTicket: true, telefonoTicket: true } } },
       }),
       this.prisma.configuracionTicketPos.findUnique({ where: { id: 1 }, select: { mensaje: true } }),
+      this.prisma.horarioTurnoSucursal.findMany({ where: { sucursalId: sucursal.id }, select: { turno: true, inicioMinutos: true, finMinutos: true }, orderBy: { inicioMinutos: 'asc' } }),
     ]);
     const contenido = {
       sucursal,
@@ -190,6 +192,8 @@ export class PosCatalogoService {
       },
       impresora: datos.impresoraHost ? { host: datos.impresoraHost, puerto: datos.impresoraPuerto } : null,
       promocion: { regaloCada: REGALO_CADA, cargoCambio: CARGO_CAMBIO_REGALO },
+      // Horario de turnos de la sucursal (fase 6): el corte se habilita a la hora de fin del turno.
+      horarios: horarios.map((h) => ({ turno: h.turno, inicio: aHora(h.inicioMinutos), fin: aHora(h.finMinutos) })),
       sabores: objetivos.map(({ sabor }) => sabor).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
       productos: productos.map(({ preciosSucursal, precioBase, ...producto }) => ({
         ...producto, precio: (preciosSucursal[0]?.precio ?? precioBase).toFixed(2),

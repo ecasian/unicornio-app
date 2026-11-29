@@ -46,6 +46,11 @@ try {
   const sucursal = await prisma.sucursal.create({ data: { nombre: `Caja ${s} Colibrí` } });
   created.sucursales.push(sucursal.id);
   await prisma.stockObjetivoSucursal.create({ data: { sucursalId: sucursal.id, saborId: fresa.id, litros: 10 } });
+  // Fase 6: la caja se abre dentro del horario de la sucursal y con el conteo de inventario a ciegas.
+  await prisma.horarioTurnoSucursal.createMany({ data: [{ sucursalId: sucursal.id, turno: 'MATUTINO', inicioMinutos: 0, finMinutos: 1438 }, { sucursalId: sucursal.id, turno: 'VESPERTINO', inicioMinutos: 1438, finMinutos: 1440 }] });
+  const conteo = [{ saborId: fresa.id, litros: '10' }];
+  // Simula que ya llegó la hora de fin del turno para el corte Z (antes requiere administrador y motivo).
+  const yaEsHora = () => prisma.turnoCaja.updateMany({ where: { sucursalId: sucursal.id, estado: 'ABIERTO' }, data: { cierreProgramadoAt: new Date(Date.now() - 60_000) } });
   const rol = async (codigo) => (await prisma.rol.findUniqueOrThrow({ where: { codigo } })).id;
   const usuario = async (nombre, codigo, secreto) => {
     const u = await prisma.usuarioInterno.create({ data: { nombre: `${nombre} ${s}`, username: `verif-caja-${nombre.toLowerCase()}-${s}`, passwordHash: await hashPassword(secreto), roles: { create: [{ rolId: await rol(codigo) }] } } });
@@ -75,10 +80,10 @@ try {
 
   // Apertura idempotente y una sola caja abierta.
   const uuidTurno = randomUUID();
-  const abierto = await caja.abrir(terminal, ana, { uuid: uuidTurno, fondoInicial: '500' });
+  const abierto = await caja.abrir(terminal, ana, { uuid: uuidTurno, fondoInicial: '500', conteo });
   assert.equal(abierto.turno.fondoInicial, '500.00');
-  assert.equal((await caja.abrir(terminal, ana, { uuid: uuidTurno, fondoInicial: '500' })).turno.id, abierto.turno.id);
-  await expectReject(caja.abrir(terminal, rosa, { uuid: randomUUID(), fondoInicial: '100' }), /turno abierto de Ana/, 'Segundo turno');
+  assert.equal((await caja.abrir(terminal, ana, { uuid: uuidTurno, fondoInicial: '500', conteo })).turno.id, abierto.turno.id);
+  await expectReject(caja.abrir(terminal, rosa, { uuid: randomUUID(), fondoInicial: '100', conteo }), /turno abierto de Ana/, 'Segundo turno');
   assert.equal((await caja.consultarTurno(terminal, rosa)).turno.propio, false);
   assert.ok(!('efectivoEsperado' in (await caja.consultarTurno(terminal, ana)).turno), 'El turno no revela lo esperado');
 
@@ -117,16 +122,18 @@ try {
   assert.equal((await caja.ventasDelTurno(terminal)).ventas.find(({ id }) => id === v3.id).cancelada, true);
 
   // Corte Z a ciegas por la dueña: faltan $5.
-  const z = await caja.corteZ(terminal, ana, { efectivoContado: '495', nota: 'Faltó una moneda' });
+  await yaEsHora();
+  const z = await caja.corteZ(terminal, ana, { efectivoContado: '495', nota: 'Faltó una moneda', conteo });
   assert.deepEqual([z.resumen.efectivoEsperado, z.efectivoContado, z.diferencia, z.autorizadoPor], ['500.00', '495.00', '-5.00', null]);
-  await expectReject(caja.corteZ(terminal, ana, { efectivoContado: '1' }), /No hay turno abierto/, 'Corte Z dos veces');
+  await expectReject(caja.corteZ(terminal, ana, { efectivoContado: '1', conteo }), /No hay turno abierto/, 'Corte Z dos veces');
   await expectReject(caja.cancelarVenta(terminal, ana, v1.id, { motivo: 'Tarde', autorizacion }), /turno abierto/, 'Cancelar venta de turno cortado');
 
   // Segundo turno de Rosa, cortado por Ana con autorización.
-  await caja.abrir(terminal, rosa, { uuid: randomUUID(), fondoInicial: '0' });
+  await caja.abrir(terminal, rosa, { uuid: randomUUID(), fondoInicial: '0', conteo });
+  await yaEsHora();
   await vender(rosa, 1, [{ metodo: 'EFECTIVO', monto: '50' }]);
-  await expectReject(caja.corteZ(terminal, ana, { efectivoContado: '50' }), /autorización de un administrador/, 'Corte ajeno sin clave');
-  const zAjeno = await caja.corteZ(terminal, ana, { efectivoContado: '50', autorizacion });
+  await expectReject(caja.corteZ(terminal, ana, { efectivoContado: '50', conteo }), /autorización de un administrador/, 'Corte ajeno sin clave');
+  const zAjeno = await caja.corteZ(terminal, ana, { efectivoContado: '50', autorizacion, conteo });
   assert.deepEqual([zAjeno.diferencia, zAjeno.autorizadoPor, zAjeno.turno.cajera.id], ['0.00', admin.nombre, rosa.id]);
 
   // Restricciones de PostgreSQL.
@@ -149,23 +156,10 @@ try {
 
   console.log('PASS: turno por cajera con fondo y caja única, venta ligada al turno propio, entradas, retiros con tope y apertura del cajón, corte X autorizado, cancelación con clave de administrador, corte Z a ciegas propio y ajeno, inmutabilidad, consulta de cortes y auditoría sin contraseñas');
 } finally {
-  const turnos = (await prisma.turnoCaja.findMany({ where: { terminalId: { in: created.terminales } }, select: { id: true } })).map(({ id }) => id);
-  const ventaIds = (await prisma.ventaPos.findMany({ where: { terminalId: { in: created.terminales } }, select: { id: true } })).map(({ id }) => id);
-  await prisma.cancelacionVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
-  await prisma.movimientoCaja.deleteMany({ where: { turnoId: { in: turnos } } });
-  await prisma.pagoVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
-  await prisma.detalleVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
-  await prisma.ventaPos.deleteMany({ where: { id: { in: ventaIds } } });
-  await prisma.turnoCaja.deleteMany({ where: { id: { in: turnos } } });
-  await prisma.sesionPos.deleteMany({ where: { terminalId: { in: created.terminales } } });
-  await prisma.terminalPos.deleteMany({ where: { id: { in: created.terminales } } });
-  await prisma.productoPos.deleteMany({ where: { id: { in: created.productos } } });
-  await prisma.stockObjetivoSucursal.deleteMany({ where: { sucursalId: { in: created.sucursales } } });
-  await prisma.sucursal.deleteMany({ where: { id: { in: created.sucursales } } });
-  await prisma.sabor.deleteMany({ where: { id: { in: created.sabores } } });
-  await prisma.usuarioRol.deleteMany({ where: { usuarioId: { in: created.usuarios } } });
-  for (const id of created.usuarios) {
-    await prisma.usuarioInterno.delete({ where: { id } }).catch(() => prisma.usuarioInterno.update({ where: { id }, data: { activo: false, eliminadoAt: new Date(), passwordHash: '' } }));
-  }
+  // Fase 6: los conteos de apertura y cierre quedan en el libro append-only del inventario en vivo, así que
+  // los turnos, ventas y sucursales de la corrida se conservan (nombres únicos); se desactiva lo creado.
+  await prisma.sucursal.updateMany({ where: { id: { in: created.sucursales } }, data: { activo: false } });
+  await prisma.productoPos.updateMany({ where: { id: { in: created.productos } }, data: { activo: false } });
+  await prisma.usuarioInterno.updateMany({ where: { id: { in: created.usuarios } }, data: { activo: false } });
   await prisma.$disconnect();
 }

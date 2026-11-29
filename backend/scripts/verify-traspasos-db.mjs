@@ -104,19 +104,20 @@ try {
 
   // Pendientes de la sucursal y recepción con diferencia: solo se acredita lo recibido.
   assert.deepEqual((await traspasos.pendientesDeSucursal(colibri.id)).traspasos.map(({ id }) => id), [primero.id]);
-  await expectReject(traspasos.recibir(primero.id, { ubicacion: enSucursal, detalles: [{ saborId: fresa.id, formato: 'CUBETA_10', cantidadRecibida: 2 }] }, empleada), /cada línea/, 'Recepción incompleta');
-  await expectReject(traspasos.recibir(primero.id, { ubicacion: enProduccion, detalles: [] }, empleada), /Estás a \d+ m de la sucursal/, 'Recepción fuera de la sucursal');
-  const recibido = await traspasos.recibir(primero.id, { ubicacion: enSucursal, nota: 'Llegó una cubeta de fresa', detalles: [
+  await expectReject(traspasos.recibir(primero.id, { detalles: [{ saborId: fresa.id, formato: 'CUBETA_10', cantidadRecibida: 2 }] }, empleada, colibri.id), /cada línea/, 'Recepción incompleta');
+  await expectReject(traspasos.recibir(primero.id, { detalles: [] }, empleada, colibri.id + 100000), /no encontrado en esta sucursal/, 'Recepción desde la tablet de otra sucursal');
+  const recibido = await traspasos.recibir(primero.id, { nota: 'Llegó una cubeta de fresa', detalles: [
     { saborId: fresa.id, formato: 'CUBETA_10', cantidadRecibida: 1 }, { saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }, { saborId: nuez.id, formato: 'CUBETA_4', cantidadRecibida: 1 },
-  ] }, empleada);
+  ] }, empleada, colibri.id);
   assert.equal(recibido.estado, 'CON_DIFERENCIA');
   assert.equal(recibido.litrosRecibidos, '15');
   assert.equal(recibido.recibidoPor.id, empleada.id);
-  assert.equal((await prisma.traspasoSucursal.findUniqueOrThrow({ where: { id: primero.id } })).recepcionDistanciaM, 11);
+  // Fase 6: la recepción se hace en la tablet de la sucursal y ya no guarda ubicación.
+  assert.equal((await prisma.traspasoSucursal.findUniqueOrThrow({ where: { id: primero.id } })).recepcionDistanciaM, null);
   const deAdmin = await traspasos.enviar({ sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 1 }] }, { ...admin, roles: ['ADMIN_GENERAL'] });
   assert.equal((await prisma.traspasoSucursal.findUniqueOrThrow({ where: { id: deAdmin.id } })).envioDistanciaM, null, 'El administrador opera sin ubicación');
   await traspasos.cancelar(deAdmin.id, { motivo: 'Prueba de administrador' }, { ...admin, roles: ['ADMIN_GENERAL'] });
-  await expectReject(traspasos.recibir(primero.id, { ubicacion: enSucursal, detalles: recibido.detalles.map(({ saborId, formato, cantidadEnviada }) => ({ saborId, formato, cantidadRecibida: cantidadEnviada })) }, empleada), /ya fue recibido/, 'Doble recepción');
+  await expectReject(traspasos.recibir(primero.id, { detalles: recibido.detalles.map(({ saborId, formato, cantidadEnviada }) => ({ saborId, formato, cantidadRecibida: cantidadEnviada })) }, empleada, colibri.id), /ya fue recibido/, 'Doble recepción');
   assert.deepEqual((await traspasos.pendientesDeSucursal(colibri.id)).traspasos, []);
 
   // Resolución del administrador: ajustar producción regresa lo no recibido.
@@ -129,21 +130,21 @@ try {
 
   // Recepción exacta: queda RECIBIDO y no admite resolución.
   const exacto = await traspasos.enviar({ ubicacion: enProduccion, sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'CUBETA_6', cantidad: 1 }] }, operador);
-  const exactoRecibido = await traspasos.recibir(exacto.id, { ubicacion: enSucursal, detalles: [{ saborId: fresa.id, formato: 'CUBETA_6', cantidadRecibida: 1 }] }, empleada);
+  const exactoRecibido = await traspasos.recibir(exacto.id, { detalles: [{ saborId: fresa.id, formato: 'CUBETA_6', cantidadRecibida: 1 }] }, empleada, colibri.id);
   assert.equal(exactoRecibido.estado, 'RECIBIDO');
   await expectReject(traspasos.resolver(exacto.id, { resolucion: 'PERDIDA', nota: 'Sin diferencia' }, admin), /diferencia pendiente/, 'Resolver recibido');
   assert.equal(await saldo(fresa.id), '22');
 
   // Pérdida: la diferencia queda registrada sin regresar a producción.
   const perdido = await traspasos.enviar({ ubicacion: enProduccion, sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 2 }] }, operador);
-  await traspasos.recibir(perdido.id, { ubicacion: enSucursal, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada);
+  await traspasos.recibir(perdido.id, { detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada, colibri.id);
   await traspasos.resolver(perdido.id, { resolucion: 'PERDIDA', nota: 'Se derramó en el camino' }, admin);
   assert.equal(await saldo(fresa.id), '20');
   assert.equal(await prisma.movimientoInventarioProduccion.count({ where: { traspasoId: perdido.id, tipo: 'AJUSTE_TRASPASO' } }), 0);
 
   // Recibido de más con ajuste: se descuenta de producción lo que salió de más.
   const demas = await traspasos.enviar({ ubicacion: enProduccion, sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'CUBETA_4', cantidad: 1 }] }, operador);
-  await traspasos.recibir(demas.id, { ubicacion: enSucursal, detalles: [{ saborId: fresa.id, formato: 'CUBETA_4', cantidadRecibida: 2 }] }, empleada);
+  await traspasos.recibir(demas.id, { detalles: [{ saborId: fresa.id, formato: 'CUBETA_4', cantidadRecibida: 2 }] }, empleada, colibri.id);
   await traspasos.resolver(demas.id, { resolucion: 'AJUSTAR_PRODUCCION', nota: 'Se cargó una cubeta extra' }, admin);
   assert.equal(await saldo(fresa.id), '12');
 
@@ -166,7 +167,7 @@ try {
   assert.equal(await saldo(fresa.id), '2');
   assert.equal((await prisma.movimientoInventarioProduccion.findFirstOrThrow({ where: { traspasoId: aCancelar.id, tipo: 'CANCELACION_TRASPASO' } })).litros.toString(), '1');
   assert.equal((await traspasos.pendientesDeSucursal(colibri.id)).traspasos.some(({ id }) => id === aCancelar.id), false, 'Un cancelado no aparece en recepción');
-  await expectReject(traspasos.recibir(aCancelar.id, { ubicacion: enSucursal, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada), /cancelado/, 'Recibir cancelado');
+  await expectReject(traspasos.recibir(aCancelar.id, { detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada, colibri.id), /cancelado/, 'Recibir cancelado');
   await expectReject(traspasos.cancelar(aCancelar.id, { motivo: 'Otra vez' }, operador), /ya estaba cancelado/, 'Doble cancelación');
   await expectReject(traspasos.cancelar(exacto.id, { motivo: 'Ya llegó' }, adminGeneral), /en camino/, 'Cancelar recibido');
   const porAdmin = await traspasos.enviar({ ubicacion: enProduccion, sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 1 }] }, operador);
@@ -178,7 +179,7 @@ try {
   await expectReject(prisma.traspasoSucursal.update({ where: { id: disputado.id }, data: { estado: 'CANCELADO' } }), /cancelacion_check/, 'Cancelado sin datos');
   const choque = await Promise.allSettled([
     traspasos.cancelar(disputado.id, { motivo: 'Se canceló en el camino' }, operador),
-    traspasos.recibir(disputado.id, { ubicacion: enSucursal, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada),
+    traspasos.recibir(disputado.id, { detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada, colibri.id),
   ]);
   assert.equal(choque.filter(({ status }) => status === 'fulfilled').length, 1, 'Cancelar y recibir a la vez: solo una operación gana');
   const final = await prisma.traspasoSucursal.findUniqueOrThrow({ where: { id: disputado.id } });

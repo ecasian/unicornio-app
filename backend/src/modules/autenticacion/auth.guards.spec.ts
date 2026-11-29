@@ -25,9 +25,6 @@ describe('permission matrix', () => {
     ['PUT', '/api/auth/users/3/roles', 'usuarios:manage'],
     ['GET', '/api/auth/roles', 'usuarios:manage'],
     ['DELETE', '/api/auth/users/3', 'usuarios:manage'],
-    ['POST', '/api/auth/invitations', 'usuarios:manage'],
-    ['GET', '/api/auth/personal-devices', 'usuarios:manage'],
-    ['DELETE', '/api/auth/personal-devices/3', 'usuarios:manage'],
     ['GET', '/api/auth/audit', 'auditoria:read'],
     ['GET', '/api/clientes', 'clientes:read'],
     ['GET', '/api/clientes/12', 'clientes:read'],
@@ -66,12 +63,7 @@ describe('permission matrix', () => {
     ['GET', '/api/concentrado-sucursales', 'sucursales:read'],
     ['PUT', '/api/sucursales/3/necesidades', 'sucursales:manage'],
     ['POST', '/api/sucursales/3/necesidades/confirmacion', 'sucursales:manage'],
-    ['GET', '/api/inventario-sucursales/captura', 'inventario-sucursales:manage'],
-    ['GET', '/api/inventario-sucursales/reporte', 'inventario-sucursales:manage'],
     ['GET', '/api/inventario-sucursales', 'inventario-sucursales:read'],
-    ['POST', '/api/inventario-sucursales/cierre/abrir', 'inventario-sucursales:manage'],
-    ['PUT', '/api/inventario-sucursales/reportes', 'inventario-sucursales:manage'],
-    ['POST', '/api/inventario-sucursales/reportes/4/confirmacion', 'inventario-sucursales:manage'],
     ['POST', '/api/inventario-sucursales/reportes/4/correcciones', 'inventario-sucursales:correct'],
     ['GET', '/api/propuestas-abastecimiento', 'abastecimiento:read'],
     ['GET', '/api/propuestas-abastecimiento/4', 'abastecimiento:read'],
@@ -83,14 +75,11 @@ describe('permission matrix', () => {
     ['GET', '/api/inventario-produccion', 'inventario-produccion:read'],
     ['POST', '/api/inventario-produccion/conteos', 'inventario-produccion:manage'],
     ['GET', '/api/traspasos', 'traspasos:read'],
-    ['GET', '/api/traspasos/recepcion/3', 'traspasos:receive'],
     ['POST', '/api/traspasos', 'traspasos:manage'],
-    ['POST', '/api/traspasos/7/recepcion', 'traspasos:receive'],
     ['POST', '/api/traspasos/7/resolucion', 'traspasos:resolve'],
     ['POST', '/api/traspasos/7/cancelacion', 'traspasos:cancel'],
     ['GET', '/api/ubicaciones', 'ubicaciones:manage'],
     ['PUT', '/api/ubicaciones/produccion', 'ubicaciones:manage'],
-    ['PUT', '/api/ubicaciones/sucursales/3', 'ubicaciones:manage'],
     ['POST', '/api/ubicaciones/prueba', 'ubicaciones:manage'],
     ['GET', '/api/pos/terminales', 'pos:manage'],
     ['POST', '/api/pos/terminales', 'pos:manage'],
@@ -104,6 +93,8 @@ describe('permission matrix', () => {
     ['GET', '/api/pos/ticket', 'pos:manage'],
     ['PUT', '/api/pos/ticket', 'pos:manage'],
     ['GET', '/api/pos/cortes', 'pos:manage'],
+    ['GET', '/api/sucursales/horarios', 'sucursales:read'],
+    ['PUT', '/api/sucursales/3/horarios', 'sucursales:manage'],
   ])('maps %s %s to %s', (method, path, permission) => {
     expect(resolveRequiredPermission(method, path)).toBe(permission);
   });
@@ -115,6 +106,14 @@ describe('permission matrix', () => {
     expect(resolveRequiredPermission('POST', '/api/pos/terminal/sesiones')).toBeUndefined();
     expect(resolveRequiredPermission('POST', '/api/pos/terminal/ventas')).toBeUndefined();
     expect(resolveRequiredPermission('POST', '/api/pos/terminal/sincronizacion')).toBeUndefined();
+    // Fase 6: el cierre por QR, las invitaciones, los equipos personales, la recepción web de traspasos y la
+    // ubicación de sucursales se retiraron; sus rutas ya no existen y se niegan por omisión.
+    for (const [method, path] of [
+      ['POST', '/api/auth/invitations'], ['GET', '/api/auth/personal-devices'], ['DELETE', '/api/auth/personal-devices/3'],
+      ['GET', '/api/inventario-sucursales/captura'], ['POST', '/api/inventario-sucursales/cierre/abrir'], ['PUT', '/api/inventario-sucursales/reportes'],
+      ['POST', '/api/inventario-sucursales/reportes/4/confirmacion'], ['GET', '/api/traspasos/recepcion/3'], ['POST', '/api/traspasos/7/recepcion'],
+      ['PUT', '/api/ubicaciones/sucursales/3'],
+    ]) expect(resolveRequiredPermission(method, path)).toBeUndefined();
     const prisma = { eventoAuditoria: { create: vi.fn().mockResolvedValue({}) } } as unknown as PrismaService;
     const guard = new PermissionsGuard(new Reflector(), prisma);
     await expect(guard.canActivate(context('/api/auth/users', 'GET', ['auth:session']))).rejects.toBeInstanceOf(ForbiddenException);

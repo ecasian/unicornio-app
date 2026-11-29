@@ -264,6 +264,7 @@ model Sucursal {
   ventasPos VentaPos[]
   turnosCaja TurnoCaja[]
   movimientosInventario MovimientoInventarioSucursal[]
+  horarios HorarioTurnoSucursal[]
   /// Datos impresos en el ticket del POS.
   direccionTicket String?
   telefonoTicket String?
@@ -337,6 +338,24 @@ enum TurnoInventarioSucursal {
   VESPERTINO
 }
 
+/// Horario de un turno de sucursal en minutos desde la medianoche local (fase 6 del POS).
+model HorarioTurnoSucursal {
+  sucursalId    Int
+  turno         TurnoInventarioSucursal
+  inicioMinutos Int
+  finMinutos    Int
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  sucursal      Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+
+  @@id([sucursalId, turno])
+}
+
+enum MomentoConteoInventario {
+  APERTURA
+  CIERRE
+}
+
 model ReporteInventarioSucursal {
   id Int @id @default(autoincrement())
   sucursalId Int
@@ -344,6 +363,11 @@ model ReporteInventarioSucursal {
   // Null is reserved for historical reports created before shift capture existed.
   turno TurnoInventarioSucursal?
   estado EstadoInventarioSucursal @default(BORRADOR)
+  /// Conteo de la tablet (fase 6): turno de caja y momento. Null en los reportes anteriores.
+  turnoCajaId Int?
+  momento MomentoConteoInventario?
+  sinConexion Boolean @default(false)
+  turnoCaja TurnoCaja? @relation(fields: [turnoCajaId], references: [id], onDelete: Restrict)
   confirmadoAt DateTime?
   confirmacionDistanciaM Int?
   confirmacionPrecisionM Int?
@@ -360,10 +384,12 @@ model ReporteInventarioSucursal {
   detalles DetalleInventarioSucursal[]
   propuestasAbastecimiento PropuestaAbastecimiento[]
   movimientosInventario MovimientoInventarioSucursal[]
+  compensaciones MovimientoInventarioSucursal[] @relation("CompensacionCorreccion")
 
   // Unicidad del reporte vigente por sucursal/fecha/turno: índice parcial ReporteInventarioSucursal_vigente_key (SQL).
   @@index([fecha, turno, estado])
   @@index([sucursalId, turno, fecha])
+  @@index([sucursalId, fecha, turno, momento, confirmadoAt], map: "ReporteInventarioSucursal_turno_momento_idx")
 }
 
 model DetalleInventarioSucursal {
@@ -880,6 +906,14 @@ model TurnoCaja {
   efectivoContado    Decimal?              @db.Decimal(10, 2)
   diferencia         Decimal?              @db.Decimal(10, 2)
   notaCierre         String?
+  /// Turno de sucursal y fecha local a los que pertenece, y la hora desde la que se puede cortar (fase 6).
+  turnoSucursal      TurnoInventarioSucursal?
+  fecha              DateTime?             @db.Date
+  cierreProgramadoAt DateTime?
+  /// Corte antes de la hora con autorización de administrador (cierreAutorizadoPorId) y motivo.
+  cierreAnticipado   Boolean               @default(false)
+  motivoCierreAnticipado String?
+  conteos            ReporteInventarioSucursal[]
   terminal           TerminalPos           @relation(fields: [terminalId], references: [id], onDelete: Restrict)
   sucursal           Sucursal              @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   usuario            UsuarioInterno        @relation("TurnoAbiertoPor", fields: [usuarioId], references: [id], onDelete: Restrict)
@@ -891,6 +925,7 @@ model TurnoCaja {
 
   @@index([terminalId, estado])
   @@index([sucursalId, abiertoAt])
+  @@index([sucursalId, fecha, turnoSucursal])
 }
 
 enum TipoMovimientoCaja {
@@ -959,9 +994,12 @@ model MovimientoInventarioSucursal {
   traspasoId    Int?
   ventaId       Int?
   cancelacionId Int?
+  /// Compensación en un conteo posterior de la corrección de un conteo anterior (fase 6).
+  compensaReporteId Int?
   sucursal      Sucursal               @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   sabor         Sabor                  @relation(fields: [saborId], references: [id], onDelete: Restrict)
   reporte       ReporteInventarioSucursal? @relation(fields: [reporteId], references: [id], onDelete: Restrict)
+  compensaReporte ReporteInventarioSucursal? @relation("CompensacionCorreccion", fields: [compensaReporteId], references: [id], onDelete: Restrict)
   traspaso      TraspasoSucursal?      @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
   venta         VentaPos?              @relation(fields: [ventaId], references: [id], onDelete: Restrict)
   cancelacion   CancelacionVentaPos?   @relation(fields: [cancelacionId], references: [id], onDelete: Restrict)

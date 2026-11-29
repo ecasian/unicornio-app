@@ -3,13 +3,17 @@ import { IsDateString, IsOptional } from 'class-validator';
 import { GuardarNecesidadDto } from './dto/necesidad.dto.js';
 import { SucursalDto, UpdateSucursalDto } from './dto/sucursal.dto.js';
 import { SucursalesService } from './sucursales.service.js';
+import { GuardarHorariosDto, HorariosService } from './horarios.service.js';
 
 class FechaQuery { @IsDateString({ strict: true }) fecha!: string; }
 class FechaOpcionalQuery { @IsOptional() @IsDateString({ strict: true }) fecha?: string; }
 
 @Controller()
 export class SucursalesController {
-  constructor(private readonly service: SucursalesService) {}
+  constructor(private readonly service: SucursalesService, private readonly horarios: HorariosService) {}
+
+  @Get('sucursales/horarios') listarHorarios() { return this.horarios.listar(); }
+  @Put('sucursales/:id/horarios') guardarHorarios(@Param('id', ParseIntPipe) id: number, @Body() data: GuardarHorariosDto) { return this.horarios.guardar(id, data); }
 
   @Get('sucursales') list() { return this.service.listSucursales(); }
   @Get('sucursales/sabores') listSabores() { return this.service.listSabores(); }

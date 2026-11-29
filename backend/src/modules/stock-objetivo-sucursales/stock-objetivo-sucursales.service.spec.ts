@@ -52,11 +52,11 @@ function createService(initial?: Partial<State>) {
       },
     },
     reporteInventarioSucursal: {
-      findFirst: async ({ where }: { where: { sucursalId: number; fecha: Date; turno: TurnoInventarioSucursal; estado: { not: string } } }) => {
-        const report = state.reportes.find((item) => item.sucursalId === where.sucursalId && item.fecha.toISOString() === where.fecha.toISOString() && item.turno === where.turno
-          && (item as { estado?: string }).estado !== where.estado.not);
-        return report ? { ...report, detalles: report.detalles.map((detail) => ({ ...detail, sabor: state.sabores.find(({ id }) => id === detail.saborId)! })) } : null;
-      },
+      // Inventario del turno: cierres confirmados de la fecha y turno (fase 6, cierresDeTurno).
+      findMany: async ({ where }: { where: { sucursalId: { in: number[] }; fecha: Date; turno: TurnoInventarioSucursal; estado: string } }) => state.reportes
+        .filter((item) => where.sucursalId.in.includes(item.sucursalId) && item.fecha.toISOString() === where.fecha.toISOString() && item.turno === where.turno
+          && ((item as { estado?: string }).estado ?? 'CONFIRMADO') === where.estado)
+        .map((report) => ({ ...report, detalles: report.detalles.map((detail) => ({ ...detail, sabor: state.sabores.find(({ id }) => id === detail.saborId)! })) })),
     },
   };
   const prisma = {
@@ -124,7 +124,8 @@ describe('StockObjetivoSucursalesService', () => {
       reportes: [{ id: 2, sucursalId: 1, fecha: new Date('2100-01-02T00:00:00Z'), turno: TurnoInventarioSucursal.MATUTINO, estado: EstadoInventarioSucursal.BORRADOR, detalles: [{ saborId: 10, litros: new Prisma.Decimal('4') }] }],
     });
     const result = await harness.service.compare(1, '2100-01-02', TurnoInventarioSucursal.MATUTINO);
-    expect(result.inventarioEstado).toBe('BORRADOR');
+    // Fase 6: los conteos de la tablet siempre llegan confirmados; un borrador anterior no cuenta como inventario del turno.
+    expect(result.inventarioEstado).toBe('AUSENTE');
     expect(result.inventarioId).toBeNull();
     expect(result.comparaciones.find((item) => item.saborId === 10)).toMatchObject({ objetivoLitros: null, existenciaLitros: null, diferenciaLitros: null, objetivoConfigurado: false, existenciaRegistrada: false });
   });

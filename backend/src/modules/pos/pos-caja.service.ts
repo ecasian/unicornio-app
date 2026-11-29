@@ -1,8 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, TipoMovimientoCaja } from '@prisma/client';
+import { MomentoConteoInventario, Prisma, TipoMovimientoCaja } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import { registrarCancelacion } from '../inventario-sucursales/inventario-vivo.ledger.js';
+import { registrarConteoCaja } from '../inventario-sucursales/conteo-caja.js';
+import type { RenglonConteo } from '../inventario-sucursales/surtido.js';
+import { turnoParaApertura } from '../sucursales/horarios.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { AuthService } from '../autenticacion/auth.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
@@ -30,6 +33,7 @@ export function momentoDiferido(valor: string | Date | undefined, etiqueta: stri
 
 export type OpcionesDiferidas = { ocurridoAt?: Date; sinConexion?: boolean; turnoUuid?: string };
 type Tx = Prisma.TransactionClient;
+type TurnoSucursal = 'MATUTINO' | 'VESPERTINO';
 
 export type ResumenTurno = {
   ventas: number;
@@ -84,15 +88,31 @@ export class PosCajaService {
   private async turnoAbierto(terminalId: number, tx: Tx | PrismaService = this.prisma) {
     return tx.turnoCaja.findFirst({
       where: { terminalId, estado: 'ABIERTO' },
-      select: { id: true, uuid: true, usuarioId: true, fondoInicial: true, abiertoAt: true, usuario: { select: { id: true, nombre: true } } },
+      select: {
+        id: true, uuid: true, usuarioId: true, fondoInicial: true, abiertoAt: true, usuario: { select: { id: true, nombre: true } },
+        sucursalId: true, fecha: true, turnoSucursal: true, cierreProgramadoAt: true,
+      },
     });
   }
 
-  private vistaTurno(turno: NonNullable<Awaited<ReturnType<PosCajaService['turnoAbierto']>>>, cajeraId: number) {
+  private vistaTurno(turno: {
+    id: number; uuid: string; usuarioId: number; fondoInicial: Prisma.Decimal; abiertoAt: Date; usuario: { id: number; nombre: string };
+    turnoSucursal?: string | null; fecha?: Date | null; cierreProgramadoAt?: Date | null;
+  }, cajeraId: number) {
     return {
       id: turno.id, uuid: turno.uuid, cajera: turno.usuario, fondoInicial: turno.fondoInicial.toFixed(2), abiertoAt: turno.abiertoAt,
       propio: turno.usuarioId === cajeraId,
+      turnoSucursal: turno.turnoSucursal ?? null, fecha: turno.fecha ? turno.fecha.toISOString().slice(0, 10) : null, cierreProgramadoAt: turno.cierreProgramadoAt ?? null,
     };
+  }
+
+  /** Turno de sucursal y hora de cierre de una apertura de caja según el horario de la sucursal. */
+  private async programar(tx: Tx, sucursalId: number, abiertoAt: Date) {
+    const horarios = await tx.horarioTurnoSucursal.findMany({ where: { sucursalId }, select: { turno: true, inicioMinutos: true, finMinutos: true } });
+    if (!horarios.length) throw new ConflictException('La sucursal no tiene horario de turnos. Un administrador debe configurarlo en el ERP.');
+    const programado = turnoParaApertura(horarios, abiertoAt, this.timezone);
+    if (!programado) throw new ConflictException('El último turno de la sucursal ya terminó; la caja se abre en el horario del siguiente turno.');
+    return programado;
   }
 
   /** Turno abierto de la terminal, sin el efectivo esperado (el corte es a ciegas). */
@@ -101,10 +121,17 @@ export class PosCajaService {
     return { turno: turno ? this.vistaTurno(turno, cajera.id) : null };
   }
 
-  async abrir(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { uuid: string; fondoInicial: string }, requestId?: string, opciones: OpcionesDiferidas = {}) {
+  /**
+   * Abre el turno de caja con el fondo inicial y el conteo de inventario de apertura (a ciegas). El turno
+   * pertenece al turno de sucursal en curso o al siguiente del día, según el horario de la sucursal.
+   */
+  async abrir(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { uuid: string; fondoInicial: string; conteo: RenglonConteo[] }, requestId?: string, opciones: OpcionesDiferidas = {}) {
     const previo = await this.prisma.turnoCaja.findUnique({
       where: { uuid: data.uuid },
-      select: { id: true, uuid: true, terminalId: true, usuarioId: true, fondoInicial: true, abiertoAt: true, usuario: { select: { id: true, nombre: true } } },
+      select: {
+        id: true, uuid: true, terminalId: true, usuarioId: true, fondoInicial: true, abiertoAt: true, usuario: { select: { id: true, nombre: true } },
+        turnoSucursal: true, fecha: true, cierreProgramadoAt: true,
+      },
     });
     if (previo) {
       if (previo.terminalId !== terminal.id) throw new ConflictException('El identificador del turno ya existe en otra terminal');
@@ -113,13 +140,19 @@ export class PosCajaService {
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const abiertoAt = opciones.ocurridoAt ?? new Date();
+        const programado = await this.programar(tx, terminal.sucursal.id, abiertoAt);
+        const fecha = new Date(`${programado.fecha}T00:00:00.000Z`);
         const turno = await tx.turnoCaja.create({
           data: {
             uuid: data.uuid, terminalId: terminal.id, sucursalId: terminal.sucursal.id, usuarioId: cajera.id, fondoInicial: D(data.fondoInicial),
-            ...(opciones.ocurridoAt ? { abiertoAt: opciones.ocurridoAt } : {}), abiertoSinConexion: Boolean(opciones.sinConexion),
+            abiertoAt, abiertoSinConexion: Boolean(opciones.sinConexion),
+            turnoSucursal: programado.turno, fecha, cierreProgramadoAt: programado.cierreProgramadoAt,
           },
           select: { id: true },
         });
+        await registrarConteoCaja(tx, { id: turno.id, sucursalId: terminal.sucursal.id, fecha, turnoSucursal: programado.turno }, MomentoConteoInventario.APERTURA, data.conteo,
+          { at: abiertoAt, usuarioId: cajera.id, sinConexion: Boolean(opciones.sinConexion) });
         await tx.eventoAuditoria.create({ data: {
           actorUsuarioId: cajera.id, accion: 'POS_SHIFT_OPENED', ruta: '/api/pos/terminal/turnos', metodo: 'POST', resultado: 'SUCCESS', requestId,
           metadata: { turnoId: turno.id, terminalId: terminal.id },
@@ -228,11 +261,24 @@ export class PosCajaService {
    * calcula la diferencia y cierra el turno. Cortar el turno de otra persona
    * requiere autorización de administrador.
    */
-  async corteZ(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { efectivoContado: string; nota?: string; autorizacion?: AutorizacionAdminDto }, requestId?: string) {
+  async corteZ(
+    terminal: TerminalAutenticada, cajera: AuthenticatedUser,
+    data: { efectivoContado: string; nota?: string; conteo: RenglonConteo[]; autorizacion?: AutorizacionAdminDto; motivoCierreAnticipado?: string }, requestId?: string,
+  ) {
     const abierto = await this.turnoAbierto(terminal.id);
     if (!abierto) throw new NotFoundException('No hay turno abierto en esta caja');
-    const admin = abierto.usuarioId !== cajera.id ? await this.autorizar(terminal, data.autorizacion, 'corte-z-ajeno', requestId) : null;
-    return this.cerrarTurno(terminal, cajera, abierto, D(data.efectivoContado), data.nota, admin, {}, requestId);
+    const anticipado = Boolean(abierto.cierreProgramadoAt && Date.now() < abierto.cierreProgramadoAt.getTime());
+    const motivo = data.motivoCierreAnticipado?.trim() ?? '';
+    if (anticipado && (motivo.length < 3 || motivo.length > 300)) {
+      throw new BadRequestException(`El turno termina a las ${this.hora(abierto.cierreProgramadoAt!)}. Para cerrar antes escribe el motivo y pide la autorización de un administrador.`);
+    }
+    const ajeno = abierto.usuarioId !== cajera.id;
+    const admin = anticipado || ajeno ? await this.autorizar(terminal, data.autorizacion, anticipado ? 'corte-z-anticipado' : 'corte-z-ajeno', requestId) : null;
+    return this.cerrarTurno(terminal, cajera, abierto, D(data.efectivoContado), data.nota, admin, {}, requestId, data.conteo, anticipado ? motivo : null);
+  }
+
+  private hora(instante: Date): string {
+    return instante.toLocaleTimeString('es-MX', { timeZone: this.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   }
 
   /**
@@ -240,10 +286,13 @@ export class PosCajaService {
    * identifica el turno por su uuid y es idempotente. Si el turno ya se cerró con
    * el mismo conteo, devuelve ese corte. Solo la dueña del turno lo puede cerrar así.
    */
-  async corteZDiferido(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { turnoUuid: string; efectivoContado: string; nota?: string }, requestId: string | undefined, opciones: OpcionesDiferidas) {
+  async corteZDiferido(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { turnoUuid: string; efectivoContado: string; nota?: string; conteo: RenglonConteo[] }, requestId: string | undefined, opciones: OpcionesDiferidas) {
     const turno = await this.prisma.turnoCaja.findUnique({
       where: { uuid: data.turnoUuid },
-      select: { id: true, uuid: true, terminalId: true, estado: true, usuarioId: true, fondoInicial: true, abiertoAt: true, efectivoContado: true, usuario: { select: { id: true, nombre: true } } },
+      select: {
+        id: true, uuid: true, terminalId: true, estado: true, usuarioId: true, fondoInicial: true, abiertoAt: true, efectivoContado: true, usuario: { select: { id: true, nombre: true } },
+        sucursalId: true, fecha: true, turnoSucursal: true, cierreProgramadoAt: true,
+      },
     });
     if (!turno || turno.terminalId !== terminal.id) throw new ConflictException('El turno del corte no existe en esta caja');
     const contado = D(data.efectivoContado);
@@ -252,7 +301,11 @@ export class PosCajaService {
       throw new ConflictException('El turno ya se cerró con otro conteo');
     }
     if (turno.usuarioId !== cajera.id) throw new ConflictException(`El turno es de ${turno.usuario.nombre}; su corte requiere internet y autorización`);
-    return this.cerrarTurno(terminal, cajera, turno, contado, data.nota, null, opciones, requestId);
+    const cortadoAt = opciones.ocurridoAt ?? new Date();
+    if (turno.cierreProgramadoAt && cortadoAt < turno.cierreProgramadoAt) {
+      throw new ConflictException(`El turno termina a las ${this.hora(turno.cierreProgramadoAt)}; cerrar antes requiere internet y la autorización de un administrador`);
+    }
+    return this.cerrarTurno(terminal, cajera, turno, contado, data.nota, null, opciones, requestId, data.conteo, null);
   }
 
   private async reporteCerrado(turnoId: number) {
@@ -271,8 +324,10 @@ export class PosCajaService {
   }
 
   private async cerrarTurno(
-    terminal: TerminalAutenticada, cajera: AuthenticatedUser, abierto: { id: number; abiertoAt: Date; usuario: { id: number; nombre: string } },
-    contado: Prisma.Decimal, nota: string | undefined, admin: AuthenticatedUser | null, opciones: OpcionesDiferidas, requestId?: string,
+    terminal: TerminalAutenticada, cajera: AuthenticatedUser,
+    abierto: { id: number; abiertoAt: Date; usuario: { id: number; nombre: string }; sucursalId: number; fecha: Date | null; turnoSucursal: TurnoSucursal | null },
+    contado: Prisma.Decimal, nota: string | undefined, admin: AuthenticatedUser | null, opciones: OpcionesDiferidas, requestId: string | undefined,
+    conteo: RenglonConteo[], motivoAnticipado: string | null,
   ) {
     return this.prisma.$transaction(async (tx) => {
       const filas = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM "TurnoCaja" WHERE id = ${abierto.id} AND "estado" = 'ABIERTO' FOR UPDATE`;
@@ -280,16 +335,22 @@ export class PosCajaService {
       const resumen = await this.resumen(abierto.id, tx);
       const esperado = D(resumen.efectivoEsperado);
       const cerradoAt = opciones.ocurridoAt && opciones.ocurridoAt > abierto.abiertoAt ? opciones.ocurridoAt : new Date();
+      // Primero el conteo de inventario de cierre; luego el efectivo contado y el corte Z.
+      if (abierto.fecha && abierto.turnoSucursal) {
+        await registrarConteoCaja(tx, { id: abierto.id, sucursalId: abierto.sucursalId, fecha: abierto.fecha, turnoSucursal: abierto.turnoSucursal }, MomentoConteoInventario.CIERRE, conteo,
+          { at: cerradoAt, usuarioId: cajera.id, sinConexion: Boolean(opciones.sinConexion) });
+      }
       await tx.turnoCaja.update({
         where: { id: abierto.id },
         data: {
           estado: 'CERRADO', cerradoAt, cerradoPorId: cajera.id, cierreAutorizadoPorId: admin?.id ?? null, cerradoSinConexion: Boolean(opciones.sinConexion),
           efectivoEsperado: esperado, efectivoContado: contado, diferencia: contado.sub(esperado), notaCierre: nota?.trim() || null,
+          cierreAnticipado: motivoAnticipado !== null, motivoCierreAnticipado: motivoAnticipado,
         },
       });
       await tx.eventoAuditoria.create({ data: {
         actorUsuarioId: cajera.id, accion: 'POS_SHIFT_CLOSED', ruta: '/api/pos/terminal/turno/corte-z', metodo: 'POST', resultado: 'SUCCESS', requestId,
-        metadata: { turnoId: abierto.id, terminalId: terminal.id, ...(admin ? { autorizadoPorId: admin.id } : {}) },
+        metadata: { turnoId: abierto.id, terminalId: terminal.id, ...(admin ? { autorizadoPorId: admin.id } : {}), ...(motivoAnticipado !== null ? { cierreAnticipado: true } : {}) },
       } });
       await recordMutationSucceededInTransaction(tx);
       return {
@@ -366,7 +427,8 @@ export class PosCajaService {
       where: { abiertoAt: { gte: ventana.start, lt: ventana.end }, ...(sucursalId ? { sucursalId } : {}) },
       select: {
         id: true, estado: true, abiertoAt: true, cerradoAt: true, efectivoEsperado: true, efectivoContado: true, diferencia: true, notaCierre: true,
-        abiertoSinConexion: true, cerradoSinConexion: true,
+        abiertoSinConexion: true, cerradoSinConexion: true, turnoSucursal: true, cierreProgramadoAt: true, cierreAnticipado: true, motivoCierreAnticipado: true,
+        conteos: { where: { estado: { not: 'SUSTITUIDO' } }, select: { id: true, momento: true, confirmadoAt: true, corrigeReporteId: true } },
         sucursal: { select: { id: true, nombre: true } }, terminal: { select: { id: true, nombre: true } },
         usuario: { select: { id: true, nombre: true } }, cerradoPor: { select: { id: true, nombre: true } }, cierreAutorizadoPor: { select: { id: true, nombre: true } },
       },
@@ -385,6 +447,10 @@ export class PosCajaService {
         id: turno.id, estado: turno.estado, sucursal: turno.sucursal, terminal: turno.terminal, cajera: turno.usuario,
         abiertoAt: turno.abiertoAt, cerradoAt: turno.cerradoAt, cerradoPor: turno.cerradoPor, cierreAutorizadoPor: turno.cierreAutorizadoPor,
         resumen, efectivoContado: turno.efectivoContado?.toFixed(2) ?? null, diferencia: turno.diferencia?.toFixed(2) ?? null, notaCierre: turno.notaCierre,
+        // Fase 6: turno de sucursal, hora de cierre, cierre anticipado y conteos de inventario de la tablet.
+        turnoSucursal: turno.turnoSucursal, cierreProgramadoAt: turno.cierreProgramadoAt,
+        cierreAnticipado: turno.cierreAnticipado, motivoCierreAnticipado: turno.motivoCierreAnticipado,
+        conteos: turno.conteos.map((c) => ({ reporteId: c.id, momento: c.momento, confirmadoAt: c.confirmadoAt, corregido: c.corrigeReporteId !== null })),
       });
     }
     return { fecha: ventana.fecha, timezone: ventana.timezone, turnos: filas };

@@ -15,7 +15,6 @@ export class UbicacionDto {
   @Type(() => Number) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) @Max(100000) precision!: number;
 }
 
-export type LugarPresencia = { tipo: 'SUCURSAL'; sucursalId: number } | { tipo: 'PRODUCCION' };
 export type Presencia = { distanciaM: number; precisionM: number };
 type Punto = { latitud: number; longitud: number; radioMetros: number };
 type Db = Prisma.TransactionClient | PrismaClient;
@@ -36,24 +35,18 @@ export function evaluarPresencia(punto: Punto, ubicacion: UbicacionDto) {
   return { distanciaM, precisionM, radioMetros: punto.radioMetros, dentro: motivo === 'DENTRO', motivo };
 }
 
-export async function puntoDeLugar(db: Db, lugar: LugarPresencia): Promise<{ nombre: string; punto: Punto | null }> {
-  if (lugar.tipo === 'PRODUCCION') {
-    const fila = await db.ubicacionProduccion.findUnique({ where: { id: 1 } });
-    return { nombre: 'producción', punto: fila ? { latitud: Number(fila.latitud), longitud: Number(fila.longitud), radioMetros: fila.radioMetros } : null };
-  }
-  const sucursal = await db.sucursal.findUnique({ where: { id: lugar.sucursalId }, select: { nombre: true, latitud: true, longitud: true, radioMetros: true } });
-  const punto = sucursal?.latitud != null && sucursal.longitud != null
-    ? { latitud: Number(sucursal.latitud), longitud: Number(sucursal.longitud), radioMetros: sucursal.radioMetros } : null;
-  return { nombre: sucursal ? `la sucursal ${sucursal.nombre}` : 'la sucursal', punto };
+export async function puntoDeLugar(db: Db): Promise<{ nombre: string; punto: Punto | null }> {
+  const fila = await db.ubicacionProduccion.findUnique({ where: { id: 1 } });
+  return { nombre: 'producción', punto: fila ? { latitud: Number(fila.latitud), longitud: Number(fila.longitud), radioMetros: fila.radioMetros } : null };
 }
 
 /**
  * Exige que quien opera esté físicamente en el lugar. El administrador general opera desde cualquier lugar
  * (devuelve null). La decisión siempre se toma aquí, en el servidor, con la ubicación configurada.
  */
-export async function verificarPresencia(db: Db, lugar: LugarPresencia, ubicacion: UbicacionDto | undefined, actor: AuthenticatedUser): Promise<Presencia | null> {
+export async function verificarPresencia(db: Db, ubicacion: UbicacionDto | undefined, actor: AuthenticatedUser): Promise<Presencia | null> {
   if (actor.roles.includes('ADMIN_GENERAL')) return null;
-  const { nombre, punto } = await puntoDeLugar(db, lugar);
+  const { nombre, punto } = await puntoDeLugar(db);
   if (!punto) throw new ForbiddenException(`La ubicación de ${nombre} todavía no está configurada. Pide al administrador que la registre.`);
   if (!ubicacion) throw new ForbiddenException(`Necesitamos tu ubicación para confirmar que estás en ${nombre}. Activa la ubicación y vuelve a intentarlo.`);
   const resultado = evaluarPresencia(punto, ubicacion);

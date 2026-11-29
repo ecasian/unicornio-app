@@ -6,10 +6,6 @@ import { InventarioSucursalesController } from './inventario-sucursales.controll
 import { InventarioSucursalesService } from './inventario-sucursales.service.js';
 
 const service = {
-  captura: vi.fn(async () => ({ fecha: '2026-11-06', timezone: 'America/Mexico_City', sucursales: [], sabores: [] })),
-  reporte: vi.fn(async (sucursalId: number, fecha: string, turno: string) => ({ fecha, reporte: { id: 1, sucursalId, turno } })),
-  guardar: vi.fn(async (data: unknown) => data),
-  confirmar: vi.fn(async (id: number) => ({ id, estado: 'CONFIRMADO' })),
   corregir: vi.fn(async (id: number) => ({ id: id + 1, estado: 'CONFIRMADO', corrigeReporteId: id })),
   consultar: vi.fn(async (fecha: string | undefined, turno: string) => ({ fecha: fecha ?? '2026-11-06', turno, timezone: 'America/Mexico_City', sucursalesPendientes: [], sucursales: [], consolidado: [] })),
 };
@@ -34,48 +30,22 @@ describe('Inventario sucursales HTTP contract', () => {
   afterAll(async () => { await app?.close(); });
   beforeEach(() => { vi.clearAllMocks(); });
 
-  it('returns the backend operational date, captures and summary routes', async () => {
-    expect((await fetch(`${base}/captura`)).status).toBe(200);
-    expect(service.captura).toHaveBeenCalledOnce();
-    expect((await fetch(`${base}/reporte?sucursalId=3&fecha=2026-11-06&turno=MATUTINO`)).status).toBe(200);
-    expect(service.reporte).toHaveBeenCalledWith(3, '2026-11-06', 'MATUTINO', undefined, undefined, undefined);
+  it('routes the summary by shift and no longer exposes the QR capture (fase 6)', async () => {
     expect((await fetch(base)).status).toBe(400);
     expect((await fetch(`${base}?turno=MATUTINO`)).status).toBe(200);
-    expect(service.consultar).toHaveBeenCalledWith(undefined, 'MATUTINO', undefined);
-  });
-
-  it('validates ISO date, positive sucursal and decimal text without accepting negatives or duplicates', async () => {
-    const valid = { fecha: '2026-11-06', sucursalId: 3, turno: 'MATUTINO', detalles: [{ saborId: 8, litros: '0' }, { saborId: 9, litros: '2.5' }] };
-    expect((await fetch(`${base}/reportes`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(valid) })).status).toBe(200);
-    expect(service.guardar).toHaveBeenCalledOnce();
-    const invalidBodies = [
-      { fecha: '2026-11-06', sucursalId: 3, detalles: [] },
-      { ...valid, turno: 'NOCHE' },
-      { ...valid, fecha: '2026-02-30' },
-      { ...valid, sucursalId: 0 },
-      { ...valid, detalles: [{ saborId: 8, litros: '-0.5' }] },
-      { ...valid, detalles: [{ saborId: 8, litros: 0.5 }] },
-      { ...valid, detalles: [{ saborId: 8, litros: '0.0001' }] },
-      { ...valid, detalles: [{ saborId: 8, litros: '1' }, { saborId: 8, litros: '2' }] },
-    ];
-    for (const data of invalidBodies) {
-      const response = await fetch(`${base}/reportes`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-      expect(response.status).toBe(400);
-    }
-    expect(service.guardar).toHaveBeenCalledOnce();
-  });
-
-  it('requires a complete capture query and routes confirmation by report id', async () => {
-    expect((await fetch(`${base}/reporte?sucursalId=1&fecha=2026-11-06`)).status).toBe(400);
-    expect((await fetch(`${base}/reporte?sucursalId=1&fecha=2026-11-06&turno=NOCHE`)).status).toBe(400);
-    expect((await fetch(`${base}/reporte?fecha=2026-11-06`)).status).toBe(400);
-    expect((await fetch(`${base}/reportes/17/confirmacion`, { method: 'POST' })).status).toBe(201);
-    expect(service.confirmar).toHaveBeenCalledWith(17, undefined, undefined, undefined);
+    expect(service.consultar).toHaveBeenCalledWith(undefined, 'MATUTINO');
+    expect((await fetch(`${base}?turno=VESPERTINO&fecha=2026-11-06`)).status).toBe(200);
+    expect(service.consultar).toHaveBeenLastCalledWith('2026-11-06', 'VESPERTINO');
+    // Los conteos se hacen en la tablet: la captura y la confirmación web ya no existen.
+    expect((await fetch(`${base}/captura`)).status).toBe(404);
+    expect((await fetch(`${base}/reportes`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status).toBe(404);
+    expect((await fetch(`${base}/reportes/17/confirmacion`, { method: 'POST' })).status).toBe(404);
+    expect((await fetch(`${base}/cierre/abrir`, { method: 'POST' })).status).toBe(404);
   });
 
   it('validates corrections: complete decimal rows and a reason, routed by report id', async () => {
     const post = (body: unknown) => fetch(`${base}/reportes/17/correcciones`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const valid = { detalles: [{ saborId: 8, litros: '0' }, { saborId: 9, litros: '2.5' }], motivo: 'Se escaneó el QR de otra sucursal' };
+    const valid = { detalles: [{ saborId: 8, litros: '0' }, { saborId: 9, litros: '2.5' }], motivo: 'Se contó mal la cubeta de fresa' };
     expect((await post(valid)).status).toBe(201);
     expect(service.corregir).toHaveBeenCalledWith(17, valid, undefined);
     for (const body of [

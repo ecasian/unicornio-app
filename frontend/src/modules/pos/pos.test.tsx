@@ -187,7 +187,9 @@ describe('Cortes de caja', () => {
       cierreAutorizadoPor: null, notaCierre: null,
     };
     cortesRespuesta = { fecha: '2026-11-29', timezone: 'America/Mexico_City', turnos: [
-      { ...base, id: 1, estado: 'CERRADO', cajera: { id: 3, nombre: 'Ana' }, cerradoAt: '2026-11-29T20:00:00.000Z', cerradoPor: { id: 3, nombre: 'Ana' }, efectivoContado: '495.00', diferencia: '-5.00', notaCierre: 'Faltó una moneda' },
+      { ...base, id: 1, estado: 'CERRADO', cajera: { id: 3, nombre: 'Ana' }, cerradoAt: '2026-11-29T20:00:00.000Z', cerradoPor: { id: 3, nombre: 'Ana' }, efectivoContado: '495.00', diferencia: '-5.00', notaCierre: 'Faltó una moneda',
+        abiertoSinConexion: false, cerradoSinConexion: true, ventasSinConexion: 2,
+        ventasConDiferencias: [{ folio: '9-000004', diferencias: [{ tipo: 'PRECIO', detalle: 'Vaso: cobrado 50.00, vigente 55.00' }] }] },
       { ...base, id: 2, estado: 'CERRADO', cajera: { id: 4, nombre: 'Rosa' }, cerradoAt: '2026-11-29T23:00:00.000Z', cerradoPor: { id: 3, nombre: 'Ana' }, cierreAutorizadoPor: { id: 1, nombre: 'Fer' }, efectivoContado: '510.00', diferencia: '10.00' },
       { ...base, id: 3, estado: 'ABIERTO', cajera: { id: 3, nombre: 'Ana' }, cerradoAt: null, cerradoPor: null, efectivoContado: null, diferencia: null },
     ] };
@@ -197,6 +199,8 @@ describe('Cortes de caja', () => {
     expect(container.textContent).toContain('Sin corte');
     expect(container.textContent).toContain('Corte autorizado por Fer');
     expect(container.textContent).toContain('Nota del corte: Faltó una moneda');
+    expect(container.textContent).toContain('Sin internet: corte, 2 ventas');
+    expect(container.textContent).toContain('Folio 9-000004: Vaso: cobrado 50.00, vigente 55.00');
     await act(async () => { type(field('Día de los cortes'), '2026-11-28'); type(field('Sucursal de los cortes'), '2'); }); await flush();
     expect(calls.some((call) => call.url.endsWith('/pos/cortes?fecha=2026-11-28&sucursalId=2'))).toBe(true);
   });

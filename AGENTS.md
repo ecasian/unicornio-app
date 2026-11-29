@@ -180,7 +180,22 @@ administrador nunca se guarda ni se audita. El ERP consulta los cortes por día
 (`/admin/pos/cortes`, permiso `pos:manage`). La aprobación remota de cancelaciones
 queda para la vista remota de los dueños.
 
-Fases siguientes planeadas, cada una con su propio slice: operación sin internet con sincronización idempotente, descuento de inventario
+Fase 4 (autorizada): operación sin internet. La tablet guarda en una cola local
+(SQLite) toda apertura de turno, venta, movimiento de caja y corte Z, y la sube en
+orden a `POST /api/pos/terminal/sincronizacion` (máx. 50 por lote, idempotente por
+uuid; los errores de negocio se informan por operación sin cortar el lote). Las
+operaciones conservan la hora de la tablet (hasta 7 días atrás) y se marcan
+`sinConexion`. Las ventas de la cola se registran en modo tolerante: si ya no
+coinciden con el catálogo (precio, sabor, producto inactivo, regalo, folio repetido)
+se guardan tal como se cobraron con `diferencias` para revisión en el ERP; solo se
+rechazan errores de estructura. Sin la sesión de quien hizo la operación, el servidor
+la acepta solo si se hizo sin internet y esa persona entró a esa caja en los últimos
+30 días; la tablet aplica la misma regla para el PIN sin red con un verificador
+derivado en la propia tablet (no la contraseña del ERP). El corte Z sin red se
+identifica por el uuid del turno y es idempotente. Cancelaciones, corte X y cortes
+de turnos ajenos siguen requiriendo internet.
+
+Fases siguientes planeadas, cada una con su propio slice: descuento de inventario
 de sucursal en tiempo real, pedidos anticipados y vista remota para los dueños.
 Fuera del POS por ahora: facturación CFDI, integración con terminal bancaria,
 crédito a clientes y programas de lealtad.

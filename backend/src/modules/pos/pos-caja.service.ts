@@ -13,6 +13,21 @@ import { formatoFolio } from './folio.js';
 
 const D = (valor: string | number) => new Prisma.Decimal(valor);
 const PERMISO_AUTORIZAR = 'pos:autorizar';
+const MARGEN_FUTURO_MS = 5 * 60 * 1000;
+const ANTIGUEDAD_DIFERIDA_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Hora de un evento hecho en la tablet (sin internet): no futura ni de hace más de 7 días. */
+export function momentoDiferido(valor: string | Date | undefined, etiqueta: string): Date | undefined {
+  if (valor === undefined) return undefined;
+  const fecha = new Date(valor);
+  const ahora = Date.now();
+  if (Number.isNaN(fecha.getTime()) || fecha.getTime() > ahora + MARGEN_FUTURO_MS || fecha.getTime() < ahora - ANTIGUEDAD_DIFERIDA_MS) {
+    throw new BadRequestException(`La hora de ${etiqueta} no es válida; revisa la hora de la tablet`);
+  }
+  return fecha;
+}
+
+export type OpcionesDiferidas = { ocurridoAt?: Date; sinConexion?: boolean; turnoUuid?: string };
 type Tx = Prisma.TransactionClient;
 
 export type ResumenTurno = {
@@ -85,18 +100,23 @@ export class PosCajaService {
     return { turno: turno ? this.vistaTurno(turno, cajera.id) : null };
   }
 
-  async abrir(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { uuid: string; fondoInicial: string }, requestId?: string) {
-    const previo = await this.prisma.turnoCaja.findUnique({ where: { uuid: data.uuid }, select: { terminalId: true, estado: true } });
+  async abrir(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { uuid: string; fondoInicial: string }, requestId?: string, opciones: OpcionesDiferidas = {}) {
+    const previo = await this.prisma.turnoCaja.findUnique({
+      where: { uuid: data.uuid },
+      select: { id: true, uuid: true, terminalId: true, usuarioId: true, fondoInicial: true, abiertoAt: true, usuario: { select: { id: true, nombre: true } } },
+    });
     if (previo) {
       if (previo.terminalId !== terminal.id) throw new ConflictException('El identificador del turno ya existe en otra terminal');
-      const actual = await this.turnoAbierto(terminal.id);
-      if (actual?.uuid === data.uuid) return { turno: this.vistaTurno(actual, cajera.id) };
-      throw new ConflictException('Ese turno ya se cerró');
+      // Reenvío de la misma apertura (la tablet reintenta su cola): se responde la ya registrada.
+      return { turno: this.vistaTurno(previo, cajera.id), duplicado: true };
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
         const turno = await tx.turnoCaja.create({
-          data: { uuid: data.uuid, terminalId: terminal.id, sucursalId: terminal.sucursal.id, usuarioId: cajera.id, fondoInicial: D(data.fondoInicial) },
+          data: {
+            uuid: data.uuid, terminalId: terminal.id, sucursalId: terminal.sucursal.id, usuarioId: cajera.id, fondoInicial: D(data.fondoInicial),
+            ...(opciones.ocurridoAt ? { abiertoAt: opciones.ocurridoAt } : {}), abiertoSinConexion: Boolean(opciones.sinConexion),
+          },
           select: { id: true },
         });
         await tx.eventoAuditoria.create({ data: {
@@ -104,7 +124,7 @@ export class PosCajaService {
           metadata: { turnoId: turno.id, terminalId: terminal.id },
         } });
         await recordMutationSucceededInTransaction(tx);
-        return { turno: this.vistaTurno((await this.turnoAbierto(terminal.id, tx))!, cajera.id) };
+        return { turno: this.vistaTurno((await this.turnoAbierto(terminal.id, tx))!, cajera.id), duplicado: false };
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -121,6 +141,16 @@ export class PosCajaService {
     if (!filas.length) throw new ConflictException('Abre tu turno de caja antes de operar');
     const turno = await tx.turnoCaja.findUniqueOrThrow({ where: { id: filas[0].id }, select: { id: true, usuarioId: true, usuario: { select: { nombre: true } } } });
     if (turno.usuarioId !== cajeraId) throw new ConflictException(`La caja tiene abierto el turno de ${turno.usuario.nombre}; primero hay que hacer su corte`);
+    return turno;
+  }
+
+  /** Turno indicado por su uuid (operación diferida): debe ser de esta terminal, estar abierto y ser de la cajera. */
+  async turnoPorUuidBloqueado(tx: Tx, terminalId: number, uuid: string, cajeraId: number) {
+    const filas = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM "TurnoCaja" WHERE "uuid" = ${uuid}::uuid AND "terminalId" = ${terminalId} FOR UPDATE`;
+    if (!filas.length) throw new ConflictException('El turno de la operación no existe en esta caja');
+    const turno = await tx.turnoCaja.findUniqueOrThrow({ where: { id: filas[0].id }, select: { id: true, usuarioId: true, estado: true, usuario: { select: { nombre: true } } } });
+    if (turno.estado !== 'ABIERTO') throw new ConflictException('El turno de la operación ya se cerró');
+    if (turno.usuarioId !== cajeraId) throw new ConflictException(`El turno de la operación es de ${turno.usuario.nombre}`);
     return turno;
   }
 
@@ -149,7 +179,7 @@ export class PosCajaService {
     };
   }
 
-  async registrarMovimiento(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { uuid: string; tipo: TipoMovimientoCaja; monto: string; motivo: string }, requestId?: string) {
+  async registrarMovimiento(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { uuid: string; tipo: TipoMovimientoCaja; monto: string; motivo: string }, requestId?: string, opciones: OpcionesDiferidas = {}) {
     const previo = await this.prisma.movimientoCaja.findUnique({ where: { uuid: data.uuid }, include: { turno: { select: { terminalId: true } } } });
     if (previo) {
       if (previo.turno.terminalId !== terminal.id) throw new ConflictException('El identificador del movimiento ya existe en otra terminal');
@@ -158,13 +188,18 @@ export class PosCajaService {
     const monto = data.tipo === 'APERTURA_CAJON' ? D(0) : D(data.monto);
     if (data.tipo !== 'APERTURA_CAJON' && monto.lte(0)) throw new BadRequestException('El monto debe ser mayor a cero');
     return this.prisma.$transaction(async (tx) => {
-      const turno = await this.turnoPropioBloqueado(tx, terminal.id, cajera.id);
+      const turno = opciones.turnoUuid
+        ? await this.turnoPorUuidBloqueado(tx, terminal.id, opciones.turnoUuid, cajera.id)
+        : await this.turnoPropioBloqueado(tx, terminal.id, cajera.id);
       if (data.tipo === 'RETIRO') {
         const esperado = D((await this.resumen(turno.id, tx)).efectivoEsperado);
         if (monto.gt(esperado)) throw new BadRequestException('El retiro es mayor al efectivo que debería haber en la caja');
       }
       const movimiento = await tx.movimientoCaja.create({
-        data: { uuid: data.uuid, turnoId: turno.id, usuarioId: cajera.id, tipo: data.tipo, monto, motivo: data.motivo.trim() },
+        data: {
+          uuid: data.uuid, turnoId: turno.id, usuarioId: cajera.id, tipo: data.tipo, monto, motivo: data.motivo.trim(),
+          sinConexion: Boolean(opciones.sinConexion), ...(opciones.ocurridoAt ? { createdAt: opciones.ocurridoAt } : {}),
+        },
       });
       await tx.eventoAuditoria.create({ data: {
         actorUsuarioId: cajera.id, accion: data.tipo === 'APERTURA_CAJON' ? 'POS_DRAWER_OPENED' : 'POS_CASH_MOVEMENT', ruta: '/api/pos/terminal/turno/movimientos', metodo: 'POST',
@@ -196,18 +231,59 @@ export class PosCajaService {
     const abierto = await this.turnoAbierto(terminal.id);
     if (!abierto) throw new NotFoundException('No hay turno abierto en esta caja');
     const admin = abierto.usuarioId !== cajera.id ? await this.autorizar(terminal, data.autorizacion, 'corte-z-ajeno', requestId) : null;
+    return this.cerrarTurno(terminal, cajera, abierto, D(data.efectivoContado), data.nota, admin, {}, requestId);
+  }
+
+  /**
+   * Corte Z que viene de la cola de la tablet (posiblemente hecho sin internet):
+   * identifica el turno por su uuid y es idempotente. Si el turno ya se cerró con
+   * el mismo conteo, devuelve ese corte. Solo la dueña del turno lo puede cerrar así.
+   */
+  async corteZDiferido(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { turnoUuid: string; efectivoContado: string; nota?: string }, requestId: string | undefined, opciones: OpcionesDiferidas) {
+    const turno = await this.prisma.turnoCaja.findUnique({
+      where: { uuid: data.turnoUuid },
+      select: { id: true, uuid: true, terminalId: true, estado: true, usuarioId: true, fondoInicial: true, abiertoAt: true, efectivoContado: true, usuario: { select: { id: true, nombre: true } } },
+    });
+    if (!turno || turno.terminalId !== terminal.id) throw new ConflictException('El turno del corte no existe en esta caja');
     const contado = D(data.efectivoContado);
+    if (turno.estado === 'CERRADO') {
+      if (turno.efectivoContado?.equals(contado)) return { ...(await this.reporteCerrado(turno.id)), duplicado: true };
+      throw new ConflictException('El turno ya se cerró con otro conteo');
+    }
+    if (turno.usuarioId !== cajera.id) throw new ConflictException(`El turno es de ${turno.usuario.nombre}; su corte requiere internet y autorización`);
+    return this.cerrarTurno(terminal, cajera, turno, contado, data.nota, null, opciones, requestId);
+  }
+
+  private async reporteCerrado(turnoId: number) {
+    const turno = await this.prisma.turnoCaja.findUniqueOrThrow({
+      where: { id: turnoId },
+      select: {
+        id: true, abiertoAt: true, cerradoAt: true, efectivoContado: true, diferencia: true,
+        usuario: { select: { id: true, nombre: true } }, cerradoPor: { select: { id: true, nombre: true } }, cierreAutorizadoPor: { select: { nombre: true } },
+      },
+    });
+    return {
+      turno: { id: turno.id, cajera: turno.usuario, abiertoAt: turno.abiertoAt, cerradoAt: turno.cerradoAt!, cerradoPor: turno.cerradoPor! },
+      resumen: await this.resumen(turno.id), efectivoContado: turno.efectivoContado!.toFixed(2), diferencia: turno.diferencia!.toFixed(2),
+      autorizadoPor: turno.cierreAutorizadoPor?.nombre ?? null,
+    };
+  }
+
+  private async cerrarTurno(
+    terminal: TerminalAutenticada, cajera: AuthenticatedUser, abierto: { id: number; abiertoAt: Date; usuario: { id: number; nombre: string } },
+    contado: Prisma.Decimal, nota: string | undefined, admin: AuthenticatedUser | null, opciones: OpcionesDiferidas, requestId?: string,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const filas = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM "TurnoCaja" WHERE id = ${abierto.id} AND "estado" = 'ABIERTO' FOR UPDATE`;
       if (!filas.length) throw new ConflictException('El turno ya se cerró');
       const resumen = await this.resumen(abierto.id, tx);
       const esperado = D(resumen.efectivoEsperado);
-      const cerradoAt = new Date();
+      const cerradoAt = opciones.ocurridoAt && opciones.ocurridoAt > abierto.abiertoAt ? opciones.ocurridoAt : new Date();
       await tx.turnoCaja.update({
         where: { id: abierto.id },
         data: {
-          estado: 'CERRADO', cerradoAt, cerradoPorId: cajera.id, cierreAutorizadoPorId: admin?.id ?? null,
-          efectivoEsperado: esperado, efectivoContado: contado, diferencia: contado.sub(esperado), notaCierre: data.nota?.trim() || null,
+          estado: 'CERRADO', cerradoAt, cerradoPorId: cajera.id, cierreAutorizadoPorId: admin?.id ?? null, cerradoSinConexion: Boolean(opciones.sinConexion),
+          efectivoEsperado: esperado, efectivoContado: contado, diferencia: contado.sub(esperado), notaCierre: nota?.trim() || null,
         },
       });
       await tx.eventoAuditoria.create({ data: {
@@ -217,7 +293,7 @@ export class PosCajaService {
       await recordMutationSucceededInTransaction(tx);
       return {
         turno: { id: abierto.id, cajera: abierto.usuario, abiertoAt: abierto.abiertoAt, cerradoAt, cerradoPor: { id: cajera.id, nombre: cajera.nombre } },
-        resumen, efectivoContado: contado.toFixed(2), diferencia: contado.sub(esperado).toFixed(2), autorizadoPor: admin?.nombre ?? null,
+        resumen, efectivoContado: contado.toFixed(2), diferencia: contado.sub(esperado).toFixed(2), autorizadoPor: admin?.nombre ?? null, duplicado: false,
       };
     });
   }
@@ -287,6 +363,7 @@ export class PosCajaService {
       where: { abiertoAt: { gte: ventana.start, lt: ventana.end }, ...(sucursalId ? { sucursalId } : {}) },
       select: {
         id: true, estado: true, abiertoAt: true, cerradoAt: true, efectivoEsperado: true, efectivoContado: true, diferencia: true, notaCierre: true,
+        abiertoSinConexion: true, cerradoSinConexion: true,
         sucursal: { select: { id: true, nombre: true } }, terminal: { select: { id: true, nombre: true } },
         usuario: { select: { id: true, nombre: true } }, cerradoPor: { select: { id: true, nombre: true } }, cierreAutorizadoPor: { select: { id: true, nombre: true } },
       },
@@ -295,7 +372,13 @@ export class PosCajaService {
     const filas = [];
     for (const turno of turnos) {
       const resumen = await this.resumen(turno.id);
+      const [ventasSinConexion, conDiferencias] = await Promise.all([
+        this.prisma.ventaPos.count({ where: { turnoId: turno.id, sinConexion: true } }),
+        this.prisma.ventaPos.findMany({ where: { turnoId: turno.id, NOT: { diferencias: { equals: Prisma.DbNull } } }, select: { consecutivo: true, terminalId: true, diferencias: true }, orderBy: { consecutivo: 'asc' } }),
+      ]);
       filas.push({
+        abiertoSinConexion: turno.abiertoSinConexion, cerradoSinConexion: turno.cerradoSinConexion, ventasSinConexion,
+        ventasConDiferencias: conDiferencias.map((venta) => ({ folio: formatoFolio(venta.terminalId, venta.consecutivo), diferencias: venta.diferencias })),
         id: turno.id, estado: turno.estado, sucursal: turno.sucursal, terminal: turno.terminal, cajera: turno.usuario,
         abiertoAt: turno.abiertoAt, cerradoAt: turno.cerradoAt, cerradoPor: turno.cerradoPor, cierreAutorizadoPor: turno.cierreAutorizadoPor,
         resumen, efectivoContado: turno.efectivoContado?.toFixed(2) ?? null, diferencia: turno.diferencia?.toFixed(2) ?? null, notaCierre: turno.notaCierre,

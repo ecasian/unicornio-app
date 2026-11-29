@@ -12,6 +12,22 @@ import { CARGO_CAMBIO_REGALO, regalosGanados } from './promocion.js';
 const D = (valor: string | number) => new Prisma.Decimal(valor);
 const MARGEN_FUTURO_MS = 5 * 60 * 1000;
 const ANTIGUEDAD_MAXIMA_MS = 24 * 60 * 60 * 1000;
+/** Ventas hechas sin internet: se aceptan hasta 7 días después. */
+const ANTIGUEDAD_DIFERIDA_MS = 7 * 24 * 60 * 60 * 1000;
+
+export type Diferencia = { tipo: 'PRECIO' | 'PRODUCTO_INACTIVO' | 'SABOR' | 'REGALO' | 'FOLIO'; detalle: string };
+
+/**
+ * `tolerante`: la venta ya ocurrió (vino de la cola de la tablet), así que no se
+ * rechaza por cambios de catálogo: se registra tal como se cobró y se anotan las
+ * diferencias. Los errores de estructura (pagos que no suman, sabor faltante) sí se rechazan.
+ */
+type DetalleNuevo = {
+  renglon: number; productoId: number; nombreProducto: string; saborId: number | null; nombreSabor: string | null;
+  cantidad: number; precioUnitario: Prisma.Decimal; importe: Prisma.Decimal; esRegalo: boolean;
+};
+
+export type OpcionesVenta = { tolerante?: boolean; turnoUuid?: string; sinConexion?: boolean };
 
 export { formatoFolio };
 
@@ -40,7 +56,9 @@ export class PosVentasService {
     return ultima._max.consecutivo ?? 0;
   }
 
-  async registrar(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: RegistrarVentaDto, requestId?: string) {
+  async registrar(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: RegistrarVentaDto, requestId?: string, opciones: OpcionesVenta = {}) {
+    const tolerante = Boolean(opciones.tolerante);
+    const diferencias: Diferencia[] = [];
     const previa = await this.prisma.ventaPos.findUnique({ where: { uuid: data.uuid }, select: selectVenta });
     if (previa) {
       if (previa.terminalId !== terminal.id) throw new ConflictException('El identificador de la venta ya existe en otra terminal');
@@ -49,7 +67,7 @@ export class PosVentasService {
 
     const vendidaAt = new Date(data.vendidaAt);
     const ahora = Date.now();
-    if (Number.isNaN(vendidaAt.getTime()) || vendidaAt.getTime() > ahora + MARGEN_FUTURO_MS || vendidaAt.getTime() < ahora - ANTIGUEDAD_MAXIMA_MS) {
+    if (Number.isNaN(vendidaAt.getTime()) || vendidaAt.getTime() > ahora + MARGEN_FUTURO_MS || vendidaAt.getTime() < ahora - (tolerante ? ANTIGUEDAD_DIFERIDA_MS : ANTIGUEDAD_MAXIMA_MS)) {
       throw new BadRequestException('La fecha de la venta no es válida; revisa la hora de la tablet');
     }
     if (!data.renglones.length) throw new BadRequestException('La venta no tiene productos');
@@ -72,28 +90,52 @@ export class PosVentasService {
     ]);
     const productoPorId = new Map(productos.map((producto) => [producto.id, producto]));
     const saborPorId = new Map(surtido.map(({ sabor }) => [sabor.id, sabor]));
+    // En modo tolerante, los sabores fuera del surtido se registran igual (existen en el catálogo).
+    const saboresFuera = tolerante
+      ? await this.prisma.sabor.findMany({
+        where: { id: { in: data.renglones.flatMap((r) => (r.saborId !== undefined && !saborPorId.has(r.saborId) ? [r.saborId] : [])) } },
+        select: { id: true, nombre: true },
+      })
+      : [];
+    const saborFueraPorId = new Map(saboresFuera.map((sabor) => [sabor.id, sabor]));
+    const anotar = (diferencia: Diferencia, mensajeEstricto: string) => {
+      if (!tolerante) throw new ConflictException(mensajeEstricto);
+      diferencias.push(diferencia);
+    };
 
     let total = D(0);
     let unidadesQueCuentan = 0;
     let regalos = 0;
-    const detalles = data.renglones.map((renglon, index) => {
+    const detalles: DetalleNuevo[] = data.renglones.map((renglon, index) => {
       const producto = productoPorId.get(renglon.productoId);
-      if (!producto?.activo) throw new ConflictException('Un producto del ticket ya no está a la venta. Actualiza el catálogo.');
+      if (!producto) throw new BadRequestException(`El producto ${renglon.productoId} no existe`);
+      if (!producto.activo) anotar({ tipo: 'PRODUCTO_INACTIVO', detalle: producto.nombre }, 'Un producto del ticket ya no está a la venta. Actualiza el catálogo.');
       const precio = D(renglon.precioUnitario);
       let sabor: { id: number; nombre: string } | undefined;
       if (renglon.esRegalo) {
         if (renglon.saborId !== undefined) throw new BadRequestException('El regalo no lleva sabor');
         const precioRegalo = producto.regaloPredeterminado ? D(0) : producto.canjeableComoRegalo ? D(CARGO_CAMBIO_REGALO) : null;
-        if (!precioRegalo) throw new BadRequestException(`${producto.nombre} no puede darse como regalo`);
-        if (!precio.equals(precioRegalo)) throw new ConflictException('El precio del regalo no coincide. Actualiza el catálogo.');
+        if (!precioRegalo) {
+          if (!tolerante) throw new BadRequestException(`${producto.nombre} no puede darse como regalo`);
+          diferencias.push({ tipo: 'REGALO', detalle: `${producto.nombre} ya no es regalo de la promoción` });
+        } else if (!precio.equals(precioRegalo)) {
+          anotar({ tipo: 'REGALO', detalle: `${producto.nombre}: cobrado ${precio.toFixed(2)}, vigente ${precioRegalo.toFixed(2)}` }, 'El precio del regalo no coincide. Actualiza el catálogo.');
+        }
         regalos += renglon.cantidad;
       } else {
         const vigente = producto.preciosSucursal[0]?.precio ?? producto.precioBase;
-        if (!precio.equals(vigente)) throw new ConflictException(`El precio de ${producto.nombre} cambió. Actualiza el catálogo.`);
+        if (!precio.equals(vigente)) {
+          anotar({ tipo: 'PRECIO', detalle: `${producto.nombre}: cobrado ${precio.toFixed(2)}, vigente ${vigente.toFixed(2)}` }, `El precio de ${producto.nombre} cambió. Actualiza el catálogo.`);
+        }
         if (producto.requiereSabor) {
           if (renglon.saborId === undefined) throw new BadRequestException(`Elige el sabor de ${producto.nombre}`);
           sabor = saborPorId.get(renglon.saborId);
-          if (!sabor) throw new ConflictException('Un sabor del ticket ya no se vende en esta sucursal. Actualiza el catálogo.');
+          if (!sabor) {
+            if (!tolerante) throw new ConflictException('Un sabor del ticket ya no se vende en esta sucursal. Actualiza el catálogo.');
+            sabor = saborFueraPorId.get(renglon.saborId);
+            if (!sabor) throw new BadRequestException(`El sabor ${renglon.saborId} no existe`);
+            diferencias.push({ tipo: 'SABOR', detalle: `${sabor.nombre} ya no se vende en la sucursal` });
+          }
         } else if (renglon.saborId !== undefined) {
           throw new BadRequestException(`${producto.nombre} no lleva sabor`);
         }
@@ -106,7 +148,10 @@ export class PosVentasService {
         cantidad: renglon.cantidad, precioUnitario: precio, importe, esRegalo: renglon.esRegalo,
       };
     });
-    if (regalos > regalosGanados(unidadesQueCuentan)) throw new BadRequestException('El ticket tiene más regalos de los que corresponden a la promoción');
+    if (regalos > regalosGanados(unidadesQueCuentan)) {
+      if (!tolerante) throw new BadRequestException('El ticket tiene más regalos de los que corresponden a la promoción');
+      diferencias.push({ tipo: 'REGALO', detalle: `${regalos} regalos para ${unidadesQueCuentan} unidades que suman` });
+    }
     if (total.lte(0)) throw new BadRequestException('El total de la venta debe ser mayor a cero');
 
     const metodos = new Set<string>();
@@ -130,12 +175,46 @@ export class PosVentasService {
     }
     if (!pagado.equals(total)) throw new BadRequestException(`Los pagos (${pagado.toFixed(2)}) no suman el total (${total.toFixed(2)})`);
 
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        const turno = await this.caja.turnoPropioBloqueado(tx, terminal.id, cajera.id);
+    let consecutivo = data.consecutivo;
+    for (let intento = 0; ; intento += 1) {
+      try {
+        return await this.guardar(terminal, cajera, data, requestId, opciones, {
+          consecutivo, vendidaAt, total, efectivoRecibido, cambio, detalles, diferencias,
+        });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          const target = String(error.meta?.target ?? '');
+          const repetida = await this.prisma.ventaPos.findUnique({ where: { uuid: data.uuid }, select: selectVenta });
+          if (repetida?.terminalId === terminal.id) return vista(repetida, true);
+          if (target.includes('consecutivo')) {
+            const ultimo = await this.ultimoConsecutivo(terminal.id);
+            // Una venta hecha sin internet ya imprimió su folio: se registra con el siguiente libre y se anota.
+            if (tolerante && intento < 3) {
+              if (!diferencias.some((d) => d.tipo === 'FOLIO')) diferencias.push({ tipo: 'FOLIO', detalle: `Folio impreso ${formatoFolio(terminal.id, data.consecutivo)} ya existía` });
+              consecutivo = ultimo + 1;
+              continue;
+            }
+            throw new ConflictException({ message: 'El folio ya se usó en esta caja', ultimoConsecutivo: ultimo });
+          }
+        }
+        throw error;
+      }
+    }
+  }
+
+  private async guardar(
+    terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: RegistrarVentaDto, requestId: string | undefined, opciones: OpcionesVenta,
+    calculado: { consecutivo: number; vendidaAt: Date; total: Prisma.Decimal; efectivoRecibido: Prisma.Decimal | null; cambio: Prisma.Decimal; detalles: DetalleNuevo[]; diferencias: Diferencia[] },
+  ) {
+    const { consecutivo, vendidaAt, total, efectivoRecibido, cambio, detalles, diferencias } = calculado;
+    return this.prisma.$transaction(async (tx) => {
+        const turno = opciones.turnoUuid
+          ? await this.caja.turnoPorUuidBloqueado(tx, terminal.id, opciones.turnoUuid, cajera.id)
+          : await this.caja.turnoPropioBloqueado(tx, terminal.id, cajera.id);
         const venta = await tx.ventaPos.create({
           data: {
-            uuid: data.uuid, terminalId: terminal.id, sucursalId: terminal.sucursal.id, usuarioId: cajera.id, consecutivo: data.consecutivo, turnoId: turno.id,
+            uuid: data.uuid, terminalId: terminal.id, sucursalId: terminal.sucursal.id, usuarioId: cajera.id, consecutivo, turnoId: turno.id,
+            sinConexion: Boolean(opciones.sinConexion), diferencias: diferencias.length ? diferencias : Prisma.DbNull,
             vendidaAt, total, efectivoRecibido, cambio, versionCatalogo: data.versionCatalogo,
             detalles: { create: detalles },
             pagos: { create: data.pagos.map((pago) => ({ metodo: pago.metodo as MetodoPagoPos, monto: D(pago.monto) })) },
@@ -144,21 +223,10 @@ export class PosVentasService {
         });
         await tx.eventoAuditoria.create({ data: {
           actorUsuarioId: cajera.id, accion: 'POS_SALE_CREATED', ruta: '/api/pos/terminal/ventas', metodo: 'POST', resultado: 'SUCCESS', requestId,
-          metadata: { ventaId: venta.id, terminalId: terminal.id, sucursalId: terminal.sucursal.id },
+          metadata: { ventaId: venta.id, terminalId: terminal.id, sucursalId: terminal.sucursal.id, ...(opciones.sinConexion ? { sinConexion: true } : {}), ...(diferencias.length ? { diferencias: diferencias.length } : {}) },
         } });
         await recordMutationSucceededInTransaction(tx);
-        return vista(venta, false);
-      });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const target = String(error.meta?.target ?? '');
-        const repetida = await this.prisma.ventaPos.findUnique({ where: { uuid: data.uuid }, select: selectVenta });
-        if (repetida?.terminalId === terminal.id) return vista(repetida, true);
-        if (target.includes('consecutivo')) {
-          throw new ConflictException({ message: 'El folio ya se usó en esta caja', ultimoConsecutivo: await this.ultimoConsecutivo(terminal.id) });
-        }
-      }
-      throw error;
-    }
+        return { ...vista(venta, false), diferencias };
+    });
   }
 }

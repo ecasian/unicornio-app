@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { CategoriaProductoPos } from '@prisma/client';
 
 const PRECIO = /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/;
@@ -241,4 +241,83 @@ export class CancelarVentaDto {
 
   @ApiProperty({ type: AutorizacionAdminDto }) @ValidateNested() @Type(() => AutorizacionAdminDto)
   autorizacion!: AutorizacionAdminDto;
+}
+
+// ---- Fase 4: sincronización de la cola de la tablet ---------------------------
+
+const TIPOS_OPERACION = ['ABRIR_TURNO', 'MOVIMIENTO', 'VENTA', 'CORTE_Z'] as const;
+
+export class OperacionSincronizacionDto {
+  @ApiProperty({ description: 'uuid de la operación (de la venta, del turno o del movimiento)' }) @IsString() @Matches(UUID_V4)
+  uuid!: string;
+
+  @ApiProperty({ enum: TIPOS_OPERACION }) @IsIn(TIPOS_OPERACION)
+  tipo!: (typeof TIPOS_OPERACION)[number];
+
+  @ApiProperty({ description: 'Quién la hizo en la tablet' }) @IsInt() @Min(1)
+  usuarioId!: number;
+
+  @ApiProperty({ description: 'Hora del evento en la tablet' }) @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
+  ocurridoAt!: string;
+
+  @ApiProperty({ description: 'Se hizo sin internet' }) @IsBoolean()
+  sinConexion!: boolean;
+
+  @ApiProperty({ description: 'Datos según el tipo; se validan al procesar cada operación' }) @IsObject()
+  datos!: Record<string, unknown>;
+}
+
+export class SincronizarDto {
+  @ApiProperty({ type: [OperacionSincronizacionDto] }) @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => OperacionSincronizacionDto)
+  operaciones!: OperacionSincronizacionDto[];
+}
+
+export class TurnoDiferidoDto {
+  @IsString() @Matches(MONTO)
+  fondoInicial!: string;
+}
+
+export class MovimientoDiferidoDto {
+  @IsString() @Matches(UUID_V4)
+  turnoUuid!: string;
+
+  @IsIn(TIPOS_MOVIMIENTO)
+  tipo!: (typeof TIPOS_MOVIMIENTO)[number];
+
+  @IsString() @Matches(MONTO)
+  monto!: string;
+
+  @IsString() @Length(3, 200) @Matches(/\S{2,}/)
+  motivo!: string;
+}
+
+export class VentaDiferidaDto {
+  @IsString() @Matches(UUID_V4)
+  turnoUuid!: string;
+
+  @IsInt() @Min(1) @Max(99999999)
+  consecutivo!: number;
+
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
+  vendidaAt!: string;
+
+  @IsString() @Length(1, 64)
+  versionCatalogo!: string;
+
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RenglonVentaDto)
+  renglones!: RenglonVentaDto[];
+
+  @IsArray() @ArrayMaxSize(4) @ValidateNested({ each: true }) @Type(() => PagoVentaDto)
+  pagos!: PagoVentaDto[];
+}
+
+export class CorteZDiferidoDto {
+  @IsString() @Matches(UUID_V4)
+  turnoUuid!: string;
+
+  @IsString() @Matches(MONTO)
+  efectivoContado!: string;
+
+  @IsOptional() @IsString() @Length(0, 300)
+  nota?: string;
 }

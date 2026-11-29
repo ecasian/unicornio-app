@@ -59,12 +59,14 @@ describe('protección del administrador general', () => {
       usuarioInterno: { findUnique: vi.fn().mockResolvedValue({ ...lastAdmin, roles: [{ rol: { codigo: 'OPERADOR_PRODUCCION' } }] }), update: vi.fn().mockResolvedValue({ id: 2, activo: false }) },
       count: vi.fn(),
       sesion: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      sesionPos: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       eventoAuditoria: { create: vi.fn().mockResolvedValue({}) },
     };
     const { auth } = serviceWith(transaction);
 
     await expect(auth.setUserActive(2, false, 7)).resolves.toEqual({ id: 2, activo: false });
     expect(transaction.sesion.updateMany).toHaveBeenCalledWith({ where: { usuarioId: 2, revokedAt: null }, data: { revokedAt: expect.any(Date) } });
+    expect(transaction.sesionPos.updateMany).toHaveBeenCalledWith({ where: { usuarioId: 2, revokedAt: null }, data: { revokedAt: expect.any(Date) } });
     expect(transaction.eventoAuditoria.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ actorUsuarioId: 7, accion: 'USER_ACTIVE_CHANGED' }) }));
   });
 

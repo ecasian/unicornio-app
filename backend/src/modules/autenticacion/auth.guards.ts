@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { PrismaService } from '../../db/prisma.service.js';
 import { AuthService } from './auth.service.js';
-import { PUBLIC_ROUTE, REQUIRED_PERMISSION } from './auth.security.js';
+import { POS_TERMINAL_ROUTE, PUBLIC_ROUTE, REQUIRED_PERMISSION } from './auth.security.js';
 import type { AuthenticatedRequest } from './auth.security.js';
 import { setAuditActor } from './audit-transaction.js';
 
@@ -23,12 +23,18 @@ async function auditGuardDenial(prisma: PrismaService, request: AuthenticatedReq
   }
 }
 
+function isPosTerminalRoute(reflector: Reflector, context: ExecutionContext): boolean {
+  return Boolean(reflector.getAllAndOverride<string>(POS_TERMINAL_ROUTE, [context.getHandler(), context.getClass()]));
+}
+
 @Injectable()
 export class CsrfGuard implements CanActivate {
-  constructor(private readonly auth: AuthService, private readonly prisma: PrismaService) {}
+  constructor(private readonly auth: AuthService, private readonly prisma: PrismaService, private readonly reflector: Reflector = new Reflector()) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())) return true;
+    // Sin cookie no hay CSRF: la terminal POS se autentica solo por cabecera.
+    if (isPosTerminalRoute(this.reflector, context)) return true;
     try {
       await this.auth.validateCsrf(request);
     } catch (error) {
@@ -44,7 +50,7 @@ export class AuthSessionGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly auth: AuthService, private readonly prisma: PrismaService) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(PUBLIC_ROUTE, [context.getHandler(), context.getClass()]);
-    if (isPublic) return true;
+    if (isPublic || isPosTerminalRoute(this.reflector, context)) return true;
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     let authenticated: Awaited<ReturnType<AuthService['authenticate']>>;
     try {
@@ -126,6 +132,11 @@ const rules: PermissionRule[] = [
   { method: 'PUT', path: /^\/api\/ubicaciones\/produccion$/, permission: 'ubicaciones:manage' },
   { method: 'PUT', path: /^\/api\/ubicaciones\/sucursales\/\d+$/, permission: 'ubicaciones:manage' },
   { method: 'POST', path: /^\/api\/ubicaciones\/prueba$/, permission: 'ubicaciones:manage' },
+  { method: 'GET', path: /^\/api\/pos\/(terminales|productos)$/, permission: 'pos:manage' },
+  { method: 'POST', path: /^\/api\/pos\/(terminales|productos)$/, permission: 'pos:manage' },
+  { method: 'POST', path: /^\/api\/pos\/terminales\/\d+\/(codigo|revocacion)$/, permission: 'pos:manage' },
+  { method: 'PATCH', path: /^\/api\/pos\/productos\/\d+$/, permission: 'pos:manage' },
+  { method: 'PUT', path: /^\/api\/pos\/productos\/\d+\/precios-sucursal$/, permission: 'pos:manage' },
 ];
 
 export function resolveRequiredPermission(method: string, pathname: string): string | undefined {
@@ -137,7 +148,7 @@ export class PermissionsGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly prisma: PrismaService) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(PUBLIC_ROUTE, [context.getHandler(), context.getClass()]);
-    if (isPublic) return true;
+    if (isPublic || isPosTerminalRoute(this.reflector, context)) return true;
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const explicit = this.reflector.getAllAndOverride<string>(REQUIRED_PERMISSION, [context.getHandler(), context.getClass()]);
     const url = new URL(request.originalUrl, 'http://local').pathname;

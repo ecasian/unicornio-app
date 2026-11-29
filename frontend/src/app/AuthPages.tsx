@@ -25,9 +25,11 @@ const navItems = [
   { group: 'Administración', label: 'Sabores', to: '/admin/sabores', permission: 'catalogo:manage' },
   { group: 'Administración', label: 'Visitas', to: '/admin/visitas', permission: 'visitas:read' },
   { group: 'Administración', label: 'Ubicaciones', to: '/admin/ubicaciones', permission: 'ubicaciones:manage' },
+  { group: 'Punto de venta', label: 'Terminales de caja', to: '/admin/pos/terminales', permission: 'pos:manage' },
+  { group: 'Punto de venta', label: 'Productos y precios', to: '/admin/pos/productos', permission: 'pos:manage' },
 ] as const;
 
-const groups = ['Sucursales', 'Reparto', 'Producción', 'Administración'] as const;
+const groups = ['Sucursales', 'Reparto', 'Producción', 'Punto de venta', 'Administración'] as const;
 type NavigationGroup = (typeof groups)[number];
 
 function currentNavigationItem(pathname: string, permissions: string[]) {
@@ -99,6 +101,7 @@ function routePermission(path: string): string | undefined {
   if (path === '/admin/sabores') return 'catalogo:manage';
   if (path === '/admin/visitas') return 'visitas:read';
   if (path === '/admin/ubicaciones') return 'ubicaciones:manage';
+  if (path === '/admin/pos/terminales' || path === '/admin/pos/productos') return 'pos:manage';
   if (path === '/admin/usuarios') return 'usuarios:manage';
   if (path === '/admin/auditoria') return 'auditoria:read';
   return undefined;
@@ -172,7 +175,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
             const visible = navItems.filter((item) => item.group === group && user.permissions.includes(item.permission) && !(user.roles.includes('CAPTURISTA_SUCURSAL') && item.to === '/inventario-sucursales'));
             if (!visible.length) return null;
             const expanded = activeGroup === group || openGroups.has(group);
-            const groupId = `navigation-group-${group.toLowerCase()}`;
+            const groupId = `navigation-group-${group.toLowerCase().replace(/\s+/g, '-')}`;
             return <section key={group} aria-label={group} className="flex flex-col gap-1 md:min-w-fit md:flex-row md:items-start md:gap-2">
               <h2 className="hidden px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-300 md:block">{group}</h2>
               <button type="button" className="flex min-h-11 items-center justify-between rounded px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:hidden" aria-expanded={expanded} aria-controls={groupId} onClick={() => setOpenGroups((current) => {

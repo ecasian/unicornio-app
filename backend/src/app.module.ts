@@ -20,6 +20,7 @@ import { InventarioProduccionModule } from './modules/inventario-produccion/inve
 import { UbicacionesModule } from './modules/presencia/ubicaciones.module.js';
 import { TraspasosModule } from './modules/traspasos/traspasos.module.js';
 import { AuthModule } from './modules/autenticacion/auth.module.js';
+import { PosModule } from './modules/pos/pos.module.js';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { AuthModule } from './modules/autenticacion/auth.module.js';
     InventarioProduccionModule,
     TraspasosModule,
     UbicacionesModule,
+    PosModule,
   ],
 })
 export class AppModule {}

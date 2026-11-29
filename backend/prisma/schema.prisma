@@ -64,6 +64,12 @@ model UsuarioInterno {
   traspasosCancelados TraspasoSucursal[] @relation("TraspasoCanceladoPor")
   sesionesPos SesionPos[]
   ventasPos VentaPos[]
+  turnosCajaAbiertos TurnoCaja[] @relation("TurnoAbiertoPor")
+  turnosCajaCerrados TurnoCaja[] @relation("TurnoCerradoPor")
+  turnosCajaAutorizados TurnoCaja[] @relation("TurnoCierreAutorizadoPor")
+  movimientosCaja MovimientoCaja[]
+  cancelacionesSolicitadas CancelacionVentaPos[] @relation("CancelacionSolicitadaPor")
+  cancelacionesAutorizadas CancelacionVentaPos[] @relation("CancelacionAutorizadaPor")
 }
 
 model Rol {
@@ -255,6 +261,7 @@ model Sucursal {
   terminalesPos TerminalPos[]
   preciosPos PrecioProductoPosSucursal[]
   ventasPos VentaPos[]
+  turnosCaja TurnoCaja[]
   /// Datos impresos en el ticket del POS.
   direccionTicket String?
   telefonoTicket String?
@@ -687,6 +694,7 @@ model TerminalPos {
   sucursal      Sucursal    @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   sesiones      SesionPos[]
   ventas        VentaPos[]
+  turnos        TurnoCaja[]
 
   @@index([sucursalId, revocadaAt])
 }
@@ -787,7 +795,11 @@ model VentaPos {
   efectivoRecibido Decimal?          @db.Decimal(10, 2)
   cambio           Decimal           @default(0) @db.Decimal(10, 2)
   versionCatalogo  String
+  /// Turno de caja en el que se cobró (nulo solo en ventas previas a la fase de caja).
+  turnoId          Int?
   createdAt        DateTime          @default(now())
+  turno            TurnoCaja?        @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  cancelacion      CancelacionVentaPos?
   terminal         TerminalPos       @relation(fields: [terminalId], references: [id], onDelete: Restrict)
   sucursal         Sucursal          @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   usuario          UsuarioInterno    @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
@@ -795,6 +807,7 @@ model VentaPos {
   pagos            PagoVentaPos[]
 
   @@unique([terminalId, consecutivo])
+  @@index([turnoId])
   @@index([sucursalId, vendidaAt])
   @@index([usuarioId, vendidaAt])
 }
@@ -827,4 +840,81 @@ model PagoVentaPos {
   venta   VentaPos      @relation(fields: [ventaId], references: [id], onDelete: Restrict)
 
   @@id([ventaId, metodo])
+}
+
+enum EstadoTurnoCaja {
+  ABIERTO
+  CERRADO
+}
+
+/// Turno de caja de una cajera: se abre con fondo inicial y se cierra con el
+/// corte Z a ciegas (la cajera captura lo contado; el sistema calcula lo esperado).
+/// Una sola caja abierta por terminal (índice parcial SQL).
+model TurnoCaja {
+  id                 Int                   @id @default(autoincrement())
+  uuid               String                @unique @db.Uuid
+  terminalId         Int
+  sucursalId         Int
+  usuarioId          Int
+  estado             EstadoTurnoCaja       @default(ABIERTO)
+  fondoInicial       Decimal               @db.Decimal(10, 2)
+  abiertoAt          DateTime              @default(now())
+  cerradoAt          DateTime?
+  cerradoPorId       Int?
+  cierreAutorizadoPorId Int?
+  efectivoEsperado   Decimal?              @db.Decimal(10, 2)
+  efectivoContado    Decimal?              @db.Decimal(10, 2)
+  diferencia         Decimal?              @db.Decimal(10, 2)
+  notaCierre         String?
+  terminal           TerminalPos           @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  sucursal           Sucursal              @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  usuario            UsuarioInterno        @relation("TurnoAbiertoPor", fields: [usuarioId], references: [id], onDelete: Restrict)
+  cerradoPor         UsuarioInterno?       @relation("TurnoCerradoPor", fields: [cerradoPorId], references: [id], onDelete: Restrict)
+  cierreAutorizadoPor UsuarioInterno?      @relation("TurnoCierreAutorizadoPor", fields: [cierreAutorizadoPorId], references: [id], onDelete: Restrict)
+  ventas             VentaPos[]
+  movimientos        MovimientoCaja[]
+  cancelaciones      CancelacionVentaPos[]
+
+  @@index([terminalId, estado])
+  @@index([sucursalId, abiertoAt])
+}
+
+enum TipoMovimientoCaja {
+  ENTRADA
+  RETIRO
+  APERTURA_CAJON
+}
+
+/// Entrada o retiro de efectivo con motivo, o apertura del cajón sin venta.
+model MovimientoCaja {
+  id        Int                @id @default(autoincrement())
+  uuid      String             @unique @db.Uuid
+  turnoId   Int
+  usuarioId Int
+  tipo      TipoMovimientoCaja
+  monto     Decimal            @db.Decimal(10, 2)
+  motivo    String
+  createdAt DateTime           @default(now())
+  turno     TurnoCaja          @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  usuario   UsuarioInterno     @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+
+  @@index([turnoId, createdAt])
+}
+
+/// Cancelación de una venta del turno abierto, autorizada por un administrador.
+/// La venta original no se modifica; el corte descuenta lo cancelado.
+model CancelacionVentaPos {
+  id               Int            @id @default(autoincrement())
+  ventaId          Int            @unique
+  turnoId          Int
+  solicitadaPorId  Int
+  autorizadaPorId  Int
+  motivo           String
+  createdAt        DateTime       @default(now())
+  venta            VentaPos       @relation(fields: [ventaId], references: [id], onDelete: Restrict)
+  turno            TurnoCaja      @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  solicitadaPor    UsuarioInterno @relation("CancelacionSolicitadaPor", fields: [solicitadaPorId], references: [id], onDelete: Restrict)
+  autorizadaPor    UsuarioInterno @relation("CancelacionAutorizadaPor", fields: [autorizadaPorId], references: [id], onDelete: Restrict)
+
+  @@index([turnoId])
 }

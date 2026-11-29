@@ -103,6 +103,7 @@ describe('permission matrix', () => {
     ['PUT', '/api/pos/terminales/3/impresora', 'pos:manage'],
     ['GET', '/api/pos/ticket', 'pos:manage'],
     ['PUT', '/api/pos/ticket', 'pos:manage'],
+    ['GET', '/api/pos/cortes', 'pos:manage'],
   ])('maps %s %s to %s', (method, path, permission) => {
     expect(resolveRequiredPermission(method, path)).toBe(permission);
   });

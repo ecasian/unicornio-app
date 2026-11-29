@@ -182,3 +182,63 @@ export class ConfigurarTicketDto {
   @ApiProperty({ type: [DatosTicketSucursalDto] }) @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => DatosTicketSucursalDto)
   sucursales!: DatosTicketSucursalDto[];
 }
+
+// ---- Fase 3: caja -------------------------------------------------------------
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TIPOS_MOVIMIENTO = ['ENTRADA', 'RETIRO', 'APERTURA_CAJON'] as const;
+
+export class AutorizacionAdminDto {
+  @ApiProperty() @IsString() @Length(1, 120)
+  username!: string;
+
+  @ApiProperty({ description: 'Contraseña del administrador; no se guarda ni se audita' }) @IsString() @Length(1, 128)
+  password!: string;
+}
+
+export class AbrirTurnoDto {
+  @ApiProperty() @IsString() @Matches(UUID_V4)
+  uuid!: string;
+
+  @ApiProperty({ example: '500.00' }) @IsString() @Matches(MONTO)
+  fondoInicial!: string;
+}
+
+export class MovimientoCajaDto {
+  @ApiProperty() @IsString() @Matches(UUID_V4)
+  uuid!: string;
+
+  @ApiProperty({ enum: TIPOS_MOVIMIENTO }) @IsIn(TIPOS_MOVIMIENTO)
+  tipo!: (typeof TIPOS_MOVIMIENTO)[number];
+
+  @ApiProperty({ example: '300.00', description: '0 para apertura del cajón' }) @IsString() @Matches(MONTO)
+  monto!: string;
+
+  @ApiProperty({ example: 'Entrega de efectivo a Fer' }) @IsString() @Length(3, 200) @Matches(/\S{2,}/)
+  motivo!: string;
+}
+
+export class CorteXDto {
+  @ApiProperty({ type: AutorizacionAdminDto }) @ValidateNested() @Type(() => AutorizacionAdminDto)
+  autorizacion!: AutorizacionAdminDto;
+}
+
+export class CorteZDto {
+  @ApiProperty({ example: '1840.50' }) @IsString() @Matches(MONTO)
+  efectivoContado!: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(0, 300)
+  nota?: string;
+
+  @ApiPropertyOptional({ type: AutorizacionAdminDto, description: 'Obligatoria para cortar el turno de otra persona' })
+  @IsOptional() @ValidateNested() @Type(() => AutorizacionAdminDto)
+  autorizacion?: AutorizacionAdminDto;
+}
+
+export class CancelarVentaDto {
+  @ApiProperty({ example: 'El cliente cambió de opinión' }) @IsString() @Length(3, 200) @Matches(/\S{2,}/)
+  motivo!: string;
+
+  @ApiProperty({ type: AutorizacionAdminDto }) @ValidateNested() @Type(() => AutorizacionAdminDto)
+  autorizacion!: AutorizacionAdminDto;
+}

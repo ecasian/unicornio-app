@@ -44,6 +44,28 @@ export type ConfiguracionTicket = {
   sucursales: { id: number; nombre: string; activo: boolean; direccionTicket: string | null; telefonoTicket: string | null }[];
 };
 
+type Persona = { id: number; nombre: string };
+export type CorteCaja = {
+  id: number;
+  estado: 'ABIERTO' | 'CERRADO';
+  sucursal: Persona;
+  terminal: Persona;
+  cajera: Persona;
+  abiertoAt: string;
+  cerradoAt: string | null;
+  cerradoPor: Persona | null;
+  cierreAutorizadoPor: Persona | null;
+  resumen: {
+    ventas: number; totalVentas: string;
+    porMetodo: { EFECTIVO: string; TARJETA_CREDITO: string; TARJETA_DEBITO: string; TRANSFERENCIA: string };
+    cancelaciones: number; totalCancelado: string; efectivoCancelado: string;
+    entradas: string; retiros: string; aperturasCajon: number; fondoInicial: string; efectivoEsperado: string;
+  };
+  efectivoContado: string | null;
+  diferencia: string | null;
+  notaCierre: string | null;
+};
+
 const json = (method: string, body: unknown) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 export const posApi = {
@@ -53,6 +75,13 @@ export const posApi = {
   revocarTerminal: (id: number) => request<TerminalPos>(`/pos/terminales/${id}/revocacion`, { method: 'POST' }),
   configurarImpresora: (id: number, host: string | null, puerto: number) => request<TerminalPos>(`/pos/terminales/${id}/impresora`, json('PUT', { host, puerto })),
   ticket: () => request<ConfiguracionTicket>('/pos/ticket'),
+  cortes: (fecha?: string, sucursalId?: number) => {
+    const params = new URLSearchParams();
+    if (fecha) params.set('fecha', fecha);
+    if (sucursalId) params.set('sucursalId', String(sucursalId));
+    const query = params.toString();
+    return request<{ fecha: string; timezone: string; turnos: CorteCaja[] }>(`/pos/cortes${query ? `?${query}` : ''}`);
+  },
   configurarTicket: (mensaje: string, sucursales: { sucursalId: number; direccion: string; telefono: string }[]) =>
     request<ConfiguracionTicket>('/pos/ticket', json('PUT', { mensaje, sucursales })),
   productos: () => request<ProductoPos[]>('/pos/productos'),

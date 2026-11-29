@@ -1,0 +1,70 @@
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { posApi, type CorteCaja } from '../../shared/api/pos';
+import { sucursalesApi } from '../../shared/api/sucursales';
+
+const pesos = (valor: string) => `$${Number(valor).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const hora = (valor: string | null) => (valor ? new Date(valor).toLocaleTimeString('es-MX', { timeStyle: 'short' }) : '—');
+const METODOS: Array<[keyof CorteCaja['resumen']['porMetodo'], string]> = [
+  ['EFECTIVO', 'Efectivo'], ['TARJETA_CREDITO', 'Crédito'], ['TARJETA_DEBITO', 'Débito'], ['TRANSFERENCIA', 'Transferencia'],
+];
+
+function estiloDiferencia(diferencia: string | null) {
+  if (diferencia === null) return 'bg-slate-100 text-slate-700';
+  const valor = Number(diferencia);
+  if (valor < 0) return 'bg-red-100 text-red-900';
+  if (valor > 0) return 'bg-amber-100 text-amber-950';
+  return 'bg-emerald-100 text-emerald-900';
+}
+
+/** Consulta de cortes de caja del POS por día: ventas, movimientos y diferencias del corte a ciegas. */
+export function CortesPosPage() {
+  const [fecha, setFecha] = useState('');
+  const [sucursalId, setSucursalId] = useState('');
+  const sucursales = useQuery({ queryKey: ['sucursales'], queryFn: sucursalesApi.list });
+  const cortes = useQuery({ queryKey: ['pos', 'cortes', fecha, sucursalId], queryFn: () => posApi.cortes(fecha || undefined, sucursalId ? Number(sucursalId) : undefined) });
+  return <section className="mx-auto max-w-5xl space-y-5 px-4 py-6">
+    <header className="space-y-3 rounded-xl bg-white p-5 shadow-sm">
+      <h1 className="text-2xl font-bold">Cortes de caja</h1>
+      <p className="text-slate-600">Cada empleada abre su turno con fondo y lo cierra con su corte a ciegas: captura lo que contó sin ver lo esperado. La diferencia negativa es faltante; la positiva, sobrante.</p>
+      <div className="flex flex-wrap gap-3">
+        <label className="grid gap-1 text-sm">Día
+          <input type="date" aria-label="Día de los cortes" value={fecha} onChange={(event) => setFecha(event.currentTarget.value)} className="min-h-11 rounded border px-3" />
+        </label>
+        <label className="grid gap-1 text-sm">Sucursal
+          <select aria-label="Sucursal de los cortes" value={sucursalId} onChange={(event) => setSucursalId(event.currentTarget.value)} className="min-h-11 rounded border px-3">
+            <option value="">Todas</option>
+            {(sucursales.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
+          </select>
+        </label>
+      </div>
+    </header>
+    {cortes.isPending && <p role="status" className="rounded bg-white p-4">Cargando cortes…</p>}
+    {cortes.error && <p role="alert" className="rounded bg-red-100 p-4 text-red-900">{cortes.error.message}</p>}
+    {cortes.data && <p className="text-sm text-slate-600">Turnos abiertos el {cortes.data.fecha} ({cortes.data.timezone}).</p>}
+    {cortes.data && !cortes.data.turnos.length && <p className="rounded bg-white p-4 text-slate-600">No hay turnos en ese día.</p>}
+    {cortes.data?.turnos.map((turno) => <article key={turno.id} className="space-y-3 rounded-xl bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">{turno.sucursal.nombre} · {turno.cajera.nombre}</h2>
+          <p className="text-sm text-slate-600">Abrió {hora(turno.abiertoAt)} · {turno.estado === 'ABIERTO' ? 'Turno abierto' : `Cerró ${hora(turno.cerradoAt)}${turno.cerradoPor && turno.cerradoPor.id !== turno.cajera.id ? ` (cortó ${turno.cerradoPor.nombre})` : ''}`}</p>
+          {turno.cierreAutorizadoPor && <p className="text-sm text-slate-600">Corte autorizado por {turno.cierreAutorizadoPor.nombre}</p>}
+        </div>
+        <span className={`rounded-full px-3 py-1 text-sm font-bold ${estiloDiferencia(turno.diferencia)}`}>
+          {turno.diferencia === null ? 'Sin corte' : Number(turno.diferencia) === 0 ? 'Cuadró' : `${Number(turno.diferencia) < 0 ? 'Faltante' : 'Sobrante'} ${pesos(String(Math.abs(Number(turno.diferencia))))}`}
+        </span>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        <div><dt className="text-slate-500">Ventas</dt><dd className="font-bold">{turno.resumen.ventas} · {pesos(turno.resumen.totalVentas)}</dd></div>
+        {METODOS.map(([clave, etiqueta]) => <div key={clave}><dt className="text-slate-500">{etiqueta}</dt><dd className="font-bold">{pesos(turno.resumen.porMetodo[clave])}</dd></div>)}
+        <div><dt className="text-slate-500">Cancelaciones</dt><dd className="font-bold">{turno.resumen.cancelaciones} · {pesos(turno.resumen.totalCancelado)}</dd></div>
+        <div><dt className="text-slate-500">Fondo</dt><dd className="font-bold">{pesos(turno.resumen.fondoInicial)}</dd></div>
+        <div><dt className="text-slate-500">Entradas / retiros</dt><dd className="font-bold">{pesos(turno.resumen.entradas)} / {pesos(turno.resumen.retiros)}</dd></div>
+        <div><dt className="text-slate-500">Efectivo esperado</dt><dd className="font-bold">{pesos(turno.resumen.efectivoEsperado)}</dd></div>
+        <div><dt className="text-slate-500">Efectivo contado</dt><dd className="font-bold">{turno.efectivoContado === null ? '—' : pesos(turno.efectivoContado)}</dd></div>
+        <div><dt className="text-slate-500">Aperturas sin venta</dt><dd className="font-bold">{turno.resumen.aperturasCajon}</dd></div>
+      </dl>
+      {turno.notaCierre && <p className="rounded bg-slate-50 p-3 text-sm">Nota del corte: {turno.notaCierre}</p>}
+    </article>)}
+  </section>;
+}

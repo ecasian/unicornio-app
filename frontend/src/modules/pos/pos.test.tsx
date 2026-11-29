@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withCsrfMock } from '../../test-utils';
+import { CortesPosPage } from './CortesPosPage';
 import { ProductosPosPage } from './ProductosPosPage';
 import { TerminalesPosPage } from './TerminalesPosPage';
 
@@ -12,6 +13,7 @@ let root: Root;
 let calls: Array<{ url: string; init?: RequestInit }>;
 let terminales: unknown[];
 let productos: unknown[];
+let cortesRespuesta: unknown = { fecha: '2026-11-29', timezone: 'America/Mexico_City', turnos: [] };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 const flush = async () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 const button = (text: string) => [...container.querySelectorAll('button')].find((item) => item.textContent?.startsWith(text)) as HTMLButtonElement;
@@ -54,6 +56,7 @@ beforeEach(() => {
     const url = String(input); calls.push({ url, init });
     const method = init?.method ?? 'GET';
     if (url.endsWith('/sucursales')) return json(sucursales);
+    if (url.includes('/pos/cortes')) return json(cortesRespuesta);
     if (url.endsWith('/pos/ticket') && method === 'PUT') return json({ ...ticket, mensaje: JSON.parse(String(init?.body)).mensaje });
     if (url.endsWith('/pos/ticket')) return json(ticket);
     if (url.endsWith('/impresora')) return json({ ...terminalActiva, impresoraHost: '192.168.1.50', impresoraPuerto: 9100 });
@@ -172,5 +175,29 @@ describe('Productos y precios del punto de venta', () => {
     await render(<ProductosPosPage />);
     await act(async () => button('Desactivar').click()); await flush();
     expect(body('PATCH', '/pos/productos/4')).toEqual({ activo: false });
+  });
+});
+
+describe('Cortes de caja', () => {
+  it('muestra cada turno con faltante, sobrante o pendiente y filtra por día y sucursal', async () => {
+    const base = {
+      sucursal: { id: 1, nombre: 'Colibrí' }, terminal: { id: 9, nombre: 'Caja' }, abiertoAt: '2026-11-29T14:00:00.000Z',
+      resumen: { ventas: 3, totalVentas: '200.00', porMetodo: { EFECTIVO: '150.00', TARJETA_CREDITO: '50.00', TARJETA_DEBITO: '0.00', TRANSFERENCIA: '0.00' },
+        cancelaciones: 1, totalCancelado: '50.00', efectivoCancelado: '50.00', entradas: '200.00', retiros: '300.00', aperturasCajon: 1, fondoInicial: '500.00', efectivoEsperado: '500.00' },
+      cierreAutorizadoPor: null, notaCierre: null,
+    };
+    cortesRespuesta = { fecha: '2026-11-29', timezone: 'America/Mexico_City', turnos: [
+      { ...base, id: 1, estado: 'CERRADO', cajera: { id: 3, nombre: 'Ana' }, cerradoAt: '2026-11-29T20:00:00.000Z', cerradoPor: { id: 3, nombre: 'Ana' }, efectivoContado: '495.00', diferencia: '-5.00', notaCierre: 'Faltó una moneda' },
+      { ...base, id: 2, estado: 'CERRADO', cajera: { id: 4, nombre: 'Rosa' }, cerradoAt: '2026-11-29T23:00:00.000Z', cerradoPor: { id: 3, nombre: 'Ana' }, cierreAutorizadoPor: { id: 1, nombre: 'Fer' }, efectivoContado: '510.00', diferencia: '10.00' },
+      { ...base, id: 3, estado: 'ABIERTO', cajera: { id: 3, nombre: 'Ana' }, cerradoAt: null, cerradoPor: null, efectivoContado: null, diferencia: null },
+    ] };
+    await render(<CortesPosPage />);
+    expect(container.textContent).toContain('Faltante $5.00');
+    expect(container.textContent).toContain('Sobrante $10.00');
+    expect(container.textContent).toContain('Sin corte');
+    expect(container.textContent).toContain('Corte autorizado por Fer');
+    expect(container.textContent).toContain('Nota del corte: Faltó una moneda');
+    await act(async () => { type(field('Día de los cortes'), '2026-11-28'); type(field('Sucursal de los cortes'), '2'); }); await flush();
+    expect(calls.some((call) => call.url.endsWith('/pos/cortes?fecha=2026-11-28&sucursalId=2'))).toBe(true);
   });
 });

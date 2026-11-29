@@ -163,9 +163,24 @@ el cajón se abre con el pulso de la impresora al cobrar con efectivo. La lista 
 cajeras se ordena por uso de esa caja en los últimos 30 días, sin configuración.
 En esta fase la venta requiere internet; la cola sin conexión es de la fase 4.
 
-Fases siguientes planeadas, cada una con su propio slice: caja
-(apertura, movimientos, cortes, cancelaciones con clave de administrador),
-operación sin internet con sincronización idempotente, descuento de inventario
+Fase 3 (autorizada): caja. Cada cajera abre su `TurnoCaja` con fondo inicial y lo
+cierra con su corte Z a ciegas: captura el efectivo contado sin ver el esperado y
+el sistema guarda esperado, contado y diferencia. Una sola caja abierta por terminal;
+solo la dueña del turno vende y registra movimientos; cortar el turno de otra persona
+requiere autorización de administrador. Efectivo esperado = fondo + pagos en
+efectivo de ventas no canceladas + entradas − retiros. `MovimientoCaja`: entradas y
+retiros con motivo (solo motivo, sin clave; un retiro no puede exceder lo esperado)
+y apertura del cajón sin venta con motivo. El corte X (resumen sin cerrar) requiere
+administrador para no romper el conteo a ciegas. Las cancelaciones solo aplican a
+ventas del turno abierto, con motivo y usuario/contraseña de un administrador
+(permiso `pos:autorizar`) capturados en la tablet; se guardan en
+`CancelacionVentaPos` sin modificar la venta y el corte las descuenta. Turnos
+cerrados, movimientos y cancelaciones no se modifican (triggers). La contraseña del
+administrador nunca se guarda ni se audita. El ERP consulta los cortes por día
+(`/admin/pos/cortes`, permiso `pos:manage`). La aprobación remota de cancelaciones
+queda para la vista remota de los dueños.
+
+Fases siguientes planeadas, cada una con su propio slice: operación sin internet con sincronización idempotente, descuento de inventario
 de sucursal en tiempo real, pedidos anticipados y vista remota para los dueños.
 Fuera del POS por ahora: facturación CFDI, integración con terminal bancaria,
 crédito a clientes y programas de lealtad.

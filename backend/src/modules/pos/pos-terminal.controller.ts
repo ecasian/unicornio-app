@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PosTerminalRoute } from '../autenticacion/auth.security.js';
-import { EmparejarTerminalDto, IniciarSesionPosDto, RegistrarVentaDto } from './dto.js';
+import { AbrirTurnoDto, CancelarVentaDto, CorteXDto, CorteZDto, EmparejarTerminalDto, IniciarSesionPosDto, MovimientoCajaDto, RegistrarVentaDto } from './dto.js';
+import { PosCajaService } from './pos-caja.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
 import { PosVentasService } from './pos-ventas.service.js';
@@ -17,7 +18,10 @@ import type { PosRequest } from './pos-terminal.guard.js';
 @UseGuards(PosTerminalGuard)
 @Controller('pos/terminal')
 export class PosTerminalController {
-  constructor(private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService, private readonly ventas: PosVentasService) {}
+  constructor(
+    private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService,
+    private readonly ventas: PosVentasService, private readonly caja: PosCajaService,
+  ) {}
 
   @Post('emparejamiento')
   @HttpCode(200)
@@ -54,6 +58,57 @@ export class PosTerminalController {
   @ApiOperation({ summary: 'Registrar una venta cobrada (idempotente por uuid)' })
   registrarVenta(@Body() data: RegistrarVentaDto, @Req() request: PosRequest) {
     return this.ventas.registrar(request.posTerminal!, request.authUser!, data, request.auditRequestId);
+  }
+
+  @Get('turno')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Turno de caja abierto en la terminal (sin efectivo esperado)' })
+  turno(@Req() request: PosRequest) {
+    return this.caja.consultarTurno(request.posTerminal!, request.authUser!);
+  }
+
+  @Post('turnos')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Abrir turno de caja con fondo inicial (idempotente por uuid)' })
+  abrirTurno(@Body() data: AbrirTurnoDto, @Req() request: PosRequest) {
+    return this.caja.abrir(request.posTerminal!, request.authUser!, data, request.auditRequestId);
+  }
+
+  @Post('turno/movimientos')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Entrada o retiro de efectivo, o apertura del cajón sin venta' })
+  movimiento(@Body() data: MovimientoCajaDto, @Req() request: PosRequest) {
+    return this.caja.registrarMovimiento(request.posTerminal!, request.authUser!, data, request.auditRequestId);
+  }
+
+  @Post('turno/corte-x')
+  @HttpCode(200)
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Corte X (resumen sin cerrar), autorizado por un administrador' })
+  corteX(@Body() data: CorteXDto, @Req() request: PosRequest) {
+    return this.caja.corteX(request.posTerminal!, request.authUser!, data.autorizacion, request.auditRequestId);
+  }
+
+  @Post('turno/corte-z')
+  @HttpCode(200)
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Corte Z a ciegas: cierra el turno con el efectivo contado' })
+  corteZ(@Body() data: CorteZDto, @Req() request: PosRequest) {
+    return this.caja.corteZ(request.posTerminal!, request.authUser!, data, request.auditRequestId);
+  }
+
+  @Get('turno/ventas')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Ventas del turno abierto' })
+  ventasDelTurno(@Req() request: PosRequest) {
+    return this.caja.ventasDelTurno(request.posTerminal!);
+  }
+
+  @Post('ventas/:id/cancelacion')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Cancelar una venta del turno abierto con autorización de administrador' })
+  cancelarVenta(@Param('id', ParseIntPipe) id: number, @Body() data: CancelarVentaDto, @Req() request: PosRequest) {
+    return this.caja.cancelarVenta(request.posTerminal!, request.authUser!, id, data, request.auditRequestId);
   }
 
   @Post('sesiones')

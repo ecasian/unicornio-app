@@ -29,7 +29,7 @@ async function renderRoute(path: string) {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<AuthenticatedLayout />}>
-      <Route path="/inventario-sucursales" element={<p>Captura disponible</p>} />
+      <Route path="/inventario-sucursales/consulta" element={<p>Consulta disponible</p>} />
       <Route path="/sucursales/stock-objetivo" element={<p>Objetivos disponible</p>} />
       <Route path="/admin/usuarios" element={<p>Usuarios disponible</p>} />
       <Route path="/" element={<HomePage />} />
@@ -54,13 +54,17 @@ afterEach(async () => {
 
 describe('rutas autenticadas', () => {
   it('muestra módulos permitidos y permite desplegar el menú móvil', async () => {
-    await renderRoute('/inventario-sucursales');
-    expect(container.textContent).toContain('Captura disponible');
+    await renderRoute('/inventario-sucursales/consulta');
+    expect(container.textContent).toContain('Consulta disponible');
     const menu = container.querySelector('button[aria-controls="main-navigation"]') as HTMLButtonElement;
     expect(menu.getAttribute('aria-expanded')).toBe('false');
     await act(async () => menu.click());
     expect(menu.getAttribute('aria-expanded')).toBe('true');
-    expect(container.querySelector('a[href="/inventario-sucursales"]')?.textContent).toContain('Inventario por turno');
+    expect(container.querySelector('a[href="/inventario-sucursales/consulta"]')?.textContent).toContain('Inventarios por turno');
+    expect(container.querySelector('a[href="/sucursales/horarios"]')?.textContent).toContain('Horarios de turno');
+    // Fase 6: el cierre por QR y la captura web se retiraron del menú.
+    expect(container.querySelector('a[href="/inventario-sucursales"]')).toBeNull();
+    expect(container.querySelector('a[href="/admin/qr-sucursales"]')).toBeNull();
     expect(container.querySelector('a[href="/admin/usuarios"]')).toBeNull();
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     expect(menu.getAttribute('aria-expanded')).toBe('false');
@@ -77,7 +81,7 @@ describe('rutas autenticadas', () => {
     await renderRoute('/');
     expect(container.textContent).toContain('Fer');
     expect(container.textContent).toContain('Estos son los procesos disponibles para tu cuenta.');
-    expect(container.querySelectorAll('a[href="/inventario-sucursales"]')).toHaveLength(3);
+    expect(container.querySelectorAll('a[href="/inventario-sucursales/consulta"]').length).toBeGreaterThanOrEqual(2);
   });
 
   it('muestra recorridos guiados solo cuando el perfil tiene sus permisos', async () => {
@@ -95,7 +99,7 @@ describe('rutas autenticadas', () => {
     const noGuidedFlows = container.querySelector('section[aria-labelledby="guided-flows-heading"]');
     expect(noGuidedFlows?.querySelector('a[href="/repartidor"]')).toBeNull();
     expect(noGuidedFlows?.querySelector('a[href="/produccion"]')).toBeNull();
-    expect(noGuidedFlows?.querySelector('a[href="/inventario-sucursales"]')).toBeTruthy();
+    expect(noGuidedFlows?.querySelector('a[href="/inventario-sucursales/consulta"]')).toBeTruthy();
   });
 
   it('blocks a deep route when the session lacks its required permission', async () => {

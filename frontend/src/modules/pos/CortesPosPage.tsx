@@ -46,9 +46,16 @@ export function CortesPosPage() {
     {cortes.data?.turnos.map((turno) => <article key={turno.id} className="space-y-3 rounded-xl bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{turno.sucursal.nombre} · {turno.cajera.nombre}</h2>
+          <h2 className="text-lg font-bold">{turno.sucursal.nombre} · {turno.cajera.nombre}{turno.turnoSucursal ? ` · ${turno.turnoSucursal === 'MATUTINO' ? 'Matutino' : 'Vespertino'}` : ''}</h2>
           <p className="text-sm text-slate-600">Abrió {hora(turno.abiertoAt)} · {turno.estado === 'ABIERTO' ? 'Turno abierto' : `Cerró ${hora(turno.cerradoAt)}${turno.cerradoPor && turno.cerradoPor.id !== turno.cajera.id ? ` (cortó ${turno.cerradoPor.nombre})` : ''}`}</p>
-          {turno.cierreAutorizadoPor && <p className="text-sm text-slate-600">Corte autorizado por {turno.cierreAutorizadoPor.nombre}</p>}
+          {turno.cierreProgramadoAt && <p className="text-sm text-slate-600">Corte a partir de las {hora(turno.cierreProgramadoAt)}</p>}
+          {turno.cierreAnticipado
+            ? <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-sm font-semibold text-amber-950">Cerró antes de la hora: {turno.motivoCierreAnticipado}{turno.cierreAutorizadoPor ? ` · autorizó ${turno.cierreAutorizadoPor.nombre}` : ''}</p>
+            : turno.cierreAutorizadoPor && <p className="text-sm text-slate-600">Corte autorizado por {turno.cierreAutorizadoPor.nombre}</p>}
+          {turno.conteos && <p className="text-sm text-slate-600">Conteos de inventario: {[
+            turno.conteos.some((c) => c.momento === 'APERTURA') ? 'apertura' : 'sin apertura',
+            turno.conteos.some((c) => c.momento === 'CIERRE') ? 'cierre' : turno.estado === 'ABIERTO' ? 'cierre pendiente' : 'sin cierre',
+          ].join(' · ')}{turno.conteos.some((c) => c.corregido) ? ' · con corrección' : ''}</p>}
           {(turno.abiertoSinConexion || turno.cerradoSinConexion || Boolean(turno.ventasSinConexion)) && <p className="mt-1 inline-block rounded-full bg-sky-100 px-3 py-0.5 text-xs font-bold text-sky-900">
             Sin internet: {[turno.abiertoSinConexion && 'apertura', turno.cerradoSinConexion && 'corte', turno.ventasSinConexion ? `${turno.ventasSinConexion} ventas` : null].filter(Boolean).join(', ')}
           </p>}

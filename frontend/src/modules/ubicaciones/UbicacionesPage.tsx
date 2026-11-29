@@ -3,20 +3,19 @@ import { useState } from 'react';
 import { ubicacionesApi, type PruebaUbicacion, type PuntoConfigurado } from '../../shared/api/ubicaciones';
 import { leerUbicacion } from '../../shared/ubicacion';
 
-type Lugar = { key: string; sucursalId: number | null; nombre: string; punto: PuntoConfigurado };
+type Lugar = { key: string; nombre: string; punto: PuntoConfigurado };
 const COORDENADA = /^-?\d{1,3}(?:\.\d{1,6})?$/;
 
-/** El administrador fija y calibra el punto y el radio de cada sucursal y de producción. */
+/** El administrador fija y calibra el punto y el radio de producción (en las sucursales la presencia la da la tablet). */
 export function UbicacionesPage() {
   const config = useQuery({ queryKey: ['ubicaciones'], queryFn: ubicacionesApi.get });
   const lugares: Lugar[] = config.data ? [
-    { key: 'produccion', sucursalId: null, nombre: 'Producción', punto: config.data.produccion },
-    ...config.data.sucursales.map((item) => ({ key: `sucursal-${item.id}`, sucursalId: item.id, nombre: item.nombre, punto: item })),
+    { key: 'produccion', nombre: 'Producción', punto: config.data.produccion },
   ] : [];
   return <section className="mx-auto max-w-4xl space-y-5 px-4 py-6">
     <header className="rounded-xl bg-white p-5 shadow-sm">
-      <h1 className="text-2xl font-bold">Ubicaciones de sucursales y producción</h1>
-      <p className="mt-1 text-slate-600">Para cerrar turno o recibir un traspaso en sucursal, y para enviar traspasos o contar en producción, el celular debe estar dentro del radio. Los administradores generales operan desde cualquier lugar.</p>
+      <h1 className="text-2xl font-bold">Ubicación de producción</h1>
+      <p className="mt-1 text-slate-600">Para enviar traspasos o contar el inventario de producción, el celular debe estar dentro del radio. En las sucursales no se pide ubicación: la tablet emparejada a cada sucursal ya prueba que se opera ahí. Los administradores generales operan desde cualquier lugar.</p>
       <p className="mt-2 text-sm text-slate-600">Para fijar un punto, párate dentro del lugar y usa «Usar mi ubicación actual». Después usa «Probar ubicación aquí» unos días, desde el mostrador y la entrada, y ajusta el radio con esas distancias. Se rechaza cualquier lectura con precisión peor que ± {config.data?.precisionMaximaM ?? 50} m.</p>
     </header>
     {config.isPending && <p role="status" className="rounded bg-white p-4">Cargando ubicaciones…</p>}
@@ -42,7 +41,7 @@ function LugarCard({ lugar }: { lugar: Lugar }) {
   const guardar = useMutation({
     mutationFn: () => {
       const data = { latitud: Number(latitud), longitud: Number(longitud), radioMetros: Number(radio) };
-      return lugar.sucursalId ? ubicacionesApi.configurarSucursal(lugar.sucursalId, data) : ubicacionesApi.configurarProduccion(data);
+      return ubicacionesApi.configurarProduccion(data);
     },
     onSuccess: () => { setLectura(''); setPrueba(null); void client.invalidateQueries({ queryKey: ['ubicaciones'] }); },
   });
@@ -58,7 +57,7 @@ function LugarCard({ lugar }: { lugar: Lugar }) {
 
   async function probar() {
     setError(''); setPrueba(null); setLeyendo(true);
-    try { setPrueba(await ubicacionesApi.probar(lugar.sucursalId, await leerUbicacion())); }
+    try { setPrueba(await ubicacionesApi.probar(await leerUbicacion())); }
     catch (reason) { setError((reason as Error).message); } finally { setLeyendo(false); }
   }
 

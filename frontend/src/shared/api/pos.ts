@@ -76,6 +76,12 @@ export type CorteCaja = {
   cerradoSinConexion?: boolean;
   ventasSinConexion?: number;
   ventasConDiferencias?: { folio: string; diferencias: { tipo: string; detalle: string }[] }[];
+  /** Fase 6: turno de sucursal, hora de cierre, cierre anticipado y conteos de inventario de la tablet. */
+  turnoSucursal?: 'MATUTINO' | 'VESPERTINO' | null;
+  cierreProgramadoAt?: string | null;
+  cierreAnticipado?: boolean;
+  motivoCierreAnticipado?: string | null;
+  conteos?: { reporteId: number; momento: 'APERTURA' | 'CIERRE'; confirmadoAt: string | null; corregido: boolean }[];
 };
 
 const json = (method: string, body: unknown) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

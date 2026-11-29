@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useOutletContext } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authApi, type AuthUser, type InternalUser } from '../../shared/api/auth';
-import { BranchDevicesPanel } from './BranchDevicesPanel';
 import { SecretInput } from './SecretInput';
 import { repartidoresApi } from '../../shared/api/repartidores';
 
@@ -27,13 +26,10 @@ export function AdminUsersPage() {
   const [userToRemove, setUserToRemove] = useState<InternalUser | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [invitationUrl, setInvitationUrl] = useState('');
-  const [inviteMinutes, setInviteMinutes] = useState(60);
   const users = useQuery({ queryKey: ['auth', 'users'], queryFn: authApi.users });
   const allCouriers = useQuery({ queryKey: ['repartidores', 'admin-users'], queryFn: repartidoresApi.list, enabled: currentUserPermissions.includes('repartidores:read') });
   const roles = useQuery({ queryKey: ['auth', 'roles'], queryFn: authApi.roles });
   const branchAccount = form.roles.includes(captureRole);
-  const canConfigureDevices = adminGeneral && Boolean(roles.data?.some((role) => role.codigo === captureRole));
   const needsCourier = form.roles.includes('REPARTIDOR');
   const couriers = useQuery({ queryKey: ['auth', 'active-couriers'], queryFn: authApi.activeCouriers, enabled: needsCourier });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['auth', 'users'] });
@@ -41,7 +37,7 @@ export function AdminUsersPage() {
     mutationFn: () => authApi.createUser({
       nombre: form.nombre,
       username: form.username,
-      ...(branchAccount ? {} : { password: form.password }),
+      ...(form.password ? { password: form.password } : {}),
       roles: form.roles,
       ...(form.repartidorId ? { repartidorId: Number(form.repartidorId) } : {}),
     }),
@@ -68,11 +64,6 @@ export function AdminUsersPage() {
     onSuccess: (_result, variables) => { setPasswords((current) => ({ ...current, [variables.id]: '' })); setMessage('Acceso actualizado y sesiones revocadas.'); setError(''); },
     onError: (reason: Error) => { setError(reason.message); setMessage(''); },
   });
-  const invite = useMutation({
-    mutationFn: (usuarioId: number) => authApi.createInvitation(usuarioId, inviteMinutes),
-    onSuccess: ({ url }) => { setInvitationUrl(url); setError(''); },
-    onError: (reason: Error) => { setInvitationUrl(''); setError(reason.message); },
-  });
   const roleInput = (selected: string[], onChange: (next: string[]) => void, idPrefix: string) => <fieldset className="flex flex-wrap gap-3">
     <legend className="mb-1 text-sm font-medium">Roles</legend>
     {(roles.data ?? []).filter((role) => idPrefix === 'Crear' || role.codigo !== captureRole).map((role) => <label key={role.codigo} className="flex items-center gap-2 text-sm">
@@ -87,7 +78,10 @@ export function AdminUsersPage() {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Nombre<input required minLength={2} className="mt-1 block w-full rounded border px-3 py-2" value={form.nombre} onChange={(event) => setForm({ ...form, nombre: event.target.value })} /></label>
         <label className="text-sm">Usuario<input required type="text" autoComplete="off" className="mt-1 block w-full rounded border px-3 py-2" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} /></label>
-        {branchAccount ? <p className="rounded bg-fuchsia-50 p-3 text-sm">La empleada establece su PIN personal desde una invitación. Podrá cerrar turnos de cualquier sucursal activa mediante QR.</p>
+        {branchAccount ? <div className="space-y-2">
+          <SecretInput label="PIN de la tablet (6 dígitos)" pin value={form.password} onChange={(password) => setForm({ ...form, password })} />
+          <p className="rounded bg-fuchsia-50 p-3 text-sm">La empleada entra solo en la tablet de la sucursal con este PIN; no tiene acceso al ERP web. Puedes asignarlo después con «Restablecer PIN».</p>
+        </div>
           : <SecretInput label="Contraseña inicial (12 a 128 caracteres)" required value={form.password} onChange={(password) => setForm({ ...form, password })} />}
         {needsCourier && <label className="text-sm">Repartidor asignado
           <select required className="mt-1 block w-full rounded border px-3 py-2" value={form.repartidorId} onChange={(event) => setForm({ ...form, repartidorId: event.target.value })}>
@@ -109,13 +103,8 @@ export function AdminUsersPage() {
           repartidorId: nextRoles.includes('REPARTIDOR') ? form.repartidorId : '',
         });
       }, 'Crear')}
-      <button className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-60" disabled={create.isPending || !form.roles.length || (needsCourier && (!form.repartidorId || !couriers.data?.some((courier) => String(courier.id) === form.repartidorId)))}>{create.isPending ? 'Creando…' : 'Crear usuario'}</button>
+      <button className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-60" disabled={create.isPending || !form.roles.length || (branchAccount && form.password !== '' && !/^[0-9]{6}$/.test(form.password)) || (needsCourier && (!form.repartidorId || !couriers.data?.some((courier) => String(courier.id) === form.repartidorId)))}>{create.isPending ? 'Creando…' : 'Crear usuario'}</button>
     </form>
-    {canConfigureDevices && <BranchDevicesPanel />}
-    {canConfigureDevices && <label className="block text-sm">Vencimiento de nuevas invitaciones
-      <select value={inviteMinutes} onChange={(event) => setInviteMinutes(Number(event.currentTarget.value))} className="ml-2 min-h-11 rounded border px-3"><option value={15}>15 minutos</option><option value={60}>1 hora</option><option value={1440}>24 horas</option></select>
-    </label>}
-    {invitationUrl && <section className="rounded border border-amber-300 bg-amber-50 p-4" aria-label="Invitación nueva"><p className="font-semibold">Enlace de activación (visible una sola vez)</p><p className="mt-1 text-sm">Compártelo directamente con la empleada. Vence según el plazo elegido.</p><a href={invitationUrl} className="mt-2 block break-all text-sm text-fuchsia-900 underline">{invitationUrl}</a><button type="button" onClick={() => setInvitationUrl('')} className="mt-3 rounded border px-3 py-2">Ocultar enlace</button></section>}
     {message && <p role="status" className="text-sm text-green-800">{message}</p>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     {currentUserPermissions.includes('repartidores:read') && allCouriers.isPending && <p role="status">Consultando nombres y estado de las fichas vinculadas…</p>}
@@ -137,7 +126,7 @@ export function AdminUsersPage() {
             </div>
           </div>
           {user.roles.some(({ rol }) => rol.codigo === captureRole)
-            ? <div className="flex flex-wrap gap-2"><p className="text-sm">Empleada de sucursal · acceso personal por invitación</p><button type="button" disabled={invite.isPending || !user.activo} onClick={() => invite.mutate(user.id)} className="rounded border border-fuchsia-800 px-3 py-2 text-sm text-fuchsia-900">Crear invitación</button></div>
+            ? <p className="text-sm">Empleada de sucursal · entra solo en la tablet con su PIN</p>
             : roleInput(selected, (next) => setPendingRoles({ ...pendingRoles, [user.id]: next }), `Usuario ${user.username}`)}
           {pendingRoles[user.id] && <button className="rounded bg-slate-700 px-3 py-2 text-sm text-white" disabled={setUserRoles.isPending} onClick={() => setUserRoles.mutate({ id: user.id, selected })}>Guardar roles</button>}
           <div className="flex flex-col gap-2 sm:flex-row">

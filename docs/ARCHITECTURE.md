@@ -250,11 +250,25 @@ topología de staging deberá mantenerlo accesible solo desde el proxy privado.
 | --- | --- |
 | `ADMIN_GENERAL` | Todos los permisos; puede administrar usuarios y roles, y consultar auditoría. |
 | `ADMIN_SUCURSALES` | Lectura/gestión de sucursales, inventarios por turno y propuestas de abastecimiento. |
+| `CAPTURISTA_SUCURSAL` | Captura y consulta de inventario por turno de su sucursal asignada. Acceso individual con PIN en navegador autorizado. |
 | `REPARTIDOR` | Lectura de clientes, catálogo y stock objetivo de clientes; registrar visitas y existencias; solo el `Repartidor` asignado a su usuario. |
 | `OPERADOR_PRODUCCION` | Lectura/registro de Producción y YogurtBase; lectura de catálogo, sucursales, inventarios y abastecimiento aprobado. |
 
 La matriz de permisos es persistente en `Rol`, `Permiso` y `RolPermiso`; el
 backend resuelve permiso por método/ruta y deniega rutas no registradas.
+La cuenta de captura pertenece a una sola sucursal y tiene un PIN de seis dígitos.
+Un administrador autoriza el navegador de la sucursal en Cuentas y permisos.
+La credencial del navegador vence a los 90 días, se guarda por hash y es revocable.
+Cerrar sesión conserva la autorización del navegador para la siguiente persona.
+El backend comprueba la cuenta y el navegador en cada sesión de captura y aplica
+límites persistentes de intentos. Los cierres conservan turno, fecha y persona
+que confirmó. Los históricos sin autor conservan ese dato ausente.
+
+Eliminar una cuenta inactiva revoca sus sesiones, invalida su contraseña o PIN
+y libera su ficha de reparto cuando existe. La cuenta sale del listado y no
+puede reactivarse. Su identidad y nombre de usuario se conservan para auditoría
+y cierres previos, y el nombre queda reservado.
+
 Frontend oculta opciones no autorizadas, protege rutas profundas y muestra
 403. Cambiar roles, desactivar usuario o restablecer contraseña revoca sesiones
 activas. No se permite desactivar ni quitar el rol al último administrador
@@ -418,3 +432,11 @@ MVP.
 ### Transición al acceso por usuario
 
 En Cuentas y permisos, verifica el usuario asignado a cada cuenta. Un administrador puede consultar `SELECT id, nombre, username FROM "UsuarioInterno" ORDER BY id;`. Antes de retirar el acceso con correo histórico, prueba el usuario de cada administrador en una ventana privada con su contraseña actual. El límite por cuenta e IP se comparte entre los dos identificadores.
+
+### Cierre de sucursales mediante QR y cuenta personal
+
+Cada hoja imprimible contiene dos enlaces estables `/cierre/:sucursalId/:turno`, uno por turno. El enlace no contiene PIN ni credenciales. La fecha operativa se resuelve en el Backend con `BUSINESS_TIMEZONE` al abrir el cierre. Solo en desarrollo local contra `auth_rbac_audit_test`, `LOCAL_DEMO_DATE=YYYY-MM-DD` permite controlar esa fecha para pruebas; no se acepta en producción.
+
+El administrador crea una cuenta con rol `CAPTURISTA_SUCURSAL` (visible como «Empleada de sucursal») sin PIN inicial y emite una invitación con vencimiento. El token se guarda como SHA-256; la vista previa no lo consume. La activación bloquea la invitación en PostgreSQL, guarda el PIN con Argon2id, crea `EquipoPersonal` y marca la invitación como usada en una sola transacción. El navegador recibe una cookie HttpOnly, SameSite=Lax, host-only y Secure en HTTPS. Las antiguas filas `EquipoSucursal` permanecen para historial, pero ya no autorizan sesiones. Las cuentas antiguas requieren una invitación nueva.
+
+Tras iniciar sesión, `POST /api/inventario-sucursales/cierre/abrir` guarda sucursal, fecha y turno en la sesión. Las lecturas del reporte, el borrador y la confirmación de una empleada deben coincidir con ese contexto; la consulta consolidada requiere otro permiso. La confirmación guarda actor, auditoría terminal y revocación de la sesión en la misma transacción. El navegador personal sigue autorizado para otro turno. Un conflicto por cierre ya confirmado devuelve 409 y conserva el reporte original.

@@ -16,11 +16,16 @@ import { AbastecimientoSucursalesPage } from '../modules/abastecimiento-sucursal
 import { AdminUsersPage } from '../modules/auth/AdminUsersPage';
 import { AuditPage } from '../modules/auth/AuditPage';
 import { AuthenticatedLayout, HomePage, LoginPage, RouteNotFound } from './AuthPages';
+import { ActivatePage } from '../modules/auth/ActivatePage';
+import { CierreComprobantePage, CierreQrPage } from '../modules/inventario-sucursales/CierreQrPage';
+import { QrSheetsPage } from '../modules/inventario-sucursales/QrSheetsPage';
 
 export function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/activar" element={<ActivatePage />} />
+      <Route path="/cierre/comprobante" element={<CierreComprobantePage />} />
       <Route element={<AuthenticatedLayout />}>
       <Route path="/" element={<HomePage />} />
       <Route path="/repartidor" element={<RepartidorInicioPage />} />
@@ -32,7 +37,9 @@ export function AppRouter() {
       <Route path="/sucursales/stock-objetivo" element={<StockObjetivoSucursalPage />} />
       <Route path="/sucursales/propuesta-abastecimiento" element={<PropuestaAbastecimientoPage />} />
       <Route path="/inventario-sucursales" element={<CapturaInventarioPage />} />
+      <Route path="/cierre/:sucursalId/:turno" element={<CierreQrPage />} />
       <Route path="/inventario-sucursales/consulta" element={<ConsultaInventarioPage />} />
+      <Route path="/admin/qr-sucursales" element={<QrSheetsPage />} />
       <Route path="/admin/clientes" element={<ClientesPage />} />
       <Route path="/admin/clientes/:clienteId/stock-objetivo" element={<StockObjetivoPage />} />
       <Route path="/admin/repartidores" element={<RepartidoresPage />} />

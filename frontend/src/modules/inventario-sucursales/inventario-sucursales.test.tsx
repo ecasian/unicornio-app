@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withCsrfMock } from '../../test-utils';
 import { CapturaInventarioPage } from './CapturaInventarioPage';
@@ -84,6 +84,19 @@ describe('Inventario por turno de sucursales UX', () => {
     expect(container.textContent).toContain('Inventario confirmado y conservado en el historial.');
     expect(container.querySelector('a[href*="/inventario-sucursales/consulta?fecha=2026-11-06&turno=MATUTINO&sucursalId=1#inventario-sucursal-1"]')?.textContent).toContain('Consultar este inventario');
     expect((container.querySelector('input[type="number"]') as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('uses the capturist assigned branch without offering a branch selector', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter>
+      <Routes><Route element={<Outlet context={{ sucursalId: 1 }} />}><Route path="/" element={<CapturaInventarioPage />} /></Route></Routes>
+    </MemoryRouter></QueryClientProvider>));
+    await flush(); await flush();
+    expect(container.textContent).toContain('Sucursal: Centro');
+    expect(container.querySelectorAll('select')).toHaveLength(1);
+    await act(async () => setValue(container.querySelector('select') as HTMLSelectElement, 'VESPERTINO'));
+    await flush(); await flush();
+    expect(calls.some(({ url }) => url.includes('/reporte?sucursalId=1&fecha=2026-11-06&turno=VESPERTINO'))).toBe(true);
   });
 
   it('opens the selected branch inventory with the same date and shift after reload', async () => {

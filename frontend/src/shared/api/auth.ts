@@ -5,6 +5,7 @@ export type AuthUser = {
   username: string;
   nombre: string;
   repartidorId: number | null;
+  sucursalId?: number | null;
   roles: string[];
   permissions: string[];
 };
@@ -15,6 +16,7 @@ export type InternalUser = {
   username: string;
   activo: boolean;
   repartidorId: number | null;
+  sucursalId?: number | null;
   roles: { rol: { codigo: string; nombre: string } }[];
 };
 
@@ -31,6 +33,9 @@ export type AuditEvent = {
   actor: { id: number; nombre: string; username: string } | null;
 };
 
+export type BranchDevice = { id: number; sucursalId: number; sucursal: { nombre: string }; venceAt: string };
+export type PersonalDevice = { id: number; usuarioId: number; usuario: { nombre: string; username: string }; venceAt: string };
+
 export const authApi = {
   session: () => request<AuthUser>('/auth/session'),
   login: (username: string, password: string) => request<{ user: AuthUser }>('/auth/login', {
@@ -41,9 +46,21 @@ export const authApi = {
   audit: () => request<AuditEvent[]>('/auth/audit'),
   roles: () => request<Array<{ codigo: string; nombre: string }>>('/auth/roles'),
   activeCouriers: () => request<Array<{ id: number; nombre: string; activo: boolean }>>('/repartidores?activo=true'),
-  createUser: (input: { nombre: string; username: string; password: string; roles: string[]; repartidorId?: number }) => request('/auth/users', {
+  createUser: (input: { nombre: string; username: string; password?: string; roles: string[]; repartidorId?: number }) => request('/auth/users', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   }),
+  removeInactiveUser: (id: number) => request(`/auth/users/${id}`, { method: 'DELETE' }),
+  createInvitation: (usuarioId: number, venceEnMinutos: number) => request<{ url: string; venceAt: string }>('/auth/invitations', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usuarioId, venceEnMinutos }),
+  }),
+  previewInvitation: (token: string) => request<{ nombre: string; venceAt: string }>('/auth/invitations/preview', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
+  }),
+  activateInvitation: (token: string, pin: string) => request<{ username: string }>('/auth/invitations/activate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, pin }),
+  }),
+  personalDevices: () => request<PersonalDevice[]>('/auth/personal-devices'),
+  revokePersonalDevice: (id: number) => request(`/auth/personal-devices/${id}`, { method: 'DELETE' }),
   setActive: (id: number, activo: boolean) => request(`/auth/users/${id}/active`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ activo }),
   }),

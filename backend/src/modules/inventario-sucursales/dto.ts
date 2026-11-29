@@ -20,6 +20,11 @@ export class CapturaInventarioQueryDto extends FechaInventarioQueryDto {
   @IsEnum(TurnoInventarioSucursal) turno!: TurnoInventarioSucursal;
 }
 
+export class AbrirCierreDto {
+  @Type(() => Number) @IsInt() @IsPositive() sucursalId!: number;
+  @IsEnum(TurnoInventarioSucursal) turno!: TurnoInventarioSucursal;
+}
+
 export class DetalleInventarioDto {
   @Type(() => Number) @IsInt() @IsPositive() saborId!: number;
   @IsString() @Matches(/^(?:0|[1-9]\d*)(?:\.\d{1,3})?$/, { message: 'litros debe ser un decimal no negativo de hasta tres posiciones' }) litros!: string;

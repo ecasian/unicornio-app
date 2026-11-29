@@ -1,20 +1,28 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
-import { CapturaInventarioQueryDto, GuardarInventarioDto, TurnoInventarioQueryDto } from './dto.js';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query, Req } from '@nestjs/common';
+import { CurrentUser, RequirePermission } from '../auth/auth.security.js';
+import type { AuthenticatedRequest, AuthenticatedUser } from '../auth/auth.security.js';
+import { AbrirCierreDto, CapturaInventarioQueryDto, GuardarInventarioDto, TurnoInventarioQueryDto } from './dto.js';
 import { InventarioSucursalesService } from './inventario-sucursales.service.js';
 
 @Controller('inventario-sucursales')
 export class InventarioSucursalesController {
   constructor(private readonly service: InventarioSucursalesService) {}
 
-  @Get('captura') captura() { return this.service.captura(); }
-
-  @Get('reporte') reporte(@Query() query: CapturaInventarioQueryDto) {
-    return this.service.reporte(query.sucursalId, query.fecha, query.turno);
+  @Post('cierre/abrir') abrirCierre(@Body() body: AbrirCierreDto, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
+    return this.service.abrirCierre(body.sucursalId, body.turno, user, request.sessionId);
   }
 
-  @Put('reportes') guardar(@Body() data: GuardarInventarioDto) { return this.service.guardar(data); }
+  @RequirePermission('inventario-sucursales:manage')
+  @Get('captura') captura(@CurrentUser() user?: AuthenticatedUser, @Req() request?: AuthenticatedRequest) { return this.service.captura(user?.sucursalId, user, request?.sessionId); }
 
-  @Post('reportes/:id/confirmacion') confirmar(@Param('id', ParseIntPipe) id: number) { return this.service.confirmar(id); }
+  @RequirePermission('inventario-sucursales:manage')
+  @Get('reporte') reporte(@Query() query: CapturaInventarioQueryDto, @CurrentUser() user?: AuthenticatedUser, @Req() request?: AuthenticatedRequest) {
+    return this.service.reporte(query.sucursalId, query.fecha, query.turno, user?.sucursalId, user, request?.sessionId);
+  }
 
-  @Get() consultar(@Query() query: TurnoInventarioQueryDto) { return this.service.consultar(query.fecha, query.turno); }
+  @Put('reportes') guardar(@Body() data: GuardarInventarioDto, @CurrentUser() user?: AuthenticatedUser, @Req() request?: AuthenticatedRequest) { return this.service.guardar(data, user?.sucursalId, user, request?.sessionId); }
+
+  @Post('reportes/:id/confirmacion') confirmar(@Param('id', ParseIntPipe) id: number, @CurrentUser() user?: AuthenticatedUser, @Req() request?: AuthenticatedRequest) { return this.service.confirmar(id, user, request?.sessionId); }
+
+  @Get() consultar(@Query() query: TurnoInventarioQueryDto, @CurrentUser() user?: AuthenticatedUser) { return this.service.consultar(query.fecha, query.turno, user?.sucursalId); }
 }

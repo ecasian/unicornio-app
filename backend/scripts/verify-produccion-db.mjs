@@ -7,6 +7,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../dist/app.module.js';
 import { PrismaService } from '../dist/db/prisma.service.js';
+import { createVerifierSession } from './verifier-session.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 assert.ok(['localhost', '127.0.0.1', '::1'].includes(database.hostname), 'Este verificador solo permite PostgreSQL local');
@@ -15,10 +16,12 @@ const prisma = app.get(PrismaService);
 const suffix = randomUUID().slice(0, 8);
 const fixture = { clienteIds: [], repartidorId: undefined, saborId: undefined };
 
+let verifier;
 try {
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   await app.listen(0, '127.0.0.1');
+  verifier = await createVerifierSession(prisma, 'produccion');
   const port = app.getHttpServer().address().port;
   const presentations = await prisma.presentacion.findMany({ orderBy: { litrosEquivalentes: 'desc' } });
   const litro = presentations.find((item) => item.litrosEquivalentes === 1);
@@ -72,7 +75,7 @@ try {
     registros: await prisma.registroExistencias.findMany({ where: { clienteId: { in: fixture.clienteIds } } }),
   };
   const base = `http://127.0.0.1:${port}/api/produccion`;
-  const result = await globalThis.fetch(`${base}?fecha=${target}`);
+  const result = await verifier.fetch(`${base}?fecha=${target}`);
   assert.equal(result.status, 200);
   const body = await result.json();
   assert.equal(body.fecha, target);
@@ -92,16 +95,16 @@ try {
   assert.ok(!returnedOrderIds.includes(boundaryOrder.id), 'La llegada en el límite final pertenece al día siguiente');
   assert.ok(!body.tiendas.some((item) => item.clienteId === clientes[1].id), 'No debe quedar una tienda visible si su pedido de ese día fue sustituido sin reemplazo');
 
-  const nextDay = await globalThis.fetch(`${base}?fecha=2026-10-06`);
+  const nextDay = await verifier.fetch(`${base}?fecha=2026-10-06`);
   const nextDayBody = await nextDay.json();
   const nextDayFixture = nextDayBody.tiendas.filter((item) => fixture.clienteIds.includes(item.clienteId));
   assert.deepEqual(nextDayFixture.map((item) => item.pedidos.map((pedido) => pedido.pedidoProduccionId)), [[boundaryOrder.id]],
     'Solo la visita situada en el límite inicial del día siguiente aparece en esa fecha; la corrección conserva su día original');
-  const defaultDay = await globalThis.fetch(base);
+  const defaultDay = await verifier.fetch(base);
   assert.equal(defaultDay.status, 200, 'La fecha por defecto debe resolver un día local y responder');
-  const empty = await globalThis.fetch(`${base}?fecha=2099-10-07`);
+  const empty = await verifier.fetch(`${base}?fecha=2099-10-07`);
   assert.deepEqual(await empty.json(), { fecha: '2099-10-07', timezone: 'America/Mexico_City', tiendas: [], consolidado: [] });
-  assert.equal((await globalThis.fetch(`${base}?fecha=2026-02-30`)).status, 400);
+  assert.equal((await verifier.fetch(`${base}?fecha=2026-02-30`)).status, 400);
   const after = {
     pedidos: await prisma.pedidoProduccion.findMany({ where: { clienteId: { in: fixture.clienteIds } }, include: { detalles: true } }),
     registros: await prisma.registroExistencias.findMany({ where: { clienteId: { in: fixture.clienteIds } } }),
@@ -127,5 +130,6 @@ try {
     await prisma.sabor.delete({ where: { id: fixture.saborId } });
   }
   if (fixture.repartidorId) await prisma.repartidor.delete({ where: { id: fixture.repartidorId } });
+  await verifier?.close();
   await app.close();
 }

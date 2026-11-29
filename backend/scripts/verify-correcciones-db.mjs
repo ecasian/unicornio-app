@@ -8,6 +8,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../dist/app.module.js';
 import { PrismaService } from '../dist/db/prisma.service.js';
+import { createVerifierSession } from './verifier-session.mjs';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE } from '../dist/modules/stock-objetivo/stock-objetivo.service.js';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
@@ -21,10 +22,12 @@ let fixture;
 let triggerTable;
 let functionCreated = false;
 
+let verifier;
 try {
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   await app.listen(0, '127.0.0.1');
+  verifier = await createVerifierSession(prisma, 'correcciones');
   const port = app.getHttpServer().address().port;
   const presentaciones = await prisma.presentacion.findMany({ orderBy: { litrosEquivalentes: 'desc' } });
   assert.deepEqual(presentaciones.map((p) => p.litrosEquivalentes), [1, 0.5]);
@@ -39,8 +42,8 @@ try {
   const base = `http://127.0.0.1:${port}/api/clientes/${cliente.id}/registros-existencias`;
   const items = (uno, medio) => presentaciones.map((p) => ({ saborId: sabor.id, presentacionId: p.id,
     cantidad: p.litrosEquivalentes === 1 ? uno : medio }));
-  const send = (url, body) => globalThis.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const create = (existencias) => send(base, { repartidorId: repartidor.id, visitaClienteId: visita.id, existencias });
+  const send = (url, body) => verifier.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const create = (existencias, visitaClienteId = visita.id) => send(base, { repartidorId: repartidor.id, visitaClienteId, existencias });
   const correct = (id, existencias) => send(`${base}/${id}/correcciones`, { existencias });
   const expectCreated = async (response) => { const body = await response.json(); assert.equal(response.status, 201, JSON.stringify(body)); return body; };
   const order = async (id) => prisma.pedidoProduccion.findUniqueOrThrow({ where: { id }, include: { detalles: true, movimiento: true } });
@@ -73,7 +76,7 @@ try {
   assert.equal((await order(a.pedidoProduccion.id)).estado, 'SUSTITUIDO');
   assert.equal((await order(a.pedidoProduccion.id)).detalles[0].cantidadSolicitada, 1, 'Pedido histórico intacto');
   assert.equal((await prisma.registroExistencias.findUniqueOrThrow({ where: { id: a.id }, include: { detalles: true } })).detalles[0].cantidad, 9);
-  assert.equal((await globalThis.fetch(`${base}/${a.id}`).then((r) => r.json())).vigente, false);
+  assert.equal((await verifier.fetch(`${base}/${a.id}`).then((r) => r.json())).vigente, false);
   assert.equal((await correct(a.id, items(6, 6))).status, 409, 'No crear segunda rama');
 
   const c = await expectCreated(await correct(b.id, items(10, 6)));
@@ -81,7 +84,7 @@ try {
   assert.equal(c.requiereProduccion, false);
   assert.equal(c.pedidoProduccion, null);
   assert.equal((await order(b.pedidoProduccion.id)).estado, 'SUSTITUIDO');
-  assert.equal((await globalThis.fetch(`${base}/${b.id}`).then((r) => r.json())).corregidoPorRegistroExistenciasId, c.id);
+  assert.equal((await verifier.fetch(`${base}/${b.id}`).then((r) => r.json())).corregidoPorRegistroExistenciasId, c.id);
   const d = await expectCreated(await correct(c.id, items(8, 6)));
   assert.equal(d.pedidoProduccion.estado, 'VIGENTE', 'Sin pedido → pedido');
   assert.equal(d.pedidoProduccion.detalles[0].cantidadSolicitada, 2);
@@ -97,16 +100,18 @@ try {
   await assert.rejects(prisma.$executeRaw`UPDATE "RegistroExistencias" SET "corrigeRegistroExistenciasId" = ${f.id} WHERE id = ${f.id}`,
     (error) => { assert.match(String(error), /RegistroExistencias_no_autocorreccion_check/); return true; });
   const legacy = await prisma.registroExistencias.create({ data: { clienteId: cliente.id, repartidorId: repartidor.id } });
-  assert.equal((await globalThis.fetch(`${base}/${legacy.id}`)).status, 200);
+  assert.equal((await verifier.fetch(`${base}/${legacy.id}`)).status, 200);
   assert.equal((await correct(legacy.id, items(10, 6))).status, 409, 'Histórico sin visita: solo lectura');
   const legacyOrder = await prisma.pedidoProduccion.create({ data: { clienteId: cliente.id,
     repartidorId: repartidor.id, registroExistenciasId: legacy.id,
     detalles: { create: { saborId: sabor.id, presentacionId: presentaciones[0].id,
       cantidadSugerida: 1, cantidadSolicitada: 1 } } } });
   assert.equal(legacyOrder.estado, 'VIGENTE', 'Los pedidos históricos tienen el estado por defecto');
-  assert.equal((await globalThis.fetch(`${base}/${legacy.id}`).then((r) => r.json())).pedidoProduccion.estado, 'VIGENTE');
+  assert.equal((await verifier.fetch(`${base}/${legacy.id}`).then((r) => r.json())).pedidoProduccion.estado, 'VIGENTE');
 
-  const raceBase = await expectCreated(await create(items(10, 6)));
+  // Una visita admite un solo levantamiento original: la carrera parte de una llegada nueva.
+  const raceVisit = await prisma.visitaCliente.create({ data: { clienteId: cliente.id, repartidorId: repartidor.id } });
+  const raceBase = await expectCreated(await create(items(10, 6), raceVisit.id));
   let releaseLock;
   let lockReady;
   const held = new Promise((resolve) => { releaseLock = resolve; });
@@ -190,7 +195,7 @@ try {
   const recalculated = await expectCreated(await correct(raceWinner.id, items(9, 6)));
   assert.equal(recalculated.pedidoProduccion.detalles[0].cantidadSolicitada, 3,
     'La corrección calcula contra el StockObjetivo vigente, no el del snapshot original');
-  assert.equal((await globalThis.fetch(`${base}/${a.id}`)).status, 200, 'El origen histórico sigue consultable');
+  assert.equal((await verifier.fetch(`${base}/${a.id}`)).status, 200, 'El origen histórico sigue consultable');
   console.log('Correcciones verificadas en PostgreSQL local: cadena, pedidos, conflictos, concurrencia, FK/UNIQUE/CHECK y rollback.');
 } catch (error) {
   console.error(error);
@@ -213,5 +218,6 @@ try {
     await prisma.repartidor.delete({ where: { id: repartidorId } });
     await prisma.cliente.delete({ where: { id: clienteId } });
   }
+  await verifier?.close();
   await app.close();
 }

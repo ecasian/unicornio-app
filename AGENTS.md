@@ -138,7 +138,9 @@ queda fuera del surtido operativo. `StockObjetivo.cantidad = 0` sí es válido.
 Cada registro de existencias es un snapshot completo de las existencias del
 cliente en ese momento. Debe incluir todas las combinaciones operables, con
 cantidades explícitas en cero cuando corresponda. Los registros históricos
-nunca se sobrescriben.
+nunca se sobrescriben. Cada `VisitaCliente` admite un solo levantamiento
+original, con llegada del día local actual; los errores se resuelven con
+correcciones versionadas, nunca con un segundo levantamiento.
 
 ## Reposición
 

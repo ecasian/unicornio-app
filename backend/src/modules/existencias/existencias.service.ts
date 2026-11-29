@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { EstadoPedidoProduccion, TipoMovimiento, type Prisma } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import { EstadoPedidoProduccion, Prisma, TipoMovimiento } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
+import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE, StockObjetivoService } from '../stock-objetivo/stock-objetivo.service.js';
 import { CreateRegistroExistenciasDto } from './dto/create-registro-existencias.dto.js';
 import { CreateCorreccionExistenciasDto } from './dto/create-correccion-existencias.dto.js';
@@ -28,12 +30,33 @@ const registroDetails = {
   corregidoPor: { select: { id: true } },
 } satisfies Prisma.RegistroExistenciasInclude;
 
+const LEVANTAMIENTO_DUPLICADO = 'Esta visita ya tiene un levantamiento. Si hubo un error, corrígelo en lugar de registrar otro.';
+
+// El índice único parcial RegistroExistencias_visita_original_key solo puede violarse por visitaClienteId
+// al crear un levantamiento original; Prisma informa el campo, no el nombre del índice.
+function isLevantamientoDuplicado(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
+  const meta = error.meta as { modelName?: string; target?: unknown } | undefined;
+  const target = Array.isArray(meta?.target) ? meta.target : [meta?.target];
+  return meta?.modelName === 'RegistroExistencias' && (target.includes('visitaClienteId') || target.includes('RegistroExistencias_visita_original_key'));
+}
+
 @Injectable()
 export class ExistenciasService {
+  private readonly timezone: string;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly stockObjetivo: StockObjetivoService,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.timezone = config.get<string>('BUSINESS_TIMEZONE')?.trim() || DEFAULT_BUSINESS_TIMEZONE;
+    try {
+      resolveBusinessDate(undefined, this.timezone);
+    } catch {
+      throw new Error(`BUSINESS_TIMEZONE no es una zona horaria válida: ${this.timezone}`);
+    }
+  }
 
   async get(clienteId: number, id: number) {
     const registro = await this.prisma.registroExistencias.findUnique({
@@ -135,6 +158,17 @@ export class ExistenciasService {
 
   async create(clienteId: number, data: CreateRegistroExistenciasDto) {
     const keys = this.validateKeys(data.existencias);
+    try {
+      return await this.createOriginal(clienteId, data, keys);
+    } catch (error) {
+      if (isLevantamientoDuplicado(error)) {
+        throw new ConflictException(LEVANTAMIENTO_DUPLICADO);
+      }
+      throw error;
+    }
+  }
+
+  private async createOriginal(clienteId: number, data: CreateRegistroExistenciasDto, keys: string[]) {
     return this.prisma.$transaction(async (transaction) => {
       await transaction.$executeRaw`SELECT pg_advisory_xact_lock(${STOCK_OBJETIVO_LOCK_NAMESPACE}::integer, ${clienteId}::integer)`;
       const operativo = await this.lockAndGetOperativo(transaction, clienteId, data.repartidorId);
@@ -143,6 +177,18 @@ export class ExistenciasService {
       if (!visita) throw new NotFoundException('Visita no encontrada');
       if (visita.clienteId !== clienteId || visita.repartidorId !== data.repartidorId) {
         throw new BadRequestException('La visita no corresponde al cliente y repartidor seleccionados');
+      }
+      // Producción agrupa por el día local de llegada: una visita de otro día enviaría el pedido a una fecha ya consultada.
+      const hoy = resolveBusinessDate(undefined, this.timezone, new Date(), 'today');
+      if (visita.llegadaAt < hoy.start || visita.llegadaAt >= hoy.end) {
+        throw new ConflictException('La llegada no es de hoy. Registra una nueva llegada antes del levantamiento.');
+      }
+      // El advisory lock por cliente serializa esta comprobación; el índice único parcial es la última defensa.
+      const existente = await transaction.registroExistencias.findFirst({
+        where: { visitaClienteId: visita.id, corrigeRegistroExistenciasId: null }, select: { id: true },
+      });
+      if (existente) {
+        throw new ConflictException(LEVANTAMIENTO_DUPLICADO);
       }
       const expected = new Set(operativo.map((item) => `${item.saborId}:${item.presentacionId}`));
       if (keys.length !== expected.size || keys.some((key) => !expected.has(key))) {

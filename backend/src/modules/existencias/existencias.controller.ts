@@ -14,6 +14,7 @@ export class ExistenciasController {
   @ApiOperation({ summary: 'Guardar existencias y generar automáticamente un pedido cuando haya faltantes' })
   @ApiCreatedResponse({ type: RegistroExistenciasResponseDto })
   @ApiBadRequestResponse({ description: 'Visita inconsistente, captura incompleta, surtido cambiado o catálogo inactivo' })
+  @ApiConflictResponse({ description: 'La visita ya tiene un levantamiento o su llegada no es del día local' })
   @ApiNotFoundResponse({ description: 'Cliente, repartidor o visita no encontrado' })
   create(@Param('clienteId', ParseIntPipe) clienteId: number, @Body() data: CreateRegistroExistenciasDto) {
     return this.existencias.create(clienteId, data);

@@ -1,4 +1,6 @@
 import { Module, ValidationPipe, type INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { NestFactory } from '@nestjs/core';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -27,6 +29,7 @@ let failMovement: boolean;
 let failPedido: boolean;
 let failDetallePedido: boolean;
 let failPedidoMovement: boolean;
+let failUniqueVisit: boolean;
 let transactionCalls: number;
 
 const expanded = (row: { saborId: number; presentacionId: number; cantidad: number }) => ({
@@ -38,13 +41,22 @@ const repository = {
   cliente: { findUnique: async ({ where }: { where: { id: number } }) => where.id === 1 ? cliente : null },
   repartidor: { findUnique: async ({ where }: { where: { id: number } }) => where.id === 2 ? repartidor : null },
   visitaCliente: { findUnique: async ({ where }: { where: { id: number } }) => where.id === 10
-    ? { id: 10, clienteId: 1, repartidorId: 2 }
-    : where.id === 11 ? { id: 11, clienteId: 9, repartidorId: 2 }
-      : where.id === 12 ? { id: 12, clienteId: 1, repartidorId: 9 } : null },
+    ? { id: 10, clienteId: 1, repartidorId: 2, llegadaAt: new Date() }
+    : where.id === 11 ? { id: 11, clienteId: 9, repartidorId: 2, llegadaAt: new Date() }
+      : where.id === 12 ? { id: 12, clienteId: 1, repartidorId: 9, llegadaAt: new Date() }
+        : where.id === 13 ? { id: 13, clienteId: 1, repartidorId: 2, llegadaAt: new Date(Date.now() - 2 * 86_400_000) } : null },
   saborPresentacion: { findMany: async () => relations.filter((item) => item.habilitada) },
   stockObjetivo: { findMany: async ({ where }: { where: { clienteId: number } }) => where.clienteId === 1 ? stock.map(expanded) : [] },
   registroExistencias: {
+    findFirst: async ({ where }: { where: { visitaClienteId: number; corrigeRegistroExistenciasId: null } }) =>
+      registros.find((row) => row.visitaClienteId === where.visitaClienteId
+        && !(row as Registro & { corrigeRegistroExistenciasId?: number }).corrigeRegistroExistenciasId) ?? null,
     create: async ({ data }: { data: { clienteId: number; repartidorId: number; visitaClienteId: number; createdAt: Date; detalles: { create: Detail[] } } }) => {
+      if (failUniqueVisit) {
+        throw new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002', clientVersion: 'test', meta: { modelName: 'RegistroExistencias', target: ['visitaClienteId'] },
+        });
+      }
       const row = { id: registros.length + 1, clienteId: data.clienteId, repartidorId: data.repartidorId,
         visitaClienteId: data.visitaClienteId, createdAt: data.createdAt, detalles: data.detalles.create };
       registros.push(row);
@@ -99,6 +111,7 @@ const repository = {
 class ExistenciasHttpTestModule {}
 Module({ controllers: [ExistenciasController], providers: [
   ExistenciasService, StockObjetivoService, { provide: PrismaService, useValue: repository },
+  { provide: ConfigService, useValue: new ConfigService({ BUSINESS_TIMEZONE: 'America/Mexico_City' }) },
 ] })(ExistenciasHttpTestModule);
 
 describe('RegistroExistencias HTTP', () => {
@@ -121,7 +134,7 @@ describe('RegistroExistencias HTTP', () => {
     cliente.activo = true; cliente.manejaMedioLitro = true; repartidor.activo = true; sabor.activo = true;
     relations.forEach((item) => { item.habilitada = true; });
     stock = [item(4, 0), item(5, 6)]; registros = []; movimientos = []; pedidos = [];
-    failMovement = false; failPedido = false; failDetallePedido = false; failPedidoMovement = false; transactionCalls = 0;
+    failMovement = false; failPedido = false; failDetallePedido = false; failPedidoMovement = false; failUniqueVisit = false; transactionCalls = 0;
   });
 
   it('creates a complete immutable snapshot with explicit zeros and one automatic movement', async () => {
@@ -155,6 +168,33 @@ describe('RegistroExistencias HTTP', () => {
     const historical = await fetch(`${base}/1/registros-existencias/1`);
     expect(historical.status).toBe(200);
     expect(await historical.json()).toMatchObject({ visitaClienteId: null });
+  });
+
+  it('rejects a second original snapshot for the same visit without creating another order', async () => {
+    stock = [item(4, 10), item(5, 4)];
+    expect((await post([item(4, 0), item(5, 0)])).status).toBe(201);
+    const retry = await post([item(4, 0), item(5, 0)]);
+    expect(retry.status).toBe(409);
+    expect((await retry.json()).message).toContain('ya tiene un levantamiento');
+    expect(registros).toHaveLength(1);
+    expect(pedidos).toHaveLength(1);
+    expect(movimientos).toHaveLength(2);
+  });
+
+  it('maps a concurrent unique-index violation on the visit to 409', async () => {
+    failUniqueVisit = true;
+    const response = await post([item(4, 0), item(5, 0)]);
+    expect(response.status).toBe(409);
+    expect((await response.json()).message).toContain('ya tiene un levantamiento');
+    expect(registros).toHaveLength(0);
+  });
+
+  it('rejects a visit whose arrival is not from the current local day', async () => {
+    const response = await post([item(4, 0), item(5, 0)], 2, 1, 13);
+    expect(response.status).toBe(409);
+    expect((await response.json()).message).toContain('no es de hoy');
+    expect(registros).toHaveLength(0);
+    expect(pedidos).toHaveLength(0);
   });
 
   it('rejects missing, extra and duplicate combinations without persisting a snapshot', async () => {

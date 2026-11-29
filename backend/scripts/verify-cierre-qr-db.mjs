@@ -4,9 +4,9 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { URL } from 'node:url';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../dist/db/prisma.service.js';
-import { AuthService } from '../dist/modules/auth/auth.service.js';
+import { AuthService } from '../dist/modules/autenticacion/auth.service.js';
 import { InventarioSucursalesService } from '../dist/modules/inventario-sucursales/inventario-sucursales.service.js';
-import { runWithAuditRequestContext } from '../dist/modules/auth/audit-transaction.js';
+import { runWithAuditRequestContext } from '../dist/modules/autenticacion/audit-transaction.js';
 
 const url = new URL(process.env.DATABASE_URL ?? '');
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.pathname !== '/auth_rbac_audit_test' || url.search || url.hash || url.username === '') {

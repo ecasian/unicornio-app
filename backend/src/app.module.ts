@@ -16,7 +16,7 @@ import { InventarioSucursalesModule } from './modules/inventario-sucursales/inve
 import { StockObjetivoSucursalesModule } from './modules/stock-objetivo-sucursales/stock-objetivo-sucursales.module.js';
 import { PropuestaAbastecimientoModule } from './modules/propuesta-abastecimiento/propuesta-abastecimiento.module.js';
 import { AbastecimientoSucursalesModule } from './modules/abastecimiento-sucursales/abastecimiento-sucursales.module.js';
-import { AuthModule } from './modules/auth/auth.module.js';
+import { AuthModule } from './modules/autenticacion/auth.module.js';
 
 @Module({
   imports: [

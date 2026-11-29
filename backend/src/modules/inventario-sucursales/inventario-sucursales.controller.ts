@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query, Req } from '@nestjs/common';
-import { CurrentUser, RequirePermission } from '../auth/auth.security.js';
-import type { AuthenticatedRequest, AuthenticatedUser } from '../auth/auth.security.js';
+import { CurrentUser, RequirePermission } from '../autenticacion/auth.security.js';
+import type { AuthenticatedRequest, AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { AbrirCierreDto, CapturaInventarioQueryDto, GuardarInventarioDto, TurnoInventarioQueryDto } from './dto.js';
 import { InventarioSucursalesService } from './inventario-sucursales.service.js';
 

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { ConfigService } from '@nestjs/config';
 import { EstadoPropuestaAbastecimiento, Prisma } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
-import { recordMutationSucceededInTransaction } from '../auth/audit-transaction.js';
+import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { loadPropuestaSources, propuestaObsoleta } from './propuesta-abastecimiento.source.js';
 

@@ -5,8 +5,8 @@ import { RepartidoresService } from './repartidores.service.js';
 import { CreateRepartidorDto } from './dto/create-repartidor.dto.js';
 import { UpdateRepartidorDto } from './dto/update-repartidor.dto.js';
 import { RepartidorResponseDto } from './dto/repartidor-response.dto.js';
-import { CurrentUser } from '../auth/auth.security.js';
-import type { AuthenticatedUser } from '../auth/auth.security.js';
+import { CurrentUser } from '../autenticacion/auth.security.js';
+import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 
 class ListRepartidoresQuery {
   @IsOptional()

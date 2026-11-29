@@ -1,6 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { Public } from '../modules/auth/auth.security.js';
+import { Public } from '../modules/autenticacion/auth.security.js';
 
 @ApiTags('health')
 @Controller('health')

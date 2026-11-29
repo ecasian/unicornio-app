@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../db/prisma.service.js';
-import { recordMutationSucceededInTransaction } from '../auth/audit-transaction.js';
+import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { CreateClienteDto } from './dto/create-cliente.dto.js';
 import { UpdateClienteDto } from './dto/update-cliente.dto.js';
 

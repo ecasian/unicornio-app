@@ -2,7 +2,7 @@ import { createInterface } from 'node:readline/promises';
 import process, { stdin, stdout } from 'node:process';
 import { URL } from 'node:url';
 import { PrismaClient } from '@prisma/client';
-import { hashPassword } from '../dist/modules/auth/password-hasher.js';
+import { hashPassword } from '../dist/modules/autenticacion/password-hasher.js';
 
 const DATABASE_NAME = 'auth_rbac_audit_test';
 const TARGET_EMAIL = 'auth-demo-admin@example.invalid';

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { EstadoPedidoProduccion, TipoMovimiento, type Prisma } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
-import { recordMutationSucceededInTransaction } from '../auth/audit-transaction.js';
+import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE, StockObjetivoService } from '../stock-objetivo/stock-objetivo.service.js';
 import { CreateRegistroExistenciasDto } from './dto/create-registro-existencias.dto.js';
 import { CreateCorreccionExistenciasDto } from './dto/create-correccion-existencias.dto.js';

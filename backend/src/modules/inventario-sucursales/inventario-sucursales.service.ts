@@ -2,8 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { ConfigService } from '@nestjs/config';
 import { EstadoInventarioSucursal, Prisma, TurnoInventarioSucursal } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
-import type { AuthenticatedUser } from '../auth/auth.security.js';
-import { recordMutationSucceededInTransaction } from '../auth/audit-transaction.js';
+import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
+import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { GuardarInventarioDto } from './dto.js';
 import { horarioSucursal } from './turnos.js';

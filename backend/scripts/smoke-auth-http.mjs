@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { PrismaClient } from '@prisma/client';
-import { hashPassword } from '../dist/modules/auth/password-hasher.js';
+import { hashPassword } from '../dist/modules/autenticacion/password-hasher.js';
 import { parseAuthTestDatabaseUrl } from './safe-local-auth-target.mjs';
 import { reserveLoopbackPort, startControlledBackend, startLocalViteProxy, stopControlledBackend, stopLocalViteProxy } from './auth-smoke-runtime.mjs';
 

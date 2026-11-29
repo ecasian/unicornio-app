@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module.js';
-import { runWithAuditRequestContext } from './modules/auth/audit-transaction.js';
+import { runWithAuditRequestContext } from './modules/autenticacion/audit-transaction.js';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);

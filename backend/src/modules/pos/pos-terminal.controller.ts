@@ -120,7 +120,7 @@ export class PosTerminalController {
   @PosTerminalRoute('cajera')
   @ApiOperation({ summary: 'Calendario de pedidos de todas las sucursales con el cupo de natas' })
   calendarioPedidos(@Query() query: RangoPedidosQuery, @Req() request: PosRequest) {
-    return this.pedidos.calendario(query.desde, query.hasta, request.posTerminal!.sucursal.id);
+    return this.pedidos.calendario(query.desde, query.hasta, { sucursalId: request.posTerminal!.sucursal.id });
   }
 
   @Get('pedidos/por-atender')

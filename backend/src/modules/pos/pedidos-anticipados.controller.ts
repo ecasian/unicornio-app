@@ -13,8 +13,9 @@ export class PedidosAnticipadosController {
 
   @Get()
   @ApiOperation({ summary: 'Calendario de pedidos de todas las sucursales con el cupo de natas por día' })
-  calendario(@Query() query: RangoPedidosQuery) {
-    return this.pedidos.calendario(query.desde, query.hasta);
+  calendario(@Query() query: RangoPedidosQuery, @CurrentUser() user: AuthenticatedUser) {
+    // Producción no necesita el celular del cliente; solo los administradores lo ven.
+    return this.pedidos.calendario(query.desde, query.hasta, { todos: user.roles.includes('ADMIN_GENERAL') });
   }
 
   @Get('pendientes')

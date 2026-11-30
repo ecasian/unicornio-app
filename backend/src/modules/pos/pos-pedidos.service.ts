@@ -43,6 +43,8 @@ export const precioEnSucursal = (p: ConPrecio) => {
 
 const fechaIso = (fecha: Date) => fecha.toISOString().slice(0, 10);
 const fechaDb = (fecha: string) => new Date(`${fecha}T00:00:00.000Z`);
+/** La fecha YYYY-MM-DD existe en el calendario (rechaza 2026-02-31, que JavaScript recorrería al 3 de marzo). */
+const fechaReal = (fecha: string) => /^\d{4}-\d{2}-\d{2}$/.test(fecha) && !Number.isNaN(fechaDb(fecha).getTime()) && fechaIso(fechaDb(fecha)) === fecha;
 const sumarDias = (fecha: string, dias: number) => fechaIso(new Date(fechaDb(fecha).getTime() + dias * 86_400_000));
 
 /** Vista de un pedido. Sin `conCelular` se omite el celular del cliente (pedidos de otras sucursales). */
@@ -96,15 +98,15 @@ export class PosPedidosService {
   }
 
   private validarRango(desde: string, hasta: string) {
-    if (Number.isNaN(fechaDb(desde).getTime()) || Number.isNaN(fechaDb(hasta).getTime()) || hasta < desde) throw new BadRequestException('El rango de fechas no es válido');
+    if (!fechaReal(desde) || !fechaReal(hasta) || hasta < desde) throw new BadRequestException('El rango de fechas no es válido');
     if (fechaDb(hasta).getTime() - fechaDb(desde).getTime() > RANGO_MAXIMO * 86_400_000) throw new BadRequestException(`Consulta como máximo ${RANGO_MAXIMO} días`);
   }
 
   /**
-   * Calendario de pedidos de todas las sucursales entre dos fechas, con el cupo de natas de cada día. Si se
-   * indica `sucursalId` (tablet), el celular del cliente solo se incluye en los pedidos de esa sucursal.
+   * Calendario de pedidos de todas las sucursales entre dos fechas, con el cupo de natas de cada día. El celular
+   * del cliente solo se incluye en los pedidos de `sucursalId` (tablet) o, en el ERP, para administradores.
    */
-  async calendario(desde: string, hasta: string, sucursalId?: number) {
+  async calendario(desde: string, hasta: string, celularDe: { sucursalId: number } | { todos: boolean }) {
     this.validarRango(desde, hasta);
     const [pedidos, natas, cupo, pendientes] = await Promise.all([
       this.prisma.pedidoAnticipado.findMany({
@@ -121,7 +123,7 @@ export class PosPedidosService {
     }
     return {
       hoy: this.hoy(), cupoNatasKgDia: cupo.toFixed(3), pendientesDeConfirmar: pendientes, dias,
-      pedidos: pedidos.map((p) => vistaPedido(p, sucursalId === undefined || p.sucursal.id === sucursalId)),
+      pedidos: pedidos.map((p) => vistaPedido(p, 'todos' in celularDe ? celularDe.todos : p.sucursal.id === celularDe.sucursalId)),
     };
   }
 
@@ -179,7 +181,8 @@ export class PosPedidosService {
       return { pedido: vistaPedido(await this.leer(previo.id)), duplicado: true };
     }
     const hoy = this.hoy();
-    if (data.fechaEntrega <= hoy || data.fechaEntrega > sumarDias(hoy, DIAS_MAXIMOS) || Number.isNaN(fechaDb(data.fechaEntrega).getTime())) {
+    if (!fechaReal(data.fechaEntrega)) throw new BadRequestException('La fecha de entrega no existe en el calendario');
+    if (data.fechaEntrega <= hoy || data.fechaEntrega > sumarDias(hoy, DIAS_MAXIMOS)) {
       throw new BadRequestException(`La fecha de entrega debe ser a partir de mañana y dentro de ${DIAS_MAXIMOS} días`);
     }
     const claves = data.detalles.map((d) => `${d.productoId}:${d.saborId ?? 0}`);

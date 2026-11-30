@@ -250,7 +250,7 @@ aviso de pedidos por confirmar), que lo confirma o lo rechaza con motivo. Las na
 cupo diario en kilos (`ConfiguracionPedidosAnticipados`, 1.5 kg inicial; `kgNatas` por
 producto): no se acepta un pedido que lo exceda y la tablet propone el primer día con
 cupo. La tablet muestra el calendario de todas las sucursales (el celular solo de los
-propios). Producción envía los confirmados ligados a un traspaso de su sucursal (puede ir
+propios); en el ERP el celular del cliente solo lo ven los administradores. Producción envía los confirmados ligados a un traspaso de su sucursal (puede ir
 sin litros); al recibirlo, quedan en sucursal y se entregan cobrando el resto. Si
 producción rechaza, la cajera devuelve el anticipo en efectivo; si el cliente cancela,
 con motivo y autorización de administrador, también en efectivo; la devolución no puede

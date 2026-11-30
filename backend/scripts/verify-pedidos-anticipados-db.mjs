@@ -104,6 +104,8 @@ try {
   await assert.rejects(pedidos.crear(terminal, cajera, base({ anticipo: { metodo: 'EFECTIVO', monto: '119.99' } })), /anticipo debe ser de \$120\.00/);
   await assert.rejects(pedidos.crear(terminal, cajera, base({ anticipo: { metodo: 'EFECTIVO', monto: '240.01' } })), /anticipo/);
   await assert.rejects(pedidos.crear(terminal, cajera, base({ fechaEntrega: hoy })), /a partir de mañana/);
+  await assert.rejects(pedidos.crear(terminal, cajera, base({ fechaEntrega: '2027-02-31' })), /no existe en el calendario/);
+  assert.equal((await pedidos.calendario(dia(79), dia(79), { todos: false })).pedidos.every((p) => p.clienteCelular === null), true);
   await assert.rejects(pedidos.crear(terminal, cajera, base({ fechaEntrega: dia(91) })), /a partir de mañana/);
   await assert.rejects(pedidos.crear(terminal, cajera, base({ detalles: [{ productoId: litro.id, saborId: ciruela.id, cantidad: 1, precioUnitario: '130.00' }] })), /cambió a \$120\.00/);
   await assert.rejects(pedidos.crear(terminal, cajera, base({ detalles: [{ productoId: litro.id, cantidad: 1, precioUnitario: '120.00' }] })), /Elige un sabor/);
@@ -127,19 +129,19 @@ try {
   assert.deepEqual([c.total, c.sucursal.id], ['220.00', otra.id]);
 
   // 6) Calendario: todas las sucursales; el celular solo de los pedidos propios; cupo libre por día.
-  const cal = await pedidos.calendario(dia(79), dia(81), sucursal.id);
+  const cal = await pedidos.calendario(dia(79), dia(81), { sucursalId: sucursal.id });
   assert.deepEqual(cal.dias.map((d) => [d.fecha, d.natasLibresKg]), [[dia(79), '1.000'], [diaNatas, '0.000'], [dia(81), '0.500']]);
   assert.ok(cal.dias[1].pedidos >= 1 && cal.pedidos.some((p) => p.id === b.id) && cal.pedidos.some((p) => p.id === c.id));
   assert.equal(cal.pedidos.find((p) => p.id === b.id).clienteCelular, '5512345678');
   assert.equal(cal.pedidos.find((p) => p.id === c.id).clienteCelular, null, 'El celular de otra sucursal no se muestra');
-  await assert.rejects(pedidos.calendario(dia(0), dia(70)), /máximo 62 días/);
+  await assert.rejects(pedidos.calendario(dia(0), dia(70), { todos: true }), /máximo 62 días/);
 
   // 7) Producción confirma A y rechaza B; el rechazo libera el cupo de natas.
   assert.equal((await pedidos.confirmar(a.id, admin)).estado, 'CONFIRMADO');
   await assert.rejects(pedidos.confirmar(a.id, admin), /pendiente/);
   await assert.rejects(pedidos.rechazar(b.id, 'x', admin), /motivo/);
   assert.equal((await pedidos.rechazar(b.id, 'No hay leche suficiente', admin)).motivoRechazo, 'No hay leche suficiente');
-  assert.equal((await pedidos.calendario(diaNatas, diaNatas)).dias[0].natasLibresKg, '1.000');
+  assert.equal((await pedidos.calendario(diaNatas, diaNatas, { todos: true })).dias[0].natasLibresKg, '1.000');
 
   // 8) Traspaso: solo pedidos confirmados de la sucursal destino; puede ir sin litros.
   await produccion.registrarConteo({ detalles: conteo([[fresa.id, '100'], [ciruela.id, '100']]) }, admin);

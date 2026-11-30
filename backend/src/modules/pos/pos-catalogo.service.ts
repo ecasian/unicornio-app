@@ -11,7 +11,7 @@ import { CARGO_CAMBIO_REGALO, REGALO_CADA } from './promocion.js';
 const selectProducto = {
   id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true, activo: true,
   cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true, litrosYogurt: true, createdAt: true, updatedAt: true,
-  pedidoAnticipado: true, ventaMostrador: true, kgNatas: true,
+  pedidoAnticipado: true, ventaMostrador: true, kgNatas: true, precioIgualA: { select: { id: true, nombre: true } },
   preciosSucursal: { select: { sucursalId: true, precio: true, sucursal: { select: { nombre: true } } }, orderBy: { sucursalId: 'asc' } },
 } as const;
 
@@ -24,6 +24,7 @@ function vistaProducto(producto: FilaProducto) {
     cuentaParaRegalo: producto.cuentaParaRegalo, regaloPredeterminado: producto.regaloPredeterminado, canjeableComoRegalo: producto.canjeableComoRegalo,
     litrosYogurt: producto.litrosYogurt?.toFixed(3) ?? null,
     pedidoAnticipado: producto.pedidoAnticipado, ventaMostrador: producto.ventaMostrador, kgNatas: producto.kgNatas?.toFixed(3) ?? null,
+    precioIgualA: producto.precioIgualA,
     createdAt: producto.createdAt, updatedAt: producto.updatedAt,
     preciosSucursal: producto.preciosSucursal.map(({ sucursalId, precio, sucursal }) => ({ sucursalId, sucursal: sucursal.nombre, precio: precio.toFixed(2) })),
   };
@@ -56,6 +57,19 @@ function kilosNatas(valor: string | null | undefined): Prisma.Decimal | null | u
   return kilos;
 }
 
+/** Producto cuyo precio se sigue: debe existir, no ser el mismo y no seguir a su vez a otro (un solo nivel). */
+async function precioIgualA(tx: Prisma.TransactionClient, valor: number | null | undefined, propioId: number | null): Promise<number | null | undefined> {
+  if (valor === undefined || valor === null) return valor;
+  if (valor === propioId) throw new BadRequestException('Un producto no puede seguir su propio precio');
+  const origen = await tx.productoPos.findUnique({ where: { id: valor }, select: { precioIgualAId: true } });
+  if (!origen) throw new BadRequestException('El producto del que se toma el precio no existe');
+  if (origen.precioIgualAId !== null) throw new BadRequestException('Elige un producto con precio propio');
+  if (propioId !== null && (await tx.productoPos.count({ where: { precioIgualAId: propioId } })) > 0) {
+    throw new BadRequestException('Otros productos siguen el precio de este; no puede seguir el de otro');
+  }
+  return valor;
+}
+
 type Banderas = { cuentaParaRegalo?: boolean; regaloPredeterminado?: boolean; canjeableComoRegalo?: boolean };
 function validarBanderas(data: Banderas) {
   if (data.cuentaParaRegalo && (data.regaloPredeterminado || data.canjeableComoRegalo)) {
@@ -82,6 +96,7 @@ export class PosCatalogoService {
           cuentaParaRegalo: data.cuentaParaRegalo ?? false, regaloPredeterminado: data.regaloPredeterminado ?? false, canjeableComoRegalo: data.canjeableComoRegalo ?? false,
           litrosYogurt: litrosYogurt(data.litrosYogurt) ?? null,
           pedidoAnticipado: data.pedidoAnticipado ?? false, ventaMostrador: data.ventaMostrador ?? true, kgNatas: kilosNatas(data.kgNatas) ?? null,
+          precioIgualAId: await precioIgualA(tx, data.precioIgualAId, null) ?? null,
         },
         select: selectProducto,
       });
@@ -104,6 +119,7 @@ export class PosCatalogoService {
           cuentaParaRegalo: data.cuentaParaRegalo, regaloPredeterminado: data.regaloPredeterminado, canjeableComoRegalo: data.canjeableComoRegalo,
           litrosYogurt: litrosYogurt(data.litrosYogurt),
           pedidoAnticipado: data.pedidoAnticipado, ventaMostrador: data.ventaMostrador, kgNatas: kilosNatas(data.kgNatas),
+          precioIgualAId: await precioIgualA(tx, data.precioIgualAId, id),
         },
         select: selectProducto,
       });

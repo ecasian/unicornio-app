@@ -71,6 +71,10 @@ export class CrearProductoDto {
   @ApiPropertyOptional({ nullable: true, example: '0.250', description: 'Kilos de natas por unidad (cupo diario de producción)' })
   @IsOptional() @IsString() @Matches(LITROS, { message: 'Escribe los kilos con hasta tres decimales (máximo 5)' })
   kgNatas?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Cobra lo mismo que este producto en cada sucursal (su precio de sucursal o el base)' })
+  @IsOptional() @IsInt() @Min(1)
+  precioIgualAId?: number | null;
 }
 
 export class ActualizarProductoDto {
@@ -117,6 +121,10 @@ export class ActualizarProductoDto {
   @ApiPropertyOptional({ nullable: true, example: '0.250', description: 'Kilos de natas por unidad (cupo diario de producción)' })
   @IsOptional() @IsString() @Matches(LITROS, { message: 'Escribe los kilos con hasta tres decimales (máximo 5)' })
   kgNatas?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Cobra lo mismo que este producto en cada sucursal (su precio de sucursal o el base)' })
+  @IsOptional() @IsInt() @Min(1)
+  precioIgualAId?: number | null;
 }
 
 export class PrecioSucursalDto {

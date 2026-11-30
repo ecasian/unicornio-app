@@ -240,7 +240,9 @@ sucursal (requiere internet) con cliente, celular de 10 dígitos, fecha de entre
 propone pasado mañana) y productos marcados `pedidoAnticipado`, con el mismo precio en
 todas las sucursales: griego 1 kg $230 y ½ kg $160, natas 1 kg $240 y ½ kg $170 (sin
 sabor), deslactosado litro envase $80 y bolsa $77, y litro sin azúcar al precio del litro
-en envase; griego, deslactosado y sin azúcar de cualquier sabor activo; `ventaMostrador = false`
+en envase de cada sucursal (`ProductoPos.precioIgualA`: un producto cobra lo mismo que otro
+en cada sucursal, p. ej. en San Fernando, donde vasos, litros y medios litros tienen otro
+precio); griego, deslactosado y sin azúcar de cualquier sabor activo; `ventaMostrador = false`
 deja un producto solo por pedido. Se cobra un anticipo de la mitad al total que entra al
 corte del turno; el pedido llega de inmediato al calendario de producción en el ERP
 (`/produccion/pedidos-anticipados`, permisos `pedidos-anticipados:read` y `:manage`, con

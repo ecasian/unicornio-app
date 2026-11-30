@@ -801,6 +801,10 @@ model ProductoPos {
   /// Kilos de natas por unidad; cuenta contra el cupo diario de natas de producción.
   kgNatas              Decimal?                    @db.Decimal(6, 3)
   detallesPedido       DetallePedidoAnticipado[]
+  /// Cobra lo mismo que otro producto en cada sucursal (su precio de sucursal o el base); p. ej. litro sin azúcar = litro en envase.
+  precioIgualAId       Int?
+  precioIgualA         ProductoPos?                @relation("PrecioIgualA", fields: [precioIgualAId], references: [id], onDelete: Restrict)
+  conPrecioIgual       ProductoPos[]               @relation("PrecioIgualA")
   createdAt            DateTime                    @default(now())
   updatedAt            DateTime                    @updatedAt
   preciosSucursal      PrecioProductoPosSucursal[]

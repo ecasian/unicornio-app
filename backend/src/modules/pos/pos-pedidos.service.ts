@@ -30,6 +30,17 @@ const selectPedido = {
 } satisfies Prisma.PedidoAnticipadoSelect;
 type FilaPedido = Prisma.PedidoAnticipadoGetPayload<{ select: typeof selectPedido }>;
 
+/** Precio de un producto en una sucursal: el de la sucursal o el base; si sigue a otro producto, el de ese. */
+const conPrecio = (sucursalId: number) => ({
+  precioBase: true, preciosSucursal: { where: { sucursalId }, select: { precio: true } },
+  precioIgualA: { select: { precioBase: true, preciosSucursal: { where: { sucursalId }, select: { precio: true } } } },
+} as const);
+type ConPrecio = { precioBase: Prisma.Decimal; preciosSucursal: { precio: Prisma.Decimal }[]; precioIgualA: { precioBase: Prisma.Decimal; preciosSucursal: { precio: Prisma.Decimal }[] } | null };
+export const precioEnSucursal = (p: ConPrecio) => {
+  const origen = p.precioIgualA ?? p;
+  return origen.preciosSucursal[0]?.precio ?? origen.precioBase;
+};
+
 const fechaIso = (fecha: Date) => fecha.toISOString().slice(0, 10);
 const fechaDb = (fecha: string) => new Date(`${fecha}T00:00:00.000Z`);
 const sumarDias = (fecha: string, dias: number) => fechaIso(new Date(fechaDb(fecha).getTime() + dias * 86_400_000));
@@ -128,7 +139,7 @@ export class PosPedidosService {
     const [productos, sabores, cupo] = await Promise.all([
       this.prisma.productoPos.findMany({
         where: { activo: true, pedidoAnticipado: true },
-        select: { id: true, nombre: true, categoria: true, requiereSabor: true, precioBase: true, kgNatas: true, orden: true, preciosSucursal: { where: { sucursalId: terminal.sucursal.id }, select: { precio: true } } },
+        select: { id: true, nombre: true, categoria: true, requiereSabor: true, kgNatas: true, orden: true, ...conPrecio(terminal.sucursal.id) },
         orderBy: [{ categoria: 'asc' }, { orden: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.sabor.findMany({ where: { activo: true }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } }),
@@ -137,7 +148,7 @@ export class PosPedidosService {
     return {
       // Producción entrega en un máximo de 48 horas: la tablet propone pasado mañana; el cliente puede pedir otra fecha.
       hoy: this.hoy(), primeraFecha: sumarDias(this.hoy(), 1), fechaSugerida: sumarDias(this.hoy(), DIAS_ENTREGA), ultimaFecha: sumarDias(this.hoy(), DIAS_MAXIMOS), cupoNatasKgDia: cupo.toFixed(3), sabores,
-      productos: productos.map(({ preciosSucursal, precioBase, kgNatas, ...p }) => ({ ...p, precio: (preciosSucursal[0]?.precio ?? precioBase).toFixed(2), kgNatas: kgNatas?.toFixed(3) ?? null })),
+      productos: productos.map(({ preciosSucursal, precioBase, precioIgualA, kgNatas, ...p }) => ({ ...p, precio: precioEnSucursal({ preciosSucursal, precioBase, precioIgualA }).toFixed(2), kgNatas: kgNatas?.toFixed(3) ?? null })),
     };
   }
 
@@ -178,7 +189,7 @@ export class PosPedidosService {
     const [productos, sabores] = await Promise.all([
       this.prisma.productoPos.findMany({
         where: { id: { in: productoIds } },
-        select: { id: true, nombre: true, activo: true, pedidoAnticipado: true, requiereSabor: true, precioBase: true, kgNatas: true, preciosSucursal: { where: { sucursalId: terminal.sucursal.id }, select: { precio: true } } },
+        select: { id: true, nombre: true, activo: true, pedidoAnticipado: true, requiereSabor: true, kgNatas: true, ...conPrecio(terminal.sucursal.id) },
       }),
       this.prisma.sabor.findMany({ where: { id: { in: saborIds }, activo: true }, select: { id: true, nombre: true } }),
     ]);
@@ -190,7 +201,7 @@ export class PosPedidosService {
       const sabor = d.saborId ? sabores.find((s) => s.id === d.saborId) : undefined;
       if (producto.requiereSabor && !sabor) throw new BadRequestException(`Elige un sabor activo para ${producto.nombre}`);
       if (!producto.requiereSabor && d.saborId) throw new BadRequestException(`${producto.nombre} no lleva sabor`);
-      const precio = producto.preciosSucursal[0]?.precio ?? producto.precioBase;
+      const precio = precioEnSucursal(producto);
       if (!precio.equals(D(d.precioUnitario))) throw new ConflictException(`El precio de ${producto.nombre} cambió a $${precio.toFixed(2)}. Actualiza el catálogo.`);
       total = total.add(precio.mul(d.cantidad));
       if (producto.kgNatas) kgNatas = kgNatas.add(producto.kgNatas.mul(d.cantidad));

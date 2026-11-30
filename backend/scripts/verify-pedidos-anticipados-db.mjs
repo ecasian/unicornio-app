@@ -79,6 +79,16 @@ try {
   const paraPedir = await pedidos.catalogo(terminal);
   assert.deepEqual(paraPedir.productos.filter((p) => [litro.id, natas.id].includes(p.id)).map((p) => [p.precio, p.kgNatas]), [['120.00', null], ['90.00', '0.500']]);
   assert.ok(paraPedir.sabores.some((x) => x.id === ciruela.id), 'Se pide de cualquier sabor activo');
+  // Un producto puede cobrar lo mismo que otro en cada sucursal (litro sin azúcar = litro en envase, distinto en San Fernando).
+  const envase = await catalogo.crearProducto({ nombre: `Pedidos ${s} Litro envase`, categoria: 'LITRO', requiereSabor: true, precioBase: '100' });
+  await catalogo.reemplazarPreciosSucursal(envase.id, [{ sucursalId: otra.id, precio: '110' }]);
+  const sinAzucar = await catalogo.crearProducto({ nombre: `Pedidos ${s} Sin azúcar`, categoria: 'PEDIDO_ANTICIPADO', requiereSabor: true, precioBase: '1', pedidoAnticipado: true, ventaMostrador: false, precioIgualAId: envase.id });
+  assert.deepEqual(sinAzucar.precioIgualA, { id: envase.id, nombre: envase.nombre });
+  await assert.rejects(catalogo.crearProducto({ nombre: `Pedidos ${s} Cadena`, categoria: 'EXTRA', requiereSabor: false, precioBase: '1', precioIgualAId: sinAzucar.id }), /precio propio/);
+  await assert.rejects(catalogo.actualizarProducto(sinAzucar.id, { precioIgualAId: sinAzucar.id }), /propio precio/);
+  assert.equal(paraPedir.productos.find((p) => p.id === sinAzucar.id), undefined);
+  const precioSinAzucar = async (t) => (await pedidos.catalogo(t)).productos.find((p) => p.id === sinAzucar.id).precio;
+  assert.deepEqual([await precioSinAzucar(terminal), await precioSinAzucar(terminalOtra)], ['100.00', '110.00']);
   assert.deepEqual([paraPedir.primeraFecha, paraPedir.fechaSugerida], [dia(1), dia(2)]);
 
   // 2) Sin turno abierto no se captura (el anticipo entra al corte).

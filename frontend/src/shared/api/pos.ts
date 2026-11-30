@@ -39,10 +39,12 @@ export type ProductoPos = {
   pedidoAnticipado: boolean;
   ventaMostrador: boolean;
   kgNatas: string | null;
+  /** Cobra lo mismo que este producto en cada sucursal. */
+  precioIgualA: { id: number; nombre: string } | null;
   preciosSucursal: { sucursalId: number; sucursal: string; precio: string }[];
 };
 export type ProductoPosInput = Pick<ProductoPos, 'nombre' | 'categoria' | 'requiereSabor' | 'toppingsIncluidos' | 'precioBase' | 'orden'
-  | 'cuentaParaRegalo' | 'regaloPredeterminado' | 'canjeableComoRegalo' | 'litrosYogurt' | 'pedidoAnticipado' | 'ventaMostrador' | 'kgNatas'>;
+  | 'cuentaParaRegalo' | 'regaloPredeterminado' | 'canjeableComoRegalo' | 'litrosYogurt' | 'pedidoAnticipado' | 'ventaMostrador' | 'kgNatas'> & { precioIgualAId: number | null };
 
 /** Litros por unidad: mayores que 0 y hasta 5, con hasta tres decimales. */
 export function litrosValidos(valor: string | null): boolean {

@@ -8,7 +8,7 @@ import { sucursalesApi, type Sucursal } from '../../shared/api/sucursales';
 const VACIO: ProductoPosInput = {
   nombre: '', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 0, precioBase: '', orden: 0,
   cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: null,
-  pedidoAnticipado: false, ventaMostrador: true, kgNatas: null,
+  pedidoAnticipado: false, ventaMostrador: true, kgNatas: null, precioIgualAId: null,
 };
 const pesos = (valor: string) => `$${Number(valor).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -53,6 +53,7 @@ function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string;
     },
     onSuccess: () => { void client.invalidateQueries({ queryKey: ['pos', 'productos'] }); onDone(); },
   });
+  const otros = useQuery({ queryKey: ['pos', 'productos'], queryFn: posApi.productos }).data?.filter((p) => p.id !== productoId && !p.precioIgualA) ?? [];
   const set = <K extends keyof ProductoPosInput>(key: K, value: ProductoPosInput[K]) => setData((previo) => ({ ...previo, [key]: value }));
   return <form className="space-y-3 rounded-xl border bg-white p-4 shadow-sm" onSubmit={(event) => { event.preventDefault(); guardar.mutate(); }}>
     <h3 className="font-bold">{titulo}</h3>
@@ -112,6 +113,13 @@ function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string;
         <input aria-label="Kilos de natas por unidad" inputMode="decimal" placeholder="No lleva natas" value={data.kgNatas ?? ''} onChange={(event) => set('kgNatas', event.currentTarget.value.trim() || null)} className="min-h-11 rounded border px-3" />
         <span className="text-xs text-slate-500">Cuenta contra el cupo diario de natas de producción.</span>
       </label>
+      <label className="grid gap-1 text-sm sm:max-w-md">Mismo precio que
+        <select aria-label="Mismo precio que" value={data.precioIgualAId ?? ''} onChange={(event) => set('precioIgualAId', event.currentTarget.value ? Number(event.currentTarget.value) : null)} className="min-h-11 rounded border px-3">
+          <option value="">Precio propio</option>
+          {otros.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+        </select>
+        <span className="text-xs text-slate-500">Cobra lo mismo que ese producto en cada sucursal (por ejemplo, el litro sin azúcar como el litro en envase, que en San Fernando cuesta distinto).</span>
+      </label>
     </fieldset>
     {guardar.error && <p role="alert" className="text-sm text-red-800">{guardar.error.message}</p>}
     <div className="flex gap-3">
@@ -131,7 +139,8 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
   });
   if (editando) {
     const { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt, pedidoAnticipado, ventaMostrador, kgNatas } = producto;
-    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt, pedidoAnticipado, ventaMostrador, kgNatas }} onDone={() => setEditando(false)} />;
+    const precioIgualAId = producto.precioIgualA?.id ?? null;
+    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt, pedidoAnticipado, ventaMostrador, kgNatas, precioIgualAId }} onDone={() => setEditando(false)} />;
   }
   return <article className={`space-y-2 rounded-xl bg-white p-4 shadow-sm ${producto.activo ? '' : 'opacity-70'}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -140,6 +149,7 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
         <p className="text-sm text-slate-600">
           {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}{producto.litrosYogurt ? ` · descuenta ${producto.litrosYogurt} L` : ''}
         </p>
+        {producto.precioIgualA && <p className="text-sm font-semibold text-fuchsia-900">Mismo precio que {producto.precioIgualA.nombre} en cada sucursal</p>}
         {(producto.pedidoAnticipado || !producto.ventaMostrador) && <p className="text-sm font-semibold text-sky-800">{[producto.pedidoAnticipado && 'Se pide por anticipado', !producto.ventaMostrador && 'solo por pedido', producto.kgNatas && `${producto.kgNatas} kg de natas`].filter(Boolean).join(' · ')}</p>}
         {(producto.cuentaParaRegalo || producto.regaloPredeterminado || producto.canjeableComoRegalo) && <p className="text-sm font-semibold text-emerald-800">
           {producto.cuentaParaRegalo ? 'Suma para el regalo' : producto.regaloPredeterminado ? 'Regalo de la promoción' : 'Se puede pedir a cambio del regalo (+$2)'}

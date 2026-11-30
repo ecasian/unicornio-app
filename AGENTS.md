@@ -90,8 +90,8 @@ Unicornio tiene cinco sucursales propias.
 Los dueños autorizaron el módulo de sucursales: catálogo, stock objetivo,
 horarios de turno, conteos de inventario de apertura y cierre en la tablet de la
 sucursal (fase 6 del POS), propuestas de abastecimiento, traspasos de producción a
-sucursal recibidos en la tablet e inventario de yogurt en tiempo real (fase 5 del
-POS). Cualquier funcionalidad nueva de sucursal fuera de esa lista requiere
+sucursal recibidos en la tablet, inventario de yogurt en tiempo real (fase 5 del
+POS) y pedidos anticipados (fase 7 del POS). Cualquier funcionalidad nueva de sucursal fuera de esa lista requiere
 autorización explícita.
 
 El cierre por QR, las invitaciones y los equipos personales de las empleadas se
@@ -234,8 +234,33 @@ administrador y el ERP muestra la diferencia de cada conteo por persona. Para la
 consulta de inventarios, las propuestas de abastecimiento y el stock objetivo, el
 inventario de un turno de sucursal es el conteo de cierre de su último turno de caja.
 
-Fases siguientes planeadas, cada una con su propio slice: pedidos anticipados y vista
-remota para los dueños.
+Fase 7 (autorizada): pedidos anticipados. La empleada los captura en la tablet de la
+sucursal (requiere internet) con cliente, celular de 10 dígitos, fecha de entrega
+(desde mañana y hasta 90 días; producción entrega en máximo 48 horas, así que la tablet
+propone pasado mañana) y productos marcados `pedidoAnticipado`, con el mismo precio en
+todas las sucursales: griego 1 kg $230 y ½ kg $160, natas 1 kg $240 y ½ kg $170 (sin
+sabor), deslactosado litro envase $80 y bolsa $77, y litro sin azúcar al precio del litro
+en envase de cada sucursal (`ProductoPos.precioIgualA`: un producto cobra lo mismo que otro
+en cada sucursal, p. ej. en San Fernando, donde vasos, litros y medios litros tienen otro
+precio); griego, deslactosado y sin azúcar de cualquier sabor activo; `ventaMostrador = false`
+deja un producto solo por pedido. Se cobra un anticipo de la mitad al total que entra al
+corte del turno; el pedido llega de inmediato al calendario de producción en el ERP
+(`/produccion/pedidos-anticipados`, permisos `pedidos-anticipados:read` y `:manage`, con
+aviso de pedidos por confirmar), que lo confirma o lo rechaza con motivo. Las natas tienen
+cupo diario en kilos (`ConfiguracionPedidosAnticipados`, 1.5 kg inicial; `kgNatas` por
+producto): no se acepta un pedido que lo exceda y la tablet propone el primer día con
+cupo. La tablet muestra el calendario de todas las sucursales (el celular solo de los
+propios); en el ERP el celular del cliente solo lo ven los administradores. Producción envía los confirmados ligados a un traspaso de su sucursal (puede ir
+sin litros); al recibirlo, quedan en sucursal y se entregan cobrando el resto. Si
+producción rechaza, la cajera devuelve el anticipo en efectivo; si el cliente cancela,
+con motivo y autorización de administrador, también en efectivo; la devolución no puede
+exceder el efectivo de la caja. Los pagos de pedidos (`PagoPedidoAnticipado`) no se
+modifican y el efectivo esperado del corte los incluye. Los pedidos no descuentan del
+inventario de producción ni del de la sucursal.
+Refuerzo de la fase 6: un solo turno de caja por turno de sucursal y día (un corte Z y
+dos conteos); si un turno cerró antes, la siguiente apertura es del turno siguiente.
+
+Fase siguiente planeada, con su propio slice: vista remota para los dueños.
 Fuera del POS por ahora: facturación CFDI, integración con terminal bancaria,
 crédito a clientes y programas de lealtad.
 

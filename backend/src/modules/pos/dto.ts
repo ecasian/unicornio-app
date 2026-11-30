@@ -61,6 +61,20 @@ export class CrearProductoDto {
   @ApiPropertyOptional({ nullable: true, example: '0.290', description: 'Litros de yogurt que descuenta cada unidad del inventario de la sucursal; null = no descuenta' })
   @IsOptional() @IsString() @Matches(LITROS, { message: LITROS_MENSAJE })
   litrosYogurt?: string | null;
+
+  @ApiPropertyOptional({ description: 'Fase 7: se puede pedir por anticipado' }) @IsOptional() @IsBoolean()
+  pedidoAnticipado?: boolean;
+
+  @ApiPropertyOptional({ description: 'Se vende en el mostrador; false = solo por pedido anticipado' }) @IsOptional() @IsBoolean()
+  ventaMostrador?: boolean;
+
+  @ApiPropertyOptional({ nullable: true, example: '0.250', description: 'Kilos de natas por unidad (cupo diario de producción)' })
+  @IsOptional() @IsString() @Matches(LITROS, { message: 'Escribe los kilos con hasta tres decimales (máximo 5)' })
+  kgNatas?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Cobra lo mismo que este producto en cada sucursal (su precio de sucursal o el base)' })
+  @IsOptional() @IsInt() @Min(1)
+  precioIgualAId?: number | null;
 }
 
 export class ActualizarProductoDto {
@@ -97,6 +111,20 @@ export class ActualizarProductoDto {
   @ApiPropertyOptional({ nullable: true, example: '0.290', description: 'Litros de yogurt que descuenta cada unidad del inventario de la sucursal; null = no descuenta' })
   @IsOptional() @IsString() @Matches(LITROS, { message: LITROS_MENSAJE })
   litrosYogurt?: string | null;
+
+  @ApiPropertyOptional({ description: 'Fase 7: se puede pedir por anticipado' }) @IsOptional() @IsBoolean()
+  pedidoAnticipado?: boolean;
+
+  @ApiPropertyOptional({ description: 'Se vende en el mostrador; false = solo por pedido anticipado' }) @IsOptional() @IsBoolean()
+  ventaMostrador?: boolean;
+
+  @ApiPropertyOptional({ nullable: true, example: '0.250', description: 'Kilos de natas por unidad (cupo diario de producción)' })
+  @IsOptional() @IsString() @Matches(LITROS, { message: 'Escribe los kilos con hasta tres decimales (máximo 5)' })
+  kgNatas?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Cobra lo mismo que este producto en cada sucursal (su precio de sucursal o el base)' })
+  @IsOptional() @IsInt() @Min(1)
+  precioIgualAId?: number | null;
 }
 
 export class PrecioSucursalDto {
@@ -357,4 +385,83 @@ export class CorteZDiferidoDto {
 
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RenglonConteoDto)
   conteo!: RenglonConteoDto[];
+}
+
+// ---- Fase 7: pedidos anticipados ------------------------------------------------
+
+export class DetallePedidoDto {
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1)
+  productoId!: number;
+
+  @ApiPropertyOptional({ description: 'Sabor, solo para productos que lo requieren' }) @IsOptional() @Type(() => Number) @IsInt() @Min(1)
+  saborId?: number;
+
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1) @Max(999)
+  cantidad!: number;
+
+  @ApiProperty({ example: '120.00', description: 'Precio unitario que vio la cajera; si cambió, el ERP responde conflicto' }) @IsString() @Matches(MONTO)
+  precioUnitario!: string;
+}
+
+export class PagoPedidoDto {
+  @ApiProperty({ enum: METODOS }) @IsIn(METODOS)
+  metodo!: (typeof METODOS)[number];
+
+  @ApiProperty({ example: '100.00' }) @IsString() @Matches(MONTO)
+  monto!: string;
+}
+
+export class CrearPedidoDto {
+  @ApiProperty() @IsString() @Matches(UUID_V4)
+  uuid!: string;
+
+  @ApiProperty() @IsString() @Length(2, 80) @Matches(/\S/)
+  clienteNombre!: string;
+
+  @ApiProperty({ example: '5512345678' }) @IsString() @Matches(/^\d{10}$/, { message: 'El celular debe tener 10 dígitos' })
+  clienteCelular!: string;
+
+  @ApiProperty({ example: '2026-12-24' }) @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  fechaEntrega!: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(0, 300)
+  nota?: string;
+
+  @ApiProperty({ type: [DetallePedidoDto] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => DetallePedidoDto)
+  detalles!: DetallePedidoDto[];
+
+  @ApiProperty({ type: PagoPedidoDto, description: 'Anticipo: de la mitad al total' }) @ValidateNested() @Type(() => PagoPedidoDto)
+  anticipo!: PagoPedidoDto;
+}
+
+export class EntregarPedidoDto {
+  @ApiProperty({ type: [PagoPedidoDto], description: 'Pagos del resto; uno por método. Vacío si el anticipo fue el total.' })
+  @IsArray() @ArrayMaxSize(4) @ValidateNested({ each: true }) @Type(() => PagoPedidoDto)
+  pagos!: PagoPedidoDto[];
+}
+
+export class CancelarPedidoDto {
+  @ApiProperty() @IsString() @Length(3, 300, { message: 'Escribe el motivo (3 a 300 caracteres)' })
+  motivo!: string;
+
+  @ApiProperty({ type: AutorizacionAdminDto }) @ValidateNested() @Type(() => AutorizacionAdminDto)
+  autorizacion!: AutorizacionAdminDto;
+}
+
+export class RechazarPedidoDto {
+  @ApiProperty() @IsString() @Length(3, 300, { message: 'Escribe el motivo del rechazo (3 a 300 caracteres)' })
+  motivo!: string;
+}
+
+export class RangoPedidosQuery {
+  @ApiProperty({ example: '2026-12-01' }) @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  desde!: string;
+
+  @ApiProperty({ example: '2026-12-31' }) @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  hasta!: string;
+}
+
+export class ConfigurarPedidosDto {
+  @ApiProperty({ example: '1.500' }) @IsString() @Matches(/^\d{1,2}(?:\.\d{1,3})?$/, { message: 'Escribe los kilos con hasta tres decimales' })
+  cupoNatasKgDia!: string;
 }

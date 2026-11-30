@@ -46,6 +46,8 @@ export type ResumenTurno = {
   retiros: string;
   aperturasCajon: number;
   fondoInicial: string;
+  /** Fase 7: dinero de pedidos anticipados en el turno (anticipos, liquidaciones al entregar y devoluciones en efectivo). */
+  pedidos: { anticipos: string; liquidaciones: string; devoluciones: string; porMetodo: ResumenTurno['porMetodo'] };
   efectivoEsperado: string;
 };
 
@@ -110,9 +112,16 @@ export class PosCajaService {
   private async programar(tx: Tx, sucursalId: number, abiertoAt: Date) {
     const horarios = await tx.horarioTurnoSucursal.findMany({ where: { sucursalId }, select: { turno: true, inicioMinutos: true, finMinutos: true } });
     if (!horarios.length) throw new ConflictException('La sucursal no tiene horario de turnos. Un administrador debe configurarlo en el ERP.');
-    const programado = turnoParaApertura(horarios, abiertoAt, this.timezone);
-    if (!programado) throw new ConflictException('El último turno de la sucursal ya terminó; la caja se abre en el horario del siguiente turno.');
-    return programado;
+    // Un solo turno de caja por turno de sucursal y día: si el turno en curso ya tuvo caja (p. ej. cerró antes con
+    // autorización), la apertura pertenece al siguiente turno del día.
+    let disponibles = horarios;
+    for (;;) {
+      const programado = turnoParaApertura(disponibles, abiertoAt, this.timezone);
+      if (!programado) throw new ConflictException('Ya no quedan turnos del día por abrir en esta sucursal; la caja se abre en el horario del siguiente turno.');
+      const usado = await tx.turnoCaja.findFirst({ where: { sucursalId, fecha: new Date(`${programado.fecha}T00:00:00.000Z`), turnoSucursal: programado.turno }, select: { id: true } });
+      if (!usado) return programado;
+      disponibles = disponibles.filter((h) => h.turno !== programado.turno);
+    }
   }
 
   /** Turno abierto de la terminal, sin el efectivo esperado (el corte es a ciegas). */
@@ -161,9 +170,11 @@ export class PosCajaService {
         return { turno: this.vistaTurno((await this.turnoAbierto(terminal.id, tx))!, cajera.id), duplicado: false };
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const unico = (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+        || (error instanceof Error && /ya tuvo su turno de caja/.test(error.message));
+      if (unico) {
         const actual = await this.turnoAbierto(terminal.id);
-        throw new ConflictException(actual ? `Ya hay un turno abierto de ${actual.usuario.nombre}` : 'Ya hay un turno abierto en esta caja');
+        throw new ConflictException(actual ? `Ya hay un turno abierto de ${actual.usuario.nombre}` : 'Ese turno de la sucursal ya tuvo su caja hoy; intenta de nuevo');
       }
       throw error;
     }
@@ -190,26 +201,41 @@ export class PosCajaService {
 
   async resumen(turnoId: number, tx: Tx | PrismaService = this.prisma): Promise<ResumenTurno> {
     const turno = await tx.turnoCaja.findUniqueOrThrow({ where: { id: turnoId }, select: { fondoInicial: true } });
-    const [ventas, canceladas, pagosVigentes, pagosCancelados, movimientos] = await Promise.all([
+    const [ventas, canceladas, pagosVigentes, pagosCancelados, movimientos, pagosPedidos] = await Promise.all([
       tx.ventaPos.aggregate({ where: { turnoId, cancelacion: null }, _count: { _all: true }, _sum: { total: true } }),
       tx.ventaPos.aggregate({ where: { turnoId, cancelacion: { isNot: null } }, _count: { _all: true }, _sum: { total: true } }),
       tx.pagoVentaPos.groupBy({ by: ['metodo'], where: { venta: { turnoId, cancelacion: null } }, _sum: { monto: true } }),
       tx.pagoVentaPos.aggregate({ where: { metodo: 'EFECTIVO', venta: { turnoId, cancelacion: { isNot: null } } }, _sum: { monto: true } }),
       tx.movimientoCaja.groupBy({ by: ['tipo'], where: { turnoId }, _sum: { monto: true }, _count: { _all: true } }),
+      tx.pagoPedidoAnticipado.groupBy({ by: ['tipo', 'metodo'], where: { turnoCajaId: turnoId }, _sum: { monto: true } }),
     ]);
+    const pedidosPorMetodo = { EFECTIVO: D(0), TARJETA_CREDITO: D(0), TARJETA_DEBITO: D(0), TRANSFERENCIA: D(0) };
+    const pedidosPorTipo = { ANTICIPO: D(0), LIQUIDACION: D(0), DEVOLUCION: D(0) };
+    for (const fila of pagosPedidos) {
+      const monto = fila._sum.monto ?? D(0);
+      pedidosPorTipo[fila.tipo] = pedidosPorTipo[fila.tipo].add(monto);
+      // Las devoluciones (siempre en efectivo) restan del método.
+      pedidosPorMetodo[fila.metodo] = fila.tipo === 'DEVOLUCION' ? pedidosPorMetodo[fila.metodo].sub(monto) : pedidosPorMetodo[fila.metodo].add(monto);
+    }
     const porMetodo = { EFECTIVO: D(0), TARJETA_CREDITO: D(0), TARJETA_DEBITO: D(0), TRANSFERENCIA: D(0) };
     for (const fila of pagosVigentes) porMetodo[fila.metodo] = fila._sum.monto ?? D(0);
     const mov = (tipo: TipoMovimientoCaja) => movimientos.find((fila) => fila.tipo === tipo);
     const entradas = mov('ENTRADA')?._sum.monto ?? D(0);
     const retiros = mov('RETIRO')?._sum.monto ?? D(0);
-    const esperado = turno.fondoInicial.add(porMetodo.EFECTIVO).add(entradas).sub(retiros);
+    const esperado = turno.fondoInicial.add(porMetodo.EFECTIVO).add(pedidosPorMetodo.EFECTIVO).add(entradas).sub(retiros);
+    const fijo = (registro: Record<string, Prisma.Decimal>) => Object.fromEntries(Object.entries(registro).map(([clave, monto]) => [clave, monto.toFixed(2)]));
     return {
       ventas: ventas._count._all, totalVentas: (ventas._sum.total ?? D(0)).toFixed(2),
       porMetodo: Object.fromEntries(Object.entries(porMetodo).map(([metodo, monto]) => [metodo, monto.toFixed(2)])) as ResumenTurno['porMetodo'],
       cancelaciones: canceladas._count._all, totalCancelado: (canceladas._sum.total ?? D(0)).toFixed(2),
       efectivoCancelado: (pagosCancelados._sum.monto ?? D(0)).toFixed(2),
       entradas: entradas.toFixed(2), retiros: retiros.toFixed(2), aperturasCajon: mov('APERTURA_CAJON')?._count._all ?? 0,
-      fondoInicial: turno.fondoInicial.toFixed(2), efectivoEsperado: esperado.toFixed(2),
+      fondoInicial: turno.fondoInicial.toFixed(2),
+      pedidos: {
+        anticipos: pedidosPorTipo.ANTICIPO.toFixed(2), liquidaciones: pedidosPorTipo.LIQUIDACION.toFixed(2), devoluciones: pedidosPorTipo.DEVOLUCION.toFixed(2),
+        porMetodo: fijo(pedidosPorMetodo) as ResumenTurno['porMetodo'],
+      },
+      efectivoEsperado: esperado.toFixed(2),
     };
   }
 

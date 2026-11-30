@@ -1,7 +1,7 @@
 import { Type } from 'class-transformer';
 import { EstadoTraspaso, FormatoTraspaso, ResolucionTraspaso } from '@prisma/client';
 import { UbicacionDto } from '../presencia/presencia.js';
-import { ArrayMinSize, IsArray, IsEnum, IsInt, IsOptional, IsPositive, IsString, Length, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEnum, IsInt, IsOptional, IsPositive, IsString, Length, Max, Min, ValidateNested } from 'class-validator';
 
 export class DetalleEnvioTraspasoDto {
   @Type(() => Number) @IsInt() @IsPositive() saborId!: number;
@@ -11,8 +11,11 @@ export class DetalleEnvioTraspasoDto {
 
 export class EnviarTraspasoDto {
   @Type(() => Number) @IsInt() @IsPositive() sucursalId!: number;
-  @IsArray() @ArrayMinSize(1, { message: 'Agrega al menos un sabor al traspaso' }) @ValidateNested({ each: true }) @Type(() => DetalleEnvioTraspasoDto)
+  @IsArray() @ValidateNested({ each: true }) @Type(() => DetalleEnvioTraspasoDto)
   detalles!: DetalleEnvioTraspasoDto[];
+  /** Fase 7: pedidos anticipados confirmados de la sucursal que viajan en este traspaso. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @Type(() => Number) @IsInt({ each: true }) @IsPositive({ each: true })
+  pedidoIds?: number[];
   @IsOptional() @IsString() @Length(0, 500) nota?: string;
   @IsOptional() @ValidateNested() @Type(() => UbicacionDto) ubicacion?: UbicacionDto;
 }
@@ -24,7 +27,7 @@ export class DetalleRecepcionTraspasoDto {
 }
 
 export class RecibirTraspasoDto {
-  @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => DetalleRecepcionTraspasoDto)
+  @IsArray() @ValidateNested({ each: true }) @Type(() => DetalleRecepcionTraspasoDto)
   detalles!: DetalleRecepcionTraspasoDto[];
   @IsOptional() @IsString() @Length(0, 500) nota?: string;
 }

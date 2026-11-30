@@ -1,7 +1,7 @@
-import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PosTerminalRoute } from '../autenticacion/auth.security.js';
-import { AbrirTurnoDto, CancelarVentaDto, CorteXDto, CorteZDto, EmparejarTerminalDto, IniciarSesionPosDto, MovimientoCajaDto, RegistrarVentaDto, SincronizarDto } from './dto.js';
+import { AbrirTurnoDto, CancelarPedidoDto, CancelarVentaDto, CrearPedidoDto, EntregarPedidoDto, RangoPedidosQuery, CorteXDto, CorteZDto, EmparejarTerminalDto, IniciarSesionPosDto, MovimientoCajaDto, RegistrarVentaDto, SincronizarDto } from './dto.js';
 import { PosSincronizacionService } from './pos-sincronizacion.service.js';
 import { esTokenBienFormado } from './pos-tokens.js';
 import { CABECERA_SESION_POS } from './pos-terminal.guard.js';
@@ -9,6 +9,7 @@ import { PosCajaService } from './pos-caja.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
 import { PosVentasService } from './pos-ventas.service.js';
+import { PosPedidosService } from './pos-pedidos.service.js';
 import { PosTerminalGuard } from './pos-terminal.guard.js';
 import type { PosRequest } from './pos-terminal.guard.js';
 import { TraspasosService } from '../traspasos/traspasos.service.js';
@@ -27,6 +28,7 @@ export class PosTerminalController {
     private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService,
     private readonly ventas: PosVentasService, private readonly caja: PosCajaService,
     private readonly sincronizacion: PosSincronizacionService, private readonly traspasos: TraspasosService,
+    private readonly pedidos: PosPedidosService,
   ) {}
 
   @Post('emparejamiento')
@@ -103,6 +105,60 @@ export class PosTerminalController {
   @ApiOperation({ summary: 'Recibir un traspaso con la cantidad realmente recibida (requiere internet)' })
   recibirTraspaso(@Param('id', ParseIntPipe) id: number, @Body() data: RecibirTraspasoDto, @Req() request: PosRequest) {
     return this.traspasos.recibir(id, data, request.authUser!, request.posTerminal!.sucursal.id);
+  }
+
+  // ---- Fase 7: pedidos anticipados (requieren internet) ----
+
+  @Get('pedidos/catalogo')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Productos que se pueden pedir, sabores y fechas permitidas' })
+  catalogoPedidos(@Req() request: PosRequest) {
+    return this.pedidos.catalogo(request.posTerminal!);
+  }
+
+  @Get('pedidos')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Calendario de pedidos de todas las sucursales con el cupo de natas' })
+  calendarioPedidos(@Query() query: RangoPedidosQuery, @Req() request: PosRequest) {
+    return this.pedidos.calendario(query.desde, query.hasta, { sucursalId: request.posTerminal!.sucursal.id });
+  }
+
+  @Get('pedidos/por-atender')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Pedidos de la sucursal listos para entregar o con anticipo por devolver' })
+  pedidosPorAtender(@Req() request: PosRequest) {
+    return this.pedidos.porAtender(request.posTerminal!.sucursal.id);
+  }
+
+  @Post('pedidos')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Capturar un pedido anticipado con su anticipo (idempotente por uuid)' })
+  crearPedido(@Body() data: CrearPedidoDto, @Req() request: PosRequest) {
+    return this.pedidos.crear(request.posTerminal!, request.authUser!, data, request.auditRequestId);
+  }
+
+  @Post('pedidos/:id/entrega')
+  @HttpCode(200)
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Entregar un pedido que llegó a la sucursal cobrando el resto' })
+  entregarPedido(@Param('id', ParseIntPipe) id: number, @Body() data: EntregarPedidoDto, @Req() request: PosRequest) {
+    return this.pedidos.entregar(request.posTerminal!, request.authUser!, id, data, request.auditRequestId);
+  }
+
+  @Post('pedidos/:id/cancelacion')
+  @HttpCode(200)
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Cancelar un pedido a petición del cliente (autorización de administrador; devuelve el anticipo)' })
+  cancelarPedido(@Param('id', ParseIntPipe) id: number, @Body() data: CancelarPedidoDto, @Req() request: PosRequest) {
+    return this.pedidos.cancelar(request.posTerminal!, request.authUser!, id, data, request.auditRequestId);
+  }
+
+  @Post('pedidos/:id/devolucion')
+  @HttpCode(200)
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Devolver en efectivo el anticipo de un pedido rechazado por producción' })
+  devolverAnticipo(@Param('id', ParseIntPipe) id: number, @Req() request: PosRequest) {
+    return this.pedidos.devolverAnticipo(request.posTerminal!, request.authUser!, id, request.auditRequestId);
   }
 
   @Post('turno/movimientos')

@@ -15,6 +15,10 @@ const traspasoInclude = {
   recibidoPor: persona,
   resueltoPor: persona,
   canceladoPor: persona,
+  pedidosAnticipados: {
+    select: { id: true, clienteNombre: true, fechaEntrega: true, estado: true, detalles: { select: { nombreProducto: true, nombreSabor: true, cantidad: true }, orderBy: { id: 'asc' as const } } },
+    orderBy: { id: 'asc' as const },
+  },
   detalles: { include: { sabor: { select: { id: true, nombre: true } } }, orderBy: [{ saborId: 'asc' as const }, { formato: 'asc' as const }] },
 } satisfies Prisma.TraspasoSucursalInclude;
 type TraspasoCompleto = Prisma.TraspasoSucursalGetPayload<{ include: typeof traspasoInclude }>;
@@ -48,6 +52,8 @@ export class TraspasosService {
   async enviar(data: EnviarTraspasoDto, actor: AuthenticatedUser) {
     const claves = data.detalles.map(({ saborId, formato }) => clave(saborId, formato));
     if (new Set(claves).size !== claves.length) throw new BadRequestException('No repitas el mismo sabor y formato en el traspaso');
+    const pedidoIds = [...new Set(data.pedidoIds ?? [])];
+    if (!data.detalles.length && !pedidoIds.length) throw new BadRequestException('Agrega al menos un sabor o un pedido al traspaso');
     const saborIds = [...new Set(data.detalles.map(({ saborId }) => saborId))];
     return this.prisma.$transaction(async (tx) => {
       await lockInventarioProduccion(tx);
@@ -69,6 +75,12 @@ export class TraspasosService {
       if (insuficientes.length) {
         throw new ConflictException(`Producción no tiene suficiente inventario: ${insuficientes.join('; ')}. Registra un conteo si el saldo no coincide con lo físico.`);
       }
+      if (pedidoIds.length) {
+        // Los pedidos se bloquean y deben estar confirmados y ser de la sucursal destino.
+        await tx.$queryRaw`SELECT id FROM "PedidoAnticipado" WHERE id = ANY(${pedidoIds}::int[]) FOR UPDATE`;
+        const validos = await tx.pedidoAnticipado.count({ where: { id: { in: pedidoIds }, sucursalId: data.sucursalId, estado: 'CONFIRMADO' } });
+        if (validos !== pedidoIds.length) throw new ConflictException('Solo se envían pedidos confirmados de la sucursal destino; actualiza la lista');
+      }
       const traspaso = await tx.traspasoSucursal.create({ data: {
         sucursalId: data.sucursalId, enviadoPorId: actor.id, notaEnvio: notaLimpia(data.nota),
         envioDistanciaM: presencia?.distanciaM, envioPrecisionM: presencia?.precisionM,
@@ -77,6 +89,7 @@ export class TraspasosService {
       await tx.movimientoInventarioProduccion.createMany({ data: [...litrosPorSabor].map(([saborId, litros]) => ({
         saborId, tipo: TipoMovimientoProduccion.TRASPASO_SALIDA, litros: litros.negated(), traspasoId: traspaso.id, actorUsuarioId: actor.id,
       })) });
+      if (pedidoIds.length) await tx.pedidoAnticipado.updateMany({ where: { id: { in: pedidoIds } }, data: { estado: 'EN_CAMINO', traspasoId: traspaso.id } });
       const result = this.serialize(await tx.traspasoSucursal.findUniqueOrThrow({ where: { id: traspaso.id }, include: traspasoInclude }));
       await recordMutationSucceededInTransaction(tx);
       return result;
@@ -116,6 +129,8 @@ export class TraspasosService {
         estado: conDiferencia ? EstadoTraspaso.CON_DIFERENCIA : EstadoTraspaso.RECIBIDO,
         recibidoPorId: actor.id, recibidoAt, notaRecepcion: notaLimpia(data.nota),
       } });
+      // Los pedidos que viajaban en el traspaso quedan en la sucursal para entregarse (salvo los que el cliente canceló).
+      await tx.pedidoAnticipado.updateMany({ where: { traspasoId: id, estado: 'EN_CAMINO' }, data: { estado: 'EN_SUCURSAL' } });
       // A la sucursal solo se le acredita lo realmente recibido.
       await registrarTraspasoRecibido(tx, { id, sucursalId: traspaso.sucursalId, recibidoAt }, litrosRecibidos);
       const result = this.serialize(await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: traspasoInclude }));
@@ -183,6 +198,8 @@ export class TraspasosService {
       await tx.movimientoInventarioProduccion.createMany({ data: [...regreso].map(([saborId, litros]) => ({
         saborId, tipo: TipoMovimientoProduccion.CANCELACION_TRASPASO, litros, traspasoId: id, actorUsuarioId: actor.id,
       })) });
+      // Los pedidos del traspaso cancelado regresan a confirmados para enviarse en otro.
+      await tx.pedidoAnticipado.updateMany({ where: { traspasoId: id, estado: 'EN_CAMINO' }, data: { estado: 'CONFIRMADO', traspasoId: null } });
       await tx.traspasoSucursal.update({ where: { id }, data: {
         estado: EstadoTraspaso.CANCELADO, canceladoPorId: actor.id, canceladoAt: new Date(), motivoCancelacion: motivo,
       } });
@@ -217,6 +234,10 @@ export class TraspasosService {
       motivoCancelacion: traspaso.motivoCancelacion,
       litrosEnviados: totalEnviado.toString(),
       litrosRecibidos: totalRecibido?.toString() ?? null,
+      pedidos: traspaso.pedidosAnticipados.map((p) => ({
+        id: p.id, clienteNombre: p.clienteNombre, fechaEntrega: p.fechaEntrega.toISOString().slice(0, 10), estado: p.estado,
+        detalles: p.detalles.map((d) => `${d.cantidad} × ${d.nombreProducto}${d.nombreSabor ? ` ${d.nombreSabor}` : ''}`),
+      })),
       detalles: traspaso.detalles.map((linea) => ({
         saborId: linea.saborId, sabor: linea.sabor.nombre, formato: linea.formato, formatoNombre: NOMBRE_FORMATO[linea.formato],
         litrosPorUnidad: LITROS_POR_FORMATO[linea.formato], cantidadEnviada: linea.cantidadEnviada, cantidadRecibida: linea.cantidadRecibida,

@@ -4,6 +4,7 @@ import { PrismaService } from '../../db/prisma.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { LITROS_POR_FORMATO, NOMBRE_FORMATO, litrosDeLinea, lockInventarioProduccion, saldosProduccion } from '../inventario-produccion/inventario-produccion.ledger.js';
+import { registrarTraspasoRecibido } from '../inventario-sucursales/inventario-vivo.ledger.js';
 import { verificarPresencia } from '../presencia/presencia.js';
 import { CancelarTraspasoDto, EnviarTraspasoDto, RecibirTraspasoDto, ResolverTraspasoDto, TraspasosQueryDto } from './dto.js';
 
@@ -100,18 +101,23 @@ export class TraspasosService {
         throw new BadRequestException('Registra la cantidad recibida de cada línea del traspaso, incluso cero');
       }
       let conDiferencia = false;
+      const litrosRecibidos = new Map<number, Prisma.Decimal>();
       for (const linea of traspaso.detalles) {
         const cantidadRecibida = recibidas.get(clave(linea.saborId, linea.formato))!;
         if (cantidadRecibida !== linea.cantidadEnviada) conDiferencia = true;
+        litrosRecibidos.set(linea.saborId, (litrosRecibidos.get(linea.saborId) ?? new Prisma.Decimal(0)).plus(litrosDeLinea(linea.formato, cantidadRecibida)));
         await tx.detalleTraspaso.update({
           where: { traspasoId_saborId_formato: { traspasoId: id, saborId: linea.saborId, formato: linea.formato } }, data: { cantidadRecibida },
         });
       }
+      const recibidoAt = new Date();
       await tx.traspasoSucursal.update({ where: { id }, data: {
         estado: conDiferencia ? EstadoTraspaso.CON_DIFERENCIA : EstadoTraspaso.RECIBIDO,
-        recibidoPorId: actor.id, recibidoAt: new Date(), notaRecepcion: notaLimpia(data.nota),
+        recibidoPorId: actor.id, recibidoAt, notaRecepcion: notaLimpia(data.nota),
         recepcionDistanciaM: presencia?.distanciaM, recepcionPrecisionM: presencia?.precisionM,
       } });
+      // A la sucursal solo se le acredita lo realmente recibido.
+      await registrarTraspasoRecibido(tx, { id, sucursalId: traspaso.sucursalId, recibidoAt }, litrosRecibidos);
       const result = this.serialize(await tx.traspasoSucursal.findUniqueOrThrow({ where: { id }, include: traspasoInclude }));
       await recordMutationSucceededInTransaction(tx);
       return result;

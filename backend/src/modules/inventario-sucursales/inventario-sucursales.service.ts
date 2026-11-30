@@ -8,6 +8,7 @@ import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/bu
 import { CorregirInventarioDto, GuardarInventarioDto } from './dto.js';
 import { horarioSucursal } from './turnos.js';
 import { UbicacionDto, verificarPresencia } from '../presencia/presencia.js';
+import { registrarCierre, registrarCorreccion } from './inventario-vivo.ledger.js';
 
 const reportInclude = {
   confirmadoPor: { select: { id: true, nombre: true } },
@@ -205,7 +206,7 @@ export class InventarioSucursalesService {
       return await this.prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "ReporteInventarioSucursal" WHERE "id" = ${id} FOR UPDATE`);
         if (!rows.length) throw new NotFoundException('Reporte de inventario no encontrado');
-        const report = await tx.reporteInventarioSucursal.findUniqueOrThrow({ where: { id }, include: { detalles: { select: { saborId: true } } } });
+        const report = await tx.reporteInventarioSucursal.findUniqueOrThrow({ where: { id }, include: { detalles: { select: { saborId: true, litros: true } } } });
         this.assertBranch(report.sucursalId, actor?.sucursalId);
         const empleada = Boolean(actor?.roles.includes(BRANCH_CAPTURE_ROLE));
         if (empleada && !report.turno) throw new ForbiddenException('El reporte no corresponde al cierre abierto con el QR');
@@ -215,12 +216,15 @@ export class InventarioSucursalesService {
         this.assertCompleto(await this.surtido(report.sucursalId, tx), report.detalles.map(({ saborId }) => saborId));
         if (empleada && actor && report.turno) await this.assertUnCierrePorTurno(actor.id, report.sucursalId, report.fecha, report.turno, tx);
         const presencia = actor ? await verificarPresencia(tx, { tipo: 'SUCURSAL', sucursalId: report.sucursalId }, ubicacion, actor) : null;
+        const confirmadoAt = new Date();
         const result = this.serializeReport(await tx.reporteInventarioSucursal.update({
           where: { id }, data: {
-            estado: EstadoInventarioSucursal.CONFIRMADO, confirmadoAt: new Date(), ...(actor ? { confirmadoPorId: actor.id } : {}),
+            estado: EstadoInventarioSucursal.CONFIRMADO, confirmadoAt, ...(actor ? { confirmadoPorId: actor.id } : {}),
             confirmacionDistanciaM: presencia?.distanciaM, confirmacionPrecisionM: presencia?.precisionM,
           }, include: reportInclude,
         }));
+        // Inventario en tiempo real: el cierre por turno arranca el saldo o registra el ajuste contra lo contado.
+        if (report.turno) await registrarCierre(tx, { id, sucursalId: report.sucursalId, confirmadoAt }, report.detalles);
         if (empleada && sessionId) {
           await tx.sesion.update({ where: { id: sessionId }, data: { revokedAt: new Date() } });
         }
@@ -247,7 +251,7 @@ export class InventarioSucursalesService {
       return await this.prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" FROM "ReporteInventarioSucursal" WHERE "id" = ${id} FOR UPDATE`);
         if (!rows.length) throw new NotFoundException('Reporte de inventario no encontrado');
-        const original = await tx.reporteInventarioSucursal.findUniqueOrThrow({ where: { id } });
+        const original = await tx.reporteInventarioSucursal.findUniqueOrThrow({ where: { id }, include: { detalles: { select: { saborId: true, litros: true } } } });
         if (original.estado === EstadoInventarioSucursal.SUSTITUIDO) throw new ConflictException('Este cierre ya fue corregido; corrige la versión vigente');
         if (original.estado !== EstadoInventarioSucursal.CONFIRMADO) throw new ConflictException('Solo se corrigen cierres confirmados; el borrador todavía se puede editar');
         if (!original.turno) throw new ConflictException('Los históricos sin turno son de solo lectura');
@@ -259,6 +263,8 @@ export class InventarioSucursalesService {
           corrigeReporteId: original.id, motivoCorreccion: motivo,
           detalles: { createMany: { data: data.detalles.map((detail) => ({ saborId: detail.saborId, litros: new Prisma.Decimal(detail.litros) })) } },
         } });
+        await registrarCorreccion(tx, original.sucursalId, original.id, created.id, original.detalles,
+          data.detalles.map((detail) => ({ saborId: detail.saborId, litros: new Prisma.Decimal(detail.litros) })));
         const result = this.serializeReport(await tx.reporteInventarioSucursal.findUniqueOrThrow({ where: { id: created.id }, include: reportInclude }));
         await recordMutationSucceededInTransaction(tx);
         return result;

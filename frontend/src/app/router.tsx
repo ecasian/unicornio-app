@@ -9,6 +9,7 @@ import { VisitasPage } from '../modules/admin-visitas/VisitasPage';
 import { ConcentradoSucursalesPage } from '../modules/sucursales/ConcentradoSucursalesPage';
 import { CapturaInventarioPage } from '../modules/inventario-sucursales/CapturaInventarioPage';
 import { ConsultaInventarioPage } from '../modules/inventario-sucursales/ConsultaInventarioPage';
+import { InventarioVivoPage } from '../modules/inventario-sucursales/InventarioVivoPage';
 import { YogurtBasePage } from '../modules/yogurt-base/YogurtBasePage';
 import { StockObjetivoSucursalPage } from '../modules/sucursales/StockObjetivoSucursalPage';
 import { PropuestaAbastecimientoPage } from '../modules/propuesta-abastecimiento/PropuestaAbastecimientoPage';
@@ -53,6 +54,7 @@ export function AppRouter() {
       <Route path="/inventario-sucursales" element={<CapturaInventarioPage />} />
       <Route path="/cierre/:sucursalId/:turno" element={<CierreQrPage />} />
       <Route path="/inventario-sucursales/consulta" element={<ConsultaInventarioPage />} />
+      <Route path="/inventario-sucursales/vivo" element={<InventarioVivoPage />} />
       <Route path="/admin/qr-sucursales" element={<QrSheetsPage />} />
       <Route path="/admin/clientes" element={<ClientesPage />} />
       <Route path="/admin/clientes/:clienteId/stock-objetivo" element={<StockObjetivoPage />} />

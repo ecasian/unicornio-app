@@ -41,7 +41,25 @@ export type InventarioResumen = {
   historicosAnterioresSinTurno: { sucursalId: number; sucursal: string; reporte: InventarioReporte }[];
 };
 
+/** Inventario de yogurt en tiempo real (fase 5 del POS): libro de movimientos en litros por sabor. */
+export type TipoMovimientoVivo = 'CONTEO_INICIAL' | 'TRASPASO_RECIBIDO' | 'VENTA' | 'CANCELACION_VENTA' | 'AJUSTE_CONTEO';
+export type InventarioVivoResumen = {
+  sucursales: { id: number; nombre: string; iniciado: boolean; inicioAt: string | null; totalLitros: string; negativos: number; sabores: { saborId: number; sabor: string; saldo: string; negativo: boolean }[] }[];
+};
+export type InventarioVivoDetalle = {
+  sucursal: { id: number; nombre: string; activo: boolean };
+  iniciado: boolean;
+  inicioAt: string | null;
+  sabores: { saborId: number; sabor: string; conteoAt: string | null; contado: string | null; ajusteUltimoConteo: string; recibido: string; vendido: string; cancelado: string; saldo: string; negativo: boolean }[];
+  movimientos: {
+    id: number; tipo: TipoMovimientoVivo; litros: string; ocurridoAt: string; registradoAt: string; sabor: { id: number; nombre: string };
+    reporte: { id: number; fecha: string; turno: TurnoInventario | null } | null; traspasoId: number | null; venta: { id: number; folio: string; sinConexion: boolean } | null;
+  }[];
+};
+
 export const inventarioSucursalesApi = {
+  vivo: () => request<InventarioVivoResumen>('/inventario-sucursales/vivo'),
+  vivoSucursal: (sucursalId: number) => request<InventarioVivoDetalle>(`/inventario-sucursales/vivo/${sucursalId}`),
   openClosure: (sucursalId: number, turno: TurnoInventario, ubicacion?: Ubicacion) => request<{ sucursalId: number; sucursal: string; fecha: string; turno: TurnoInventario; timezone: string }>('/inventario-sucursales/cierre/abrir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sucursalId, turno, ubicacion }) }),
   captureCatalogs: () => request<InventarioCatalogos>('/inventario-sucursales/captura'),
   getReport: (sucursalId: number, fecha: string, turno: TurnoInventario) => request<{ fecha: string; turno: TurnoInventario; reporte: InventarioReporte | null; versionesAnteriores?: InventarioReporte[] }>(`/inventario-sucursales/reporte?sucursalId=${sucursalId}&fecha=${encodeURIComponent(fecha)}&turno=${turno}`),

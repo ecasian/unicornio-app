@@ -6,6 +6,8 @@ import { CategoriaProductoPos } from '@prisma/client';
 const PRECIO = /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/;
 const PRECIO_MENSAJE = 'El precio debe ser un número no negativo con hasta dos decimales';
 const CATEGORIAS = Object.values(CategoriaProductoPos);
+const LITROS = /^[0-5](?:\.\d{1,3})?$/;
+const LITROS_MENSAJE = 'Los litros deben ser mayores que 0 y hasta 5, con hasta tres decimales';
 
 export class CrearTerminalDto {
   @ApiProperty() @IsInt() @Min(1)
@@ -55,6 +57,10 @@ export class CrearProductoDto {
 
   @ApiPropertyOptional({ default: false, description: 'Puede elegirse como regalo pagando el cargo por cambio' }) @IsOptional() @IsBoolean()
   canjeableComoRegalo?: boolean;
+
+  @ApiPropertyOptional({ nullable: true, example: '0.290', description: 'Litros de yogurt que descuenta cada unidad del inventario de la sucursal; null = no descuenta' })
+  @IsOptional() @IsString() @Matches(LITROS, { message: LITROS_MENSAJE })
+  litrosYogurt?: string | null;
 }
 
 export class ActualizarProductoDto {
@@ -87,6 +93,10 @@ export class ActualizarProductoDto {
 
   @ApiPropertyOptional() @IsOptional() @IsBoolean()
   canjeableComoRegalo?: boolean;
+
+  @ApiPropertyOptional({ nullable: true, example: '0.290', description: 'Litros de yogurt que descuenta cada unidad del inventario de la sucursal; null = no descuenta' })
+  @IsOptional() @IsString() @Matches(LITROS, { message: LITROS_MENSAJE })
+  litrosYogurt?: string | null;
 }
 
 export class PrecioSucursalDto {

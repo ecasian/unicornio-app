@@ -43,7 +43,7 @@ const ticket = {
 };
 const vaso = {
   id: 4, nombre: 'Vaso chico 290 ml', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 2, precioBase: '41.00', orden: 1, activo: true,
-  cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false,
+  cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: '0.290',
   preciosSucursal: [{ sucursalId: 2, sucursal: 'San Fernando', precio: '52.00' }],
 };
 
@@ -146,8 +146,21 @@ describe('Productos y precios del punto de venta', () => {
     await act(async () => button('Guardar producto').click()); await flush();
     expect(body('POST', '/pos/productos')).toEqual({
       nombre: 'Granola chica 130 g', categoria: 'CEREAL', requiereSabor: false, toppingsIncluidos: 0, precioBase: '30', orden: 0,
-      cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false,
+      cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: null,
     });
+  });
+
+  it('valida y guarda los litros de yogurt que descuenta cada unidad', async () => {
+    await render(<ProductosPosPage />);
+    expect(container.textContent).toContain('descuenta 0.290 L');
+    await act(async () => button('Agregar producto').click());
+    await act(async () => { type(field('Nombre del producto'), 'Vaso mediano 350 ml'); type(field('Precio base'), '43'); type(field('Litros de yogurt por unidad'), '0'); });
+    expect(button('Guardar producto').disabled).toBe(true);
+    await act(async () => { type(field('Litros de yogurt por unidad'), '5.5'); });
+    expect(button('Guardar producto').disabled).toBe(true);
+    await act(async () => { type(field('Litros de yogurt por unidad'), '0.350'); });
+    await act(async () => button('Guardar producto').click()); await flush();
+    expect(body('POST', '/pos/productos')).toMatchObject({ nombre: 'Vaso mediano 350 ml', litrosYogurt: '0.350' });
   });
 
   it('replaces branch prices, leaving empty branches on the base price', async () => {

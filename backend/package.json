@@ -36,6 +36,7 @@
     "verify:pos-ventas-db": "prisma generate && npm run build && node scripts/verify-pos-ventas-db.mjs",
     "verify:pos-caja-db": "prisma generate && npm run build && node scripts/verify-pos-caja-db.mjs",
     "verify:pos-sin-conexion-db": "prisma generate && npm run build && node scripts/verify-pos-sin-conexion-db.mjs",
+    "verify:inventario-vivo-db": "prisma generate && npm run build && node scripts/verify-inventario-vivo-db.mjs",
     "seed:staging": "node scripts/seed-staging.mjs",
     "seed:pos-catalogo": "node scripts/seed-pos-catalogo.mjs"
   },

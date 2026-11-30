@@ -132,12 +132,16 @@ try {
 } finally {
   // Limpieza de los datos propios de la corrida; la auditoría append-only se conserva.
   if (branches.length) {
-    const branchIds = branches.map(({ id }) => id);
+    // Los cierres confirmados quedan en el libro append-only del inventario en vivo (fase 5): esas sucursales
+    // se conservan inactivas con sus cierres; el resto se borra.
+    const conLibro = new Set((await prisma.movimientoInventarioSucursal.findMany({ where: { sucursalId: { in: branches.map(({ id }) => id) } }, select: { sucursalId: true }, distinct: ['sucursalId'] })).map(({ sucursalId }) => sucursalId));
+    await prisma.sucursal.updateMany({ where: { id: { in: [...conLibro] } }, data: { activo: false } });
+    const branchIds = branches.map(({ id }) => id).filter((id) => !conLibro.has(id));
     await prisma.detalleInventarioSucursal.deleteMany({ where: { reporte: { sucursalId: { in: branchIds } } } });
     await prisma.reporteInventarioSucursal.deleteMany({ where: { sucursalId: { in: branchIds } } });
     await prisma.stockObjetivoSucursal.deleteMany({ where: { sucursalId: { in: branchIds } } });
     await prisma.sucursal.deleteMany({ where: { id: { in: branchIds } } });
   }
-  if (sabor) await prisma.sabor.delete({ where: { id: sabor.id } });
+  if (sabor) await prisma.sabor.delete({ where: { id: sabor.id } }).catch(() => prisma.sabor.update({ where: { id: sabor.id }, data: { activo: false } }));
   await prisma.$disconnect();
 }

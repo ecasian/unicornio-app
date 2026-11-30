@@ -221,7 +221,12 @@ try {
 
   console.log('PASS: surtido obligatorio, corrección versionada con historial, índice de vigencia y carrera de correcciones; PostgreSQL exact Decimal values, explicit zeros, duplicate/negative validation, unique branch/date/shift, independent shifts, editable drafts, immutable confirmation, confirmed-only consolidation, pending branches, absent flavor distinction, history, row-lock concurrency and transaction rollback');
 } finally {
-  const fixtureReports = { OR: [{ id: { in: reportIds } }, { sucursalId: { in: branchIds } }] };
+  // Los cierres confirmados quedan en el libro append-only del inventario en vivo (fase 5): esas sucursales,
+  // sus cierres y sabores se conservan y la sucursal queda inactiva; el resto se borra.
+  const conLibro = new Set((await prisma.movimientoInventarioSucursal.findMany({ where: { sucursalId: { in: branchIds } }, select: { sucursalId: true }, distinct: ['sucursalId'] })).map(({ sucursalId }) => sucursalId));
+  await prisma.sucursal.updateMany({ where: { id: { in: [...conLibro] } }, data: { activo: false } });
+  for (const id of conLibro) branchIds.splice(branchIds.indexOf(id), 1);
+  const fixtureReports = { OR: [{ id: { in: reportIds } }, { sucursalId: { in: branchIds } }], NOT: { sucursalId: { in: [...conLibro] } } };
   await prisma.detalleInventarioSucursal.deleteMany({ where: { reporte: fixtureReports } });
   // Las correcciones referencian a la versión anterior con RESTRICT: se borra desde la versión más reciente.
   for (;;) {
@@ -229,8 +234,8 @@ try {
     if (!removed.count) break;
   }
   await prisma.stockObjetivoSucursal.deleteMany({ where: { sucursalId: { in: branchIds } } });
-  if (fixtureUserId) await prisma.usuarioInterno.delete({ where: { id: fixtureUserId } });
+  if (fixtureUserId) await prisma.usuarioInterno.delete({ where: { id: fixtureUserId } }).catch(() => prisma.usuarioInterno.update({ where: { id: fixtureUserId }, data: { activo: false, eliminadoAt: new Date(), passwordHash: '' } }));
   await prisma.sucursal.deleteMany({ where: { id: { in: branchIds } } });
-  await prisma.sabor.deleteMany({ where: { id: { in: flavorIds } } });
+  for (const id of flavorIds) await prisma.sabor.delete({ where: { id } }).catch(() => prisma.sabor.update({ where: { id }, data: { activo: false } }));
   await prisma.$disconnect();
 }

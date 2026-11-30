@@ -9,7 +9,7 @@ import { CARGO_CAMBIO_REGALO, REGALO_CADA } from './promocion.js';
 
 const selectProducto = {
   id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true, activo: true,
-  cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true, createdAt: true, updatedAt: true,
+  cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true, litrosYogurt: true, createdAt: true, updatedAt: true,
   preciosSucursal: { select: { sucursalId: true, precio: true, sucursal: { select: { nombre: true } } }, orderBy: { sucursalId: 'asc' } },
 } as const;
 
@@ -20,6 +20,7 @@ function vistaProducto(producto: FilaProducto) {
     id: producto.id, nombre: producto.nombre, categoria: producto.categoria, requiereSabor: producto.requiereSabor,
     toppingsIncluidos: producto.toppingsIncluidos, precioBase: producto.precioBase.toFixed(2), orden: producto.orden, activo: producto.activo,
     cuentaParaRegalo: producto.cuentaParaRegalo, regaloPredeterminado: producto.regaloPredeterminado, canjeableComoRegalo: producto.canjeableComoRegalo,
+    litrosYogurt: producto.litrosYogurt?.toFixed(3) ?? null,
     createdAt: producto.createdAt, updatedAt: producto.updatedAt,
     preciosSucursal: producto.preciosSucursal.map(({ sucursalId, precio, sucursal }) => ({ sucursalId, sucursal: sucursal.nombre, precio: precio.toFixed(2) })),
   };
@@ -34,6 +35,14 @@ function nombreDuplicado(error: unknown): never {
     throw new BadRequestException('Un producto que suma para la promoción no puede ser también regalo');
   }
   throw error;
+}
+
+/** Litros de yogurt por unidad: mayores que 0 y hasta 5 (el formato lo valida el DTO). */
+function litrosYogurt(valor: string | null | undefined): Prisma.Decimal | null | undefined {
+  if (valor === undefined || valor === null) return valor;
+  const litros = new Prisma.Decimal(valor);
+  if (litros.lessThanOrEqualTo(0) || litros.greaterThan(5)) throw new BadRequestException('Los litros deben ser mayores que 0 y hasta 5, con hasta tres decimales');
+  return litros;
 }
 
 type Banderas = { cuentaParaRegalo?: boolean; regaloPredeterminado?: boolean; canjeableComoRegalo?: boolean };
@@ -60,6 +69,7 @@ export class PosCatalogoService {
           nombre: data.nombre.trim(), categoria: data.categoria, requiereSabor: data.requiereSabor,
           toppingsIncluidos: data.toppingsIncluidos ?? 0, precioBase: new Prisma.Decimal(data.precioBase), orden: data.orden ?? 0,
           cuentaParaRegalo: data.cuentaParaRegalo ?? false, regaloPredeterminado: data.regaloPredeterminado ?? false, canjeableComoRegalo: data.canjeableComoRegalo ?? false,
+          litrosYogurt: litrosYogurt(data.litrosYogurt) ?? null,
         },
         select: selectProducto,
       });
@@ -80,6 +90,7 @@ export class PosCatalogoService {
           nombre: data.nombre?.trim(), categoria: data.categoria, requiereSabor: data.requiereSabor, toppingsIncluidos: data.toppingsIncluidos,
           precioBase: data.precioBase === undefined ? undefined : new Prisma.Decimal(data.precioBase), orden: data.orden, activo: data.activo,
           cuentaParaRegalo: data.cuentaParaRegalo, regaloPredeterminado: data.regaloPredeterminado, canjeableComoRegalo: data.canjeableComoRegalo,
+          litrosYogurt: litrosYogurt(data.litrosYogurt),
         },
         select: selectProducto,
       });

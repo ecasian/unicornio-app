@@ -89,7 +89,8 @@ Unicornio tiene cinco sucursales propias.
 
 Los dueños autorizaron el módulo de sucursales: catálogo, stock objetivo,
 inventario por turno con cierre por QR, propuestas de abastecimiento,
-traspasos de producción a sucursal y verificación de presencia por ubicación. Cualquier funcionalidad nueva de sucursal
+traspasos de producción a sucursal, verificación de presencia por ubicación e
+inventario de yogurt en tiempo real (fase 5 del POS). Cualquier funcionalidad nueva de sucursal
 fuera de esa lista requiere autorización explícita.
 
 ## Inventario de producción y traspasos
@@ -195,8 +196,23 @@ derivado en la propia tablet (no la contraseña del ERP). El corte Z sin red se
 identifica por el uuid del turno y es idempotente. Cancelaciones, corte X y cortes
 de turnos ajenos siguen requiriendo internet.
 
-Fases siguientes planeadas, cada una con su propio slice: descuento de inventario
-de sucursal en tiempo real, pedidos anticipados y vista remota para los dueños.
+Fase 5 (autorizada): inventario de yogurt de cada sucursal en tiempo real, solo en
+litros por sabor (hielitos, cereales, extras e insumos quedan para otra fase). Libro
+append-only `MovimientoInventarioSucursal` (trigger); el saldo es la suma. Arranca con el
+primer cierre por turno confirmado de la sucursal (`CONTEO_INICIAL`); lo ocurrido hasta
+ese momento no se registra. Después: `TRASPASO_RECIBIDO` (solo lo recibido), `VENTA`
+(en la misma transacción de la venta, con la hora de la tablet), `CANCELACION_VENTA`
+(regresa lo que la venta descontó) y `AJUSTE_CONTEO` en cada cierre = contado − saldo
+teórico, también en cero. Una venta sin internet que llega después de un cierre con hora
+anterior se descuenta y se compensa en ese cierre. Una corrección de cierre registra la
+diferencia entre versiones con la hora del conteo original. Nunca se bloquea una venta por
+saldo: se permite negativo y se marca. Los litros por unidad son `ProductoPos.litrosYogurt`
+(editable con `pos:manage`; inicial: vaso chico 0.290, mediano 0.350, grande 0.470,
+½ L 0.5, litro 1). Consulta de solo lectura en el ERP (`/inventario-sucursales/vivo`,
+permiso `inventario-sucursales:read`); la tablet no muestra saldos.
+
+Fases siguientes planeadas, cada una con su propio slice: pedidos anticipados y vista
+remota para los dueños.
 Fuera del POS por ahora: facturación CFDI, integración con terminal bancaria,
 crédito a clientes y programas de lealtad.
 

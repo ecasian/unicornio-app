@@ -208,6 +208,7 @@ model Sabor {
   movimientosProduccion MovimientoInventarioProduccion[]
   detallesTraspaso DetalleTraspaso[]
   detallesVentaPos DetalleVentaPos[]
+  movimientosSucursal MovimientoInventarioSucursal[]
 }
 
 model LoteYogurtBase {
@@ -262,6 +263,7 @@ model Sucursal {
   preciosPos PrecioProductoPosSucursal[]
   ventasPos VentaPos[]
   turnosCaja TurnoCaja[]
+  movimientosInventario MovimientoInventarioSucursal[]
   /// Datos impresos en el ticket del POS.
   direccionTicket String?
   telefonoTicket String?
@@ -357,6 +359,7 @@ model ReporteInventarioSucursal {
   sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   detalles DetalleInventarioSucursal[]
   propuestasAbastecimiento PropuestaAbastecimiento[]
+  movimientosInventario MovimientoInventarioSucursal[]
 
   // Unicidad del reporte vigente por sucursal/fecha/turno: índice parcial ReporteInventarioSucursal_vigente_key (SQL).
   @@index([fecha, turno, estado])
@@ -642,6 +645,7 @@ model TraspasoSucursal {
   canceladoPor   UsuarioInterno?     @relation("TraspasoCanceladoPor", fields: [canceladoPorId], references: [id], onDelete: Restrict)
   detalles       DetalleTraspaso[]
   movimientos    MovimientoInventarioProduccion[]
+  movimientosSucursal MovimientoInventarioSucursal[]
 
   @@index([sucursalId, estado])
   @@index([estado, enviadoAt])
@@ -743,6 +747,8 @@ model ProductoPos {
   regaloPredeterminado Boolean                  @default(false)
   /// Puede elegirse en lugar del regalo predeterminado pagando el cargo por cambio.
   canjeableComoRegalo  Boolean                  @default(false)
+  /// Litros de yogurt que descuenta cada unidad del inventario de la sucursal; null = no descuenta.
+  litrosYogurt      Decimal?                    @db.Decimal(6, 3)
   createdAt         DateTime                    @default(now())
   updatedAt         DateTime                    @updatedAt
   preciosSucursal   PrecioProductoPosSucursal[]
@@ -809,6 +815,7 @@ model VentaPos {
   usuario          UsuarioInterno    @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
   detalles         DetalleVentaPos[]
   pagos            PagoVentaPos[]
+  movimientosInventario MovimientoInventarioSucursal[]
 
   @@unique([terminalId, consecutivo])
   @@index([turnoId])
@@ -923,6 +930,44 @@ model CancelacionVentaPos {
   turno            TurnoCaja      @relation(fields: [turnoId], references: [id], onDelete: Restrict)
   solicitadaPor    UsuarioInterno @relation("CancelacionSolicitadaPor", fields: [solicitadaPorId], references: [id], onDelete: Restrict)
   autorizadaPor    UsuarioInterno @relation("CancelacionAutorizadaPor", fields: [autorizadaPorId], references: [id], onDelete: Restrict)
+  movimientosInventario MovimientoInventarioSucursal[]
 
   @@index([turnoId])
+}
+
+enum TipoMovimientoSucursal {
+  CONTEO_INICIAL
+  TRASPASO_RECIBIDO
+  VENTA
+  CANCELACION_VENTA
+  AJUSTE_CONTEO
+}
+
+/// Libro append-only del inventario de yogurt de cada sucursal, en litros por sabor (fase 5 del POS).
+/// El saldo es la suma de movimientos; arranca con el primer cierre confirmado (CONTEO_INICIAL).
+/// Las restricciones por tipo, la idempotencia y la inmutabilidad viven en SQL (migración 20261201120000).
+model MovimientoInventarioSucursal {
+  id            Int                    @id @default(autoincrement())
+  sucursalId    Int
+  saborId       Int
+  tipo          TipoMovimientoSucursal
+  litros        Decimal                @db.Decimal(14, 3)
+  /// Momento del hecho: hora de la venta en la tablet, del cierre o de la recepción.
+  ocurridoAt    DateTime
+  createdAt     DateTime               @default(now())
+  reporteId     Int?
+  traspasoId    Int?
+  ventaId       Int?
+  cancelacionId Int?
+  sucursal      Sucursal               @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  sabor         Sabor                  @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  reporte       ReporteInventarioSucursal? @relation(fields: [reporteId], references: [id], onDelete: Restrict)
+  traspaso      TraspasoSucursal?      @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
+  venta         VentaPos?              @relation(fields: [ventaId], references: [id], onDelete: Restrict)
+  cancelacion   CancelacionVentaPos?   @relation(fields: [cancelacionId], references: [id], onDelete: Restrict)
+
+  @@index([sucursalId, saborId, ocurridoAt])
+  @@index([sucursalId, ocurridoAt])
+  @@index([reporteId])
+  @@index([ventaId])
 }

@@ -10,6 +10,7 @@ const navItems = [
   { group: 'Sucursales', label: 'Inventario por turno', to: '/inventario-sucursales', permission: 'inventario-sucursales:manage' },
   { group: 'Sucursales', label: 'Hojas QR de sucursal', to: '/admin/qr-sucursales', permission: 'sucursales:manage' },
   { group: 'Sucursales', label: 'Consulta de inventarios', to: '/inventario-sucursales/consulta', permission: 'inventario-sucursales:read' },
+  { group: 'Sucursales', label: 'Inventario en vivo', to: '/inventario-sucursales/vivo', permission: 'inventario-sucursales:read' },
   { group: 'Sucursales', label: 'Objetivos', to: '/sucursales/stock-objetivo', permission: 'sucursales:manage' },
   { group: 'Sucursales', label: 'Propuestas', to: '/sucursales/propuesta-abastecimiento', permission: 'abastecimiento:manage' },
   { group: 'Reparto', label: 'Captura de reparto', to: '/repartidor', permission: 'reparto:operate' },
@@ -96,6 +97,7 @@ function routePermission(path: string): string | undefined {
   if (path.startsWith('/cierre/')) return 'inventario-sucursales:manage';
   if (path === '/admin/qr-sucursales') return 'sucursales:manage';
   if (path === '/inventario-sucursales/consulta') return 'inventario-sucursales:read';
+  if (path === '/inventario-sucursales/vivo') return 'inventario-sucursales:read';
   if (path === '/admin/clientes') return 'clientes:manage';
   if (path.startsWith('/admin/clientes/')) return 'stock-cliente:manage';
   if (path === '/admin/repartidores') return 'repartidores:manage';

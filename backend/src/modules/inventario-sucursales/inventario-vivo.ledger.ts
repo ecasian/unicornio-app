@@ -170,15 +170,27 @@ export async function registrarCancelacion(tx: Tx, cancelacion: { id: number; ve
   })) });
 }
 
-/** Litros por sabor que descuenta una lista de renglones según los litros configurados por producto. */
+/**
+ * Litros por sabor que descuenta una lista de renglones según los litros configurados por producto.
+ * Un renglón mitad y mitad (`saborId2`) reparte sus litros entre los dos sabores; si la mitad no
+ * cabe en tres decimales, el redondeo queda en el primer sabor y el resto exacto en el segundo.
+ */
 export function litrosDeRenglones(
-  renglones: Array<{ productoId: number; saborId: number | null; cantidad: number }>, litrosPorProducto: Map<number, Prisma.Decimal | null>,
+  renglones: Array<{ productoId: number; saborId: number | null; saborId2?: number | null; cantidad: number }>, litrosPorProducto: Map<number, Prisma.Decimal | null>,
 ): Map<number, Prisma.Decimal> {
   const total = new Map<number, Prisma.Decimal>();
-  for (const { productoId, saborId, cantidad } of renglones) {
+  const sumar = (saborId: number, litros: Prisma.Decimal) => total.set(saborId, (total.get(saborId) ?? CERO).plus(litros));
+  for (const { productoId, saborId, saborId2, cantidad } of renglones) {
     const litros = litrosPorProducto.get(productoId);
     if (saborId === null || !litros) continue;
-    total.set(saborId, (total.get(saborId) ?? CERO).plus(litros.times(cantidad)));
+    const delRenglon = litros.times(cantidad);
+    if (saborId2 == null) {
+      sumar(saborId, delRenglon);
+      continue;
+    }
+    const mitad = delRenglon.dividedBy(2).toDecimalPlaces(3);
+    sumar(saborId, mitad);
+    sumar(saborId2, delRenglon.minus(mitad));
   }
   return total;
 }

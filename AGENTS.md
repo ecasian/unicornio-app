@@ -260,6 +260,13 @@ inventario de producción ni del de la sucursal.
 Refuerzo de la fase 6: un solo turno de caja por turno de sucursal y día (un corte Z y
 dos conteos); si un turno cerró antes, la siguiente apertura es del turno siguiente.
 
+Mitad y mitad (autorizado): un renglón de venta de un producto con sabor puede llevar
+un segundo sabor distinto (`DetalleVentaPos.saborId2`, nombre congelado). El precio no
+cambia y el inventario de la sucursal descuenta la mitad de los litros de cada sabor (si
+la mitad no cabe en tres decimales, el redondeo queda en el primero); la cancelación
+regresa lo descontado. Aplica también en la cola sin internet. Los pedidos anticipados
+siguen con un solo sabor por renglón.
+
 Fase siguiente planeada, con su propio slice: vista remota para los dueños.
 Fuera del POS por ahora: facturación CFDI, integración con terminal bancaria,
 crédito a clientes y programas de lealtad.

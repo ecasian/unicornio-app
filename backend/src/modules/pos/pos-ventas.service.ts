@@ -25,7 +25,7 @@ export type Diferencia = { tipo: 'PRECIO' | 'PRODUCTO_INACTIVO' | 'SABOR' | 'REG
  */
 type DetalleNuevo = {
   renglon: number; productoId: number; nombreProducto: string; saborId: number | null; nombreSabor: string | null;
-  cantidad: number; precioUnitario: Prisma.Decimal; importe: Prisma.Decimal; esRegalo: boolean;
+  saborId2: number | null; nombreSabor2: string | null; cantidad: number; precioUnitario: Prisma.Decimal; importe: Prisma.Decimal; esRegalo: boolean;
 };
 
 export type OpcionesVenta = { tolerante?: boolean; turnoUuid?: string; sinConexion?: boolean };
@@ -94,7 +94,7 @@ export class PosVentasService {
     // En modo tolerante, los sabores fuera del surtido se registran igual (existen en el catálogo).
     const saboresFuera = tolerante
       ? await this.prisma.sabor.findMany({
-        where: { id: { in: data.renglones.flatMap((r) => (r.saborId !== undefined && !saborPorId.has(r.saborId) ? [r.saborId] : [])) } },
+        where: { id: { in: data.renglones.flatMap((r) => [r.saborId, r.saborId2].filter((id): id is number => id !== undefined && !saborPorId.has(id))) } },
         select: { id: true, nombre: true },
       })
       : [];
@@ -113,8 +113,18 @@ export class PosVentasService {
       if (!producto.activo || !producto.ventaMostrador) anotar({ tipo: 'PRODUCTO_INACTIVO', detalle: producto.nombre }, 'Un producto del ticket ya no está a la venta. Actualiza el catálogo.');
       const precio = D(renglon.precioUnitario);
       let sabor: { id: number; nombre: string } | undefined;
+      let sabor2: { id: number; nombre: string } | undefined;
+      const saborDelSurtido = (saborId: number) => {
+        const delSurtido = saborPorId.get(saborId);
+        if (delSurtido) return delSurtido;
+        if (!tolerante) throw new ConflictException('Un sabor del ticket ya no se vende en esta sucursal. Actualiza el catálogo.');
+        const fuera = saborFueraPorId.get(saborId);
+        if (!fuera) throw new BadRequestException(`El sabor ${saborId} no existe`);
+        diferencias.push({ tipo: 'SABOR', detalle: `${fuera.nombre} ya no se vende en la sucursal` });
+        return fuera;
+      };
       if (renglon.esRegalo) {
-        if (renglon.saborId !== undefined) throw new BadRequestException('El regalo no lleva sabor');
+        if (renglon.saborId !== undefined || renglon.saborId2 !== undefined) throw new BadRequestException('El regalo no lleva sabor');
         const precioRegalo = producto.regaloPredeterminado ? D(0) : producto.canjeableComoRegalo ? D(CARGO_CAMBIO_REGALO) : null;
         if (!precioRegalo) {
           if (!tolerante) throw new BadRequestException(`${producto.nombre} no puede darse como regalo`);
@@ -130,14 +140,10 @@ export class PosVentasService {
         }
         if (producto.requiereSabor) {
           if (renglon.saborId === undefined) throw new BadRequestException(`Elige el sabor de ${producto.nombre}`);
-          sabor = saborPorId.get(renglon.saborId);
-          if (!sabor) {
-            if (!tolerante) throw new ConflictException('Un sabor del ticket ya no se vende en esta sucursal. Actualiza el catálogo.');
-            sabor = saborFueraPorId.get(renglon.saborId);
-            if (!sabor) throw new BadRequestException(`El sabor ${renglon.saborId} no existe`);
-            diferencias.push({ tipo: 'SABOR', detalle: `${sabor.nombre} ya no se vende en la sucursal` });
-          }
-        } else if (renglon.saborId !== undefined) {
+          if (renglon.saborId2 === renglon.saborId) throw new BadRequestException('Mitad y mitad lleva dos sabores distintos');
+          sabor = saborDelSurtido(renglon.saborId);
+          if (renglon.saborId2 !== undefined) sabor2 = saborDelSurtido(renglon.saborId2);
+        } else if (renglon.saborId !== undefined || renglon.saborId2 !== undefined) {
           throw new BadRequestException(`${producto.nombre} no lleva sabor`);
         }
         if (producto.cuentaParaRegalo) unidadesQueCuentan += renglon.cantidad;
@@ -146,7 +152,7 @@ export class PosVentasService {
       total = total.add(importe);
       return {
         renglon: index + 1, productoId: producto.id, nombreProducto: producto.nombre, saborId: sabor?.id ?? null, nombreSabor: sabor?.nombre ?? null,
-        cantidad: renglon.cantidad, precioUnitario: precio, importe, esRegalo: renglon.esRegalo,
+        saborId2: sabor2?.id ?? null, nombreSabor2: sabor2?.nombre ?? null, cantidad: renglon.cantidad, precioUnitario: precio, importe, esRegalo: renglon.esRegalo,
       };
     });
     if (regalos > regalosGanados(unidadesQueCuentan)) {

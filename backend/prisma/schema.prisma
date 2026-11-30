@@ -217,6 +217,7 @@ model Sabor {
   movimientosProduccion           MovimientoInventarioProduccion[]
   detallesTraspaso                DetalleTraspaso[]
   detallesVentaPos                DetalleVentaPos[]
+  detallesVentaPosSegundoSabor    DetalleVentaPos[]                @relation("DetalleVentaSegundoSabor")
   movimientosSucursal             MovimientoInventarioSucursal[]
   detallesPedidoAnticipado        DetallePedidoAnticipado[]
 }
@@ -887,6 +888,9 @@ model DetalleVentaPos {
   nombreProducto String
   saborId        Int?
   nombreSabor    String?
+  /// Mitad y mitad: segundo sabor; el renglón descuenta la mitad de los litros de cada uno.
+  saborId2       Int?
+  nombreSabor2   String?
   cantidad       Int
   precioUnitario Decimal     @db.Decimal(10, 2)
   importe        Decimal     @db.Decimal(10, 2)
@@ -894,10 +898,12 @@ model DetalleVentaPos {
   venta          VentaPos    @relation(fields: [ventaId], references: [id], onDelete: Restrict)
   producto       ProductoPos @relation(fields: [productoId], references: [id], onDelete: Restrict)
   sabor          Sabor?      @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  sabor2         Sabor?      @relation("DetalleVentaSegundoSabor", fields: [saborId2], references: [id], onDelete: Restrict)
 
   @@id([ventaId, renglon])
   @@index([productoId])
   @@index([saborId])
+  @@index([saborId2])
 }
 
 model PagoVentaPos {

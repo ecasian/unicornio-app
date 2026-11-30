@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { CategoriaProductoPos } from '@prisma/client';
 
 const PRECIO = /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/;
@@ -206,12 +206,25 @@ export class AutorizacionAdminDto {
   password!: string;
 }
 
+/** Renglón de un conteo de inventario de la tablet (fase 6): litros contados de un sabor. */
+export class RenglonConteoDto {
+  @ApiProperty() @IsInt() @Min(1)
+  saborId!: number;
+
+  @ApiProperty({ example: '12.500' }) @IsString() @Matches(/^(?:0|[1-9]\d{0,5})(?:\.\d{1,3})?$/, { message: 'Los litros deben ser un decimal no negativo de hasta tres posiciones' })
+  litros!: string;
+}
+
 export class AbrirTurnoDto {
   @ApiProperty() @IsString() @Matches(UUID_V4)
   uuid!: string;
 
   @ApiProperty({ example: '500.00' }) @IsString() @Matches(MONTO)
   fondoInicial!: string;
+
+  @ApiProperty({ type: () => [RenglonConteoDto], description: 'Conteo de inventario a ciegas: todos los sabores del surtido, incluso en cero' })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RenglonConteoDto)
+  conteo!: RenglonConteoDto[];
 }
 
 export class MovimientoCajaDto {
@@ -240,9 +253,17 @@ export class CorteZDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(0, 300)
   nota?: string;
 
-  @ApiPropertyOptional({ type: AutorizacionAdminDto, description: 'Obligatoria para cortar el turno de otra persona' })
+  @ApiPropertyOptional({ type: AutorizacionAdminDto, description: 'Obligatoria para cortar el turno de otra persona o antes de la hora de fin' })
   @IsOptional() @ValidateNested() @Type(() => AutorizacionAdminDto)
   autorizacion?: AutorizacionAdminDto;
+
+  @ApiPropertyOptional({ description: 'Motivo para cerrar antes de la hora de fin del turno (con autorización)' })
+  @IsOptional() @IsString() @Length(0, 300)
+  motivoCierreAnticipado?: string;
+
+  @ApiProperty({ type: () => [RenglonConteoDto], description: 'Conteo de inventario a ciegas: todos los sabores del surtido, incluso en cero' })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RenglonConteoDto)
+  conteo!: RenglonConteoDto[];
 }
 
 export class CancelarVentaDto {
@@ -285,6 +306,9 @@ export class SincronizarDto {
 export class TurnoDiferidoDto {
   @IsString() @Matches(MONTO)
   fondoInicial!: string;
+
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RenglonConteoDto)
+  conteo!: RenglonConteoDto[];
 }
 
 export class MovimientoDiferidoDto {
@@ -330,4 +354,7 @@ export class CorteZDiferidoDto {
 
   @IsOptional() @IsString() @Length(0, 300)
   nota?: string;
+
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RenglonConteoDto)
+  conteo!: RenglonConteoDto[];
 }

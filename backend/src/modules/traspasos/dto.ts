@@ -27,7 +27,6 @@ export class RecibirTraspasoDto {
   @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => DetalleRecepcionTraspasoDto)
   detalles!: DetalleRecepcionTraspasoDto[];
   @IsOptional() @IsString() @Length(0, 500) nota?: string;
-  @IsOptional() @ValidateNested() @Type(() => UbicacionDto) ubicacion?: UbicacionDto;
 }
 
 export class ResolverTraspasoDto {

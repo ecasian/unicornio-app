@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsNumber, IsOptional, IsPositive, Max, Min, ValidateNested } from 'class-validator';
+import { IsInt, IsNumber, Max, Min, ValidateNested } from 'class-validator';
 import { UbicacionDto } from './presencia.js';
 
 export class ConfigurarUbicacionDto {
@@ -9,7 +9,5 @@ export class ConfigurarUbicacionDto {
 }
 
 export class ProbarUbicacionDto {
-  /** Sin sucursal se prueba contra producción. */
-  @IsOptional() @Type(() => Number) @IsInt() @IsPositive() sucursalId?: number;
   @ValidateNested() @Type(() => UbicacionDto) ubicacion!: UbicacionDto;
 }

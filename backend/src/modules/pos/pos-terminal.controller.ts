@@ -11,6 +11,8 @@ import { PosTerminalesService } from './pos-terminales.service.js';
 import { PosVentasService } from './pos-ventas.service.js';
 import { PosTerminalGuard } from './pos-terminal.guard.js';
 import type { PosRequest } from './pos-terminal.guard.js';
+import { TraspasosService } from '../traspasos/traspasos.service.js';
+import { RecibirTraspasoDto } from '../traspasos/dto.js';
 
 /**
  * API de la tablet de caja. Se autentica con `Authorization: Bearer <token de terminal>`
@@ -24,7 +26,7 @@ export class PosTerminalController {
   constructor(
     private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService,
     private readonly ventas: PosVentasService, private readonly caja: PosCajaService,
-    private readonly sincronizacion: PosSincronizacionService,
+    private readonly sincronizacion: PosSincronizacionService, private readonly traspasos: TraspasosService,
   ) {}
 
   @Post('emparejamiento')
@@ -87,6 +89,20 @@ export class PosTerminalController {
   @ApiOperation({ summary: 'Abrir turno de caja con fondo inicial (idempotente por uuid)' })
   abrirTurno(@Body() data: AbrirTurnoDto, @Req() request: PosRequest) {
     return this.caja.abrir(request.posTerminal!, request.authUser!, data, request.auditRequestId);
+  }
+
+  @Get('traspasos')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Traspasos de producción en camino a la sucursal de la terminal' })
+  traspasosPendientes(@Req() request: PosRequest) {
+    return this.traspasos.pendientesDeSucursal(request.posTerminal!.sucursal.id);
+  }
+
+  @Post('traspasos/:id/recepcion')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Recibir un traspaso con la cantidad realmente recibida (requiere internet)' })
+  recibirTraspaso(@Param('id', ParseIntPipe) id: number, @Body() data: RecibirTraspasoDto, @Req() request: PosRequest) {
+    return this.traspasos.recibir(id, data, request.authUser!, request.posTerminal!.sucursal.id);
   }
 
   @Post('turno/movimientos')

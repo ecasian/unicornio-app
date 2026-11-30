@@ -5,7 +5,6 @@ export type PuntoConfigurado = { latitud: number | null; longitud: number | null
 export type UbicacionesConfig = {
   precisionMaximaM: number;
   produccion: PuntoConfigurado;
-  sucursales: (PuntoConfigurado & { id: number; nombre: string })[];
 };
 export type PruebaUbicacion =
   | { configurada: false; precisionM: number }
@@ -17,6 +16,5 @@ type Configuracion = { latitud: number; longitud: number; radioMetros: number };
 export const ubicacionesApi = {
   get: () => request<UbicacionesConfig>('/ubicaciones'),
   configurarProduccion: (data: Configuracion) => request<PuntoConfigurado>('/ubicaciones/produccion', json('PUT', data)),
-  configurarSucursal: (id: number, data: Configuracion) => request<PuntoConfigurado>(`/ubicaciones/sucursales/${id}`, json('PUT', data)),
-  probar: (sucursalId: number | null, ubicacion: Ubicacion) => request<PruebaUbicacion>('/ubicaciones/prueba', json('POST', { ...(sucursalId ? { sucursalId } : {}), ubicacion })),
+  probar: (ubicacion: Ubicacion) => request<PruebaUbicacion>('/ubicaciones/prueba', json('POST', { ubicacion })),
 };

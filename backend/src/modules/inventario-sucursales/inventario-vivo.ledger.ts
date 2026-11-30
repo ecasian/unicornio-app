@@ -11,7 +11,9 @@ import { Prisma, TipoMovimientoSucursal } from '@prisma/client';
  * - Una venta sin internet puede llegar después de un cierre con una hora anterior. El conteo ya la reflejaba,
  *   así que además de descontarla se registra una compensación en ese cierre; el saldo posterior queda igual a
  *   lo contado más lo ocurrido después.
- * - Una corrección de cierre registra la diferencia entre la versión nueva y la anterior.
+ * - Una corrección de cierre registra la diferencia entre la versión nueva y la anterior. Si ese sabor ya
+ *   tiene un conteo posterior, la diferencia se compensa en él: lo contado después manda sobre el saldo y la
+ *   corrección solo cambia cuánto se atribuye a cada conteo.
  * - Se permite saldo negativo: nunca se bloquea una venta por inventario.
  *
  * Todas las escrituras de una sucursal se serializan con un candado transaccional.
@@ -47,7 +49,7 @@ async function saldosHasta(tx: Tx, sucursalId: number, saborIds: number[], hasta
 /** Momento del conteo de un reporte ya registrado en el libro (el de la versión original de su cadena). */
 async function conteoDeReporte(tx: Tx, reporteId: number): Promise<Date | null> {
   const fila = await tx.movimientoInventarioSucursal.findFirst({
-    where: { reporteId, tipo: { in: TIPOS_CONTEO }, ventaId: null }, select: { ocurridoAt: true },
+    where: { reporteId, tipo: { in: TIPOS_CONTEO }, ventaId: null, compensaReporteId: null }, select: { ocurridoAt: true },
   });
   return fila?.ocurridoAt ?? null;
 }
@@ -84,13 +86,40 @@ export async function registrarCorreccion(
   await lockInventarioSucursal(tx, sucursalId);
   const at = await conteoDeReporte(tx, originalId);
   if (!at) return;
+  // Conteo original de la cadena de correcciones (el que fijó la hora del conteo).
+  let raizId = originalId;
+  for (let siguiente: number | null = originalId; siguiente !== null;) {
+    raizId = siguiente;
+    siguiente = (await tx.reporteInventarioSucursal.findUnique({ where: { id: siguiente }, select: { corrigeReporteId: true } }))?.corrigeReporteId ?? null;
+  }
   const previos = new Map(anteriores.map(({ saborId, litros }) => [saborId, litros]));
   const sinConteoPrevio = nuevos.filter(({ saborId }) => !previos.has(saborId)).map(({ saborId }) => saborId);
   const teoricos = sinConteoPrevio.length ? await saldosHasta(tx, sucursalId, sinConteoPrevio, at) : new Map<number, Prisma.Decimal>();
-  await tx.movimientoInventarioSucursal.createMany({ data: nuevos.map(({ saborId, litros }) => ({
-    sucursalId, saborId, tipo: TipoMovimientoSucursal.AJUSTE_CONTEO,
-    litros: litros.minus(previos.get(saborId) ?? teoricos.get(saborId) ?? CERO), ocurridoAt: at, reporteId: nuevoId,
-  })) });
+  const data: Prisma.MovimientoInventarioSucursalCreateManyInput[] = [];
+  for (const { saborId, litros } of nuevos) {
+    const delta = litros.minus(previos.get(saborId) ?? teoricos.get(saborId) ?? CERO);
+    data.push({ sucursalId, saborId, tipo: TipoMovimientoSucursal.AJUSTE_CONTEO, litros: delta, ocurridoAt: at, reporteId: nuevoId });
+    if (delta.isZero()) continue;
+    // Conteo posterior: con hora mayor, o con la misma hora pero registrado después del conteo original y que no
+    // sea otra corrección de esta cadena (las correcciones conservan la hora del conteo original).
+    const filaRaiz = await tx.movimientoInventarioSucursal.findFirst({
+      where: { reporteId: raizId, saborId, tipo: { in: TIPOS_CONTEO }, ventaId: null, compensaReporteId: null }, select: { id: true },
+    });
+    const posterior = await tx.movimientoInventarioSucursal.findFirst({
+      where: {
+        sucursalId, saborId, tipo: { in: TIPOS_CONTEO }, ventaId: null, compensaReporteId: null,
+        OR: [{ ocurridoAt: { gt: at } }, ...(filaRaiz ? [{ ocurridoAt: at, id: { gt: filaRaiz.id }, reporte: { corrigeReporteId: null } }] : [])],
+      },
+      orderBy: [{ ocurridoAt: 'asc' }, { id: 'asc' }], select: { reporteId: true, ocurridoAt: true },
+    });
+    if (posterior) {
+      data.push({
+        sucursalId, saborId, tipo: TipoMovimientoSucursal.AJUSTE_CONTEO, litros: delta.negated(), ocurridoAt: posterior.ocurridoAt,
+        reporteId: posterior.reporteId, compensaReporteId: nuevoId,
+      });
+    }
+  }
+  await tx.movimientoInventarioSucursal.createMany({ data });
 }
 
 /** Acredita a la sucursal los litros realmente recibidos de un traspaso. */

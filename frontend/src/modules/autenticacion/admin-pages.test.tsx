@@ -33,6 +33,7 @@ beforeEach(() => {
       { codigo: 'ADMIN_GENERAL', nombre: 'Administrador general' },
       { codigo: 'REPARTIDOR', nombre: 'Repartidor' },
       { codigo: 'OPERADOR_PRODUCCION', nombre: 'Operador de producción' },
+      { codigo: 'CAPTURISTA_SUCURSAL', nombre: 'Empleada de sucursal' },
     ]);
     if (url === '/api/auth/users' && method === 'POST') return json({ id: 12, nombre: 'Fer', username: 'fer', activo: true, repartidorId: null }, 201);
     if (url === '/api/auth/audit') return json([{
@@ -175,6 +176,30 @@ describe('administración de acceso', () => {
     await act(async () => button('Confirmar eliminación').click());
     await flush();
     expect(created).toContainEqual({ url: '/api/auth/users/10', method: 'DELETE', body: undefined });
+  });
+
+  it('crea a la empleada con el PIN de la tablet, sin invitaciones (fase 6)', async () => {
+    await render(<AdminUsersPage />);
+    const setInput = async (input: HTMLInputElement, value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const [nombre, usuario] = [...container.querySelectorAll<HTMLInputElement>('form input')];
+    await setInput(nombre, 'Ana');
+    await setInput(usuario, 'ana');
+    await act(async () => (container.querySelector('input[aria-label="Crear Empleada de sucursal"]') as HTMLInputElement).click());
+    expect(container.textContent).toContain('entra solo en la tablet de la sucursal con este PIN');
+    expect(container.textContent).not.toContain('invitación');
+    const etiqueta = [...container.querySelectorAll('label')].find((label) => label.textContent?.includes('PIN de la tablet')) as HTMLLabelElement;
+    const pin = document.getElementById(etiqueta.htmlFor) as HTMLInputElement;
+    await setInput(pin, '12');
+    const crear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Crear usuario') as HTMLButtonElement;
+    expect(crear.disabled).toBe(true);
+    await setInput(pin, '482915');
+    expect(crear.disabled).toBe(false);
+    await act(async () => crear.click()); await flush();
+    expect(created.find((item) => item.url === '/api/auth/users')?.body).toEqual({ nombre: 'Ana', username: 'ana', password: '482915', roles: ['CAPTURISTA_SUCURSAL'] });
   });
 
   it('muestra auditoría histórica sin atribuir actor ficticio', async () => {

@@ -6,7 +6,6 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UBICACION_PRUEBA, stubGeolocation, withCsrfMock } from '../../test-utils';
 import { InventarioProduccionPage } from './InventarioProduccionPage';
-import { RecepcionTraspasosPage } from './RecepcionTraspasosPage';
 import { TraspasosPage } from './TraspasosPage';
 
 let container: HTMLDivElement;
@@ -129,14 +128,6 @@ describe('Inventario de producción y traspasos UX', () => {
     expect(button('Cancelar traspaso')).toBeUndefined();
   });
 
-  it('blocks reception when the employee denies location access', async () => {
-    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (_ok: PositionCallback, fail: PositionErrorCallback) => fail({ code: 1 } as GeolocationPositionError) } });
-    await render(<RecepcionTraspasosPage />, ['traspasos:receive'], '/recepcion/4', '/recepcion/:sucursalId');
-    await act(async () => button('Confirmar recepción')!.click()); await flush();
-    expect(container.textContent).toContain('Sin permiso de ubicación no se puede continuar');
-    expect(calls.some((call) => call.url.endsWith('/traspasos/9/recepcion'))).toBe(false);
-  });
-
   it('does not ask the general administrator for location', async () => {
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: () => { throw new Error('no debe pedirse'); } } });
     await render(<InventarioProduccionPage />, ['inventario-produccion:read', 'inventario-produccion:manage'], '/', '/', ['ADMIN_GENERAL']);
@@ -146,16 +137,4 @@ describe('Inventario de producción y traspasos UX', () => {
     expect(body('/inventario-produccion/conteos')).toEqual({ detalles: [{ saborId: 1, litros: '24' }] });
   });
 
-  it('receives with quantities prefilled from the shipment and flags differences', async () => {
-    await render(<RecepcionTraspasosPage />, ['traspasos:receive'], '/recepcion/4', '/recepcion/:sucursalId');
-    expect(container.textContent).toContain('Rincón del Colibrí');
-    const fresa = container.querySelector('input[aria-label="Recibido de Fresa en Cubeta 10 L"]') as HTMLInputElement;
-    expect(fresa.value).toBe('2');
-    expect(button('Confirmar recepción')!.textContent).toBe('Confirmar recepción');
-    await act(async () => setValue(fresa, '1'));
-    expect(container.textContent).toContain('No coincide con lo enviado en: Fresa (Cubeta 10 L)');
-    await act(async () => button('Confirmar recepción con diferencia')!.click()); await flush();
-    expect(body('/traspasos/9/recepcion')).toEqual({ ubicacion: UBICACION_PRUEBA, detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidadRecibida: 1 }, { saborId: 2, formato: 'LITRO', cantidadRecibida: 1 }] });
-    expect(container.textContent).toContain('Traspaso #9 recibido: 11 L. Registramos la diferencia');
-  });
 });

@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
 import { CurrentUser, Public, RequirePermission } from './auth.security.js';
 import type { AuthenticatedRequest, AuthenticatedUser } from './auth.security.js';
-import { ActivateInvitationDto, CreateInvitationDto, CreateUserDto, InvitationTokenDto, LoginDto, ResetPasswordDto, SetActiveDto, SetRolesDto } from './auth.dto.js';
+import { CreateUserDto, LoginDto, ResetPasswordDto, SetActiveDto, SetRolesDto } from './auth.dto.js';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -22,18 +22,6 @@ export class AuthController {
   @HttpCode(200)
   login(@Body() body: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     return this.auth.login(body.username, body.password, request, response);
-  }
-
-  @Public()
-  @Post('invitations/preview')
-  @HttpCode(200)
-  previewInvitation(@Body() body: InvitationTokenDto) { return this.auth.previewInvitation(body.token); }
-
-  @Public()
-  @Post('invitations/activate')
-  @HttpCode(200)
-  activateInvitation(@Body() body: ActivateInvitationDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
-    return this.auth.activateInvitation(body.token, body.pin, response, (request as AuthenticatedRequest).auditRequestId);
   }
 
   @RequirePermission('auth:session')
@@ -86,22 +74,6 @@ export class AuthController {
   removeInactiveUser(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
     if (!user.roles.includes('ADMIN_GENERAL')) throw new ForbiddenException('Solo un administrador general puede eliminar cuentas');
     return this.auth.removeInactiveUser(id, user.id, request.auditRequestId);
-  }
-
-  @RequirePermission('usuarios:manage')
-  @Post('invitations')
-  createInvitation(@Body() body: CreateInvitationDto, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
-    return this.auth.createInvitation(body.usuarioId, body.venceEnMinutos, user.id, request.auditRequestId);
-  }
-
-  @RequirePermission('usuarios:manage')
-  @Get('personal-devices')
-  listPersonalDevices() { return this.auth.listPersonalDevices(); }
-
-  @RequirePermission('usuarios:manage')
-  @Delete('personal-devices/:id')
-  revokePersonalDevice(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser, @Req() request: AuthenticatedRequest) {
-    return this.auth.revokePersonalDevice(id, user.id, request.auditRequestId);
   }
 
   @RequirePermission('auditoria:read')

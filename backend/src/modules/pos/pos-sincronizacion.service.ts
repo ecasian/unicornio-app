@@ -65,7 +65,7 @@ export class PosSincronizacionService {
         switch (operacion.tipo) {
           case 'ABRIR_TURNO': {
             const turno = await validarDatos(TurnoDiferidoDto, operacion.datos);
-            datos = await this.caja.abrir(terminal, usuario, { uuid: operacion.uuid, fondoInicial: turno.fondoInicial }, requestId, opciones);
+            datos = await this.caja.abrir(terminal, usuario, { uuid: operacion.uuid, fondoInicial: turno.fondoInicial, conteo: turno.conteo }, requestId, opciones);
             break;
           }
           case 'MOVIMIENTO': {

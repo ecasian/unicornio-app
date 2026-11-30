@@ -55,7 +55,7 @@ export class InventarioProduccionService {
     if (new Set(ids).size !== ids.length) throw new BadRequestException('No repitas sabores en el conteo');
     return this.prisma.$transaction(async (tx) => {
       await lockInventarioProduccion(tx);
-      const presencia = await verificarPresencia(tx, { tipo: 'PRODUCCION' }, data.ubicacion, actor);
+      const presencia = await verificarPresencia(tx, data.ubicacion, actor);
       const activos = await tx.sabor.findMany({ where: { id: { in: ids }, activo: true }, select: { id: true } });
       if (activos.length !== ids.length) throw new BadRequestException('Todos los sabores contados deben existir y estar activos');
       const saldos = await saldosProduccion(tx, ids);

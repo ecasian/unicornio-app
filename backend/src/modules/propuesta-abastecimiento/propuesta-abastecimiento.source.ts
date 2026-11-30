@@ -1,4 +1,5 @@
 import { EstadoInventarioSucursal, EstadoReferenciaAbastecimiento, Prisma, TurnoInventarioSucursal } from '@prisma/client';
+import { cierresDeTurno } from '../inventario-sucursales/cierre-turno.js';
 
 export type PropuestaSourceDetail = {
   saborId: number;
@@ -22,14 +23,12 @@ export async function loadPropuestaSources(tx: Prisma.TransactionClient, sucursa
   const sourceDay = new Date(`${fecha}T00:00:00.000Z`);
   sourceDay.setUTCDate(sourceDay.getUTCDate() - 1);
   const [reports, goals, activeFlavors] = await Promise.all([
-    tx.reporteInventarioSucursal.findMany({
-      where: { sucursalId: { in: sucursalIds }, fecha: sourceDay, turno: TurnoInventarioSucursal.VESPERTINO, estado: { not: EstadoInventarioSucursal.SUSTITUIDO } },
-      include: { detalles: { orderBy: { saborId: 'asc' } } },
-    }),
+    // Fuente: el inventario del turno vespertino del día anterior (el conteo de cierre de su último turno de caja).
+    cierresDeTurno(tx, { sucursalIds, fecha: sourceDay, turno: TurnoInventarioSucursal.VESPERTINO }, { detalles: { orderBy: { saborId: 'asc' } } }),
     tx.stockObjetivoSucursal.findMany({ where: { sucursalId: { in: sucursalIds } }, orderBy: [{ sucursalId: 'asc' }, { saborId: 'asc' }] }),
     tx.sabor.findMany({ where: { activo: true }, select: { id: true }, orderBy: { id: 'asc' } }),
   ]);
-  const reportByBranch = new Map(reports.map((report) => [report.sucursalId, report]));
+  const reportByBranch = reports;
   const goalsByBranch = new Map<number, typeof goals>();
   for (const goal of goals) goalsByBranch.set(goal.sucursalId, [...(goalsByBranch.get(goal.sucursalId) ?? []), goal]);
 

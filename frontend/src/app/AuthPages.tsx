@@ -7,11 +7,10 @@ import { authApi, type AuthUser } from '../shared/api/auth';
 
 const navItems = [
   { group: 'Sucursales', label: 'Concentrado', to: '/sucursales', permission: 'sucursales:manage' },
-  { group: 'Sucursales', label: 'Inventario por turno', to: '/inventario-sucursales', permission: 'inventario-sucursales:manage' },
-  { group: 'Sucursales', label: 'Hojas QR de sucursal', to: '/admin/qr-sucursales', permission: 'sucursales:manage' },
-  { group: 'Sucursales', label: 'Consulta de inventarios', to: '/inventario-sucursales/consulta', permission: 'inventario-sucursales:read' },
+  { group: 'Sucursales', label: 'Inventarios por turno', to: '/inventario-sucursales/consulta', permission: 'inventario-sucursales:read' },
   { group: 'Sucursales', label: 'Inventario en vivo', to: '/inventario-sucursales/vivo', permission: 'inventario-sucursales:read' },
   { group: 'Sucursales', label: 'Objetivos', to: '/sucursales/stock-objetivo', permission: 'sucursales:manage' },
+  { group: 'Sucursales', label: 'Horarios de turno', to: '/sucursales/horarios', permission: 'sucursales:manage' },
   { group: 'Sucursales', label: 'Propuestas', to: '/sucursales/propuesta-abastecimiento', permission: 'abastecimiento:manage' },
   { group: 'Reparto', label: 'Captura de reparto', to: '/repartidor', permission: 'reparto:operate' },
   { group: 'Administración', label: 'Clientes', to: '/admin/clientes', permission: 'clientes:manage' },
@@ -25,7 +24,7 @@ const navItems = [
   { group: 'Administración', label: 'Fichas de repartidores', to: '/admin/repartidores', permission: 'repartidores:manage' },
   { group: 'Administración', label: 'Sabores', to: '/admin/sabores', permission: 'catalogo:manage' },
   { group: 'Administración', label: 'Visitas', to: '/admin/visitas', permission: 'visitas:read' },
-  { group: 'Administración', label: 'Ubicaciones', to: '/admin/ubicaciones', permission: 'ubicaciones:manage' },
+  { group: 'Administración', label: 'Ubicación de producción', to: '/admin/ubicaciones', permission: 'ubicaciones:manage' },
   { group: 'Punto de venta', label: 'Terminales de caja', to: '/admin/pos/terminales', permission: 'pos:manage' },
   { group: 'Punto de venta', label: 'Productos y precios', to: '/admin/pos/productos', permission: 'pos:manage' },
   { group: 'Punto de venta', label: 'Cortes de caja', to: '/admin/pos/cortes', permission: 'pos:manage' },
@@ -89,13 +88,9 @@ function routePermission(path: string): string | undefined {
   if (path === '/produccion/abastecimiento-sucursales') return 'abastecimiento:read';
   if (path === '/produccion/inventario') return 'inventario-produccion:read';
   if (path === '/produccion/traspasos') return 'traspasos:read';
-  if (path.startsWith('/recepcion/')) return 'traspasos:receive';
   if (path === '/sucursales') return 'sucursales:manage';
-  if (path === '/sucursales/stock-objetivo') return 'sucursales:manage';
+  if (path === '/sucursales/stock-objetivo' || path === '/sucursales/horarios') return 'sucursales:manage';
   if (path === '/sucursales/propuesta-abastecimiento') return 'abastecimiento:manage';
-  if (path === '/inventario-sucursales') return 'inventario-sucursales:manage';
-  if (path.startsWith('/cierre/')) return 'inventario-sucursales:manage';
-  if (path === '/admin/qr-sucursales') return 'sucursales:manage';
   if (path === '/inventario-sucursales/consulta') return 'inventario-sucursales:read';
   if (path === '/inventario-sucursales/vivo') return 'inventario-sucursales:read';
   if (path === '/admin/clientes') return 'clientes:manage';
@@ -175,7 +170,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
         <div className="mx-auto flex max-w-7xl flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:gap-5">
           <Link to="/" aria-current={homeIsActive ? 'page' : undefined} className={`rounded px-2 py-2 text-sm hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${homeIsActive ? 'bg-white/15 font-semibold' : ''}`} onClick={() => setOpenMenuPath(null)}>Inicio</Link>
           {groups.map((group) => {
-            const visible = navItems.filter((item) => item.group === group && user.permissions.includes(item.permission) && !(user.roles.includes('CAPTURISTA_SUCURSAL') && item.to === '/inventario-sucursales'));
+            const visible = navItems.filter((item) => item.group === group && user.permissions.includes(item.permission));
             if (!visible.length) return null;
             const expanded = activeGroup === group || openGroups.has(group);
             const groupId = `navigation-group-${group.toLowerCase().replace(/\s+/g, '-')}`;
@@ -261,17 +256,16 @@ export function LoginPage() {
 
 export function HomePage() {
   const user = useOutletContext<AuthUser>();
-  const permittedItems = navItems.filter((item) => user.permissions.includes(item.permission) && !(user.roles.includes('CAPTURISTA_SUCURSAL') && item.to === '/inventario-sucursales'));
+  const permittedItems = navItems.filter((item) => user.permissions.includes(item.permission));
   const guidedFlows = [
     user.permissions.includes('reparto:operate') && {
       title: 'Registrar existencias', to: '/repartidor',
       description: 'Registra la llegada, captura cantidades físicas por sabor y confirma el levantamiento de una tienda.',
     },
-    !user.roles.includes('CAPTURISTA_SUCURSAL') && (user.permissions.includes('inventario-sucursales:manage') || user.permissions.includes('inventario-sucursales:read') || user.permissions.includes('abastecimiento:manage')) && {
-      title: user.sucursalId ? 'Capturar inventario de mi sucursal' : 'Revisar inventario y preparar abastecimiento',
-      to: user.permissions.includes('abastecimiento:manage') ? '/sucursales/propuesta-abastecimiento'
-        : user.permissions.includes('inventario-sucursales:manage') ? '/inventario-sucursales' : '/inventario-sucursales/consulta',
-      description: user.sucursalId ? 'Selecciona el turno, registra los litros físicos y confirma el cierre.' : 'Consulta snapshots confirmados por turno y, si tu perfil lo permite, prepara una propuesta diaria.',
+    (user.permissions.includes('inventario-sucursales:read') || user.permissions.includes('abastecimiento:manage')) && {
+      title: 'Revisar inventario y preparar abastecimiento',
+      to: user.permissions.includes('abastecimiento:manage') ? '/sucursales/propuesta-abastecimiento' : '/inventario-sucursales/consulta',
+      description: 'Consulta los conteos de la tablet por turno y, si tu perfil lo permite, prepara una propuesta diaria.',
     },
     user.permissions.includes('produccion:read') && {
       title: 'Consultar producción', to: '/produccion',
@@ -284,14 +278,13 @@ export function HomePage() {
       <h1 className="mt-1 text-2xl font-semibold">Inicio</h1>
       <p className="mt-2 text-slate-600">Estos son los procesos disponibles para tu cuenta.</p>
     </header>
-    {user.roles.includes('CAPTURISTA_SUCURSAL') && <p className="rounded-xl border border-fuchsia-200 bg-white p-5">Para registrar un cierre, escanea el QR impreso de la sucursal y el turno.</p>}
     {guidedFlows.length > 0 && <section aria-labelledby="guided-flows-heading" className="space-y-3">
       <div><h2 id="guided-flows-heading" className="text-xl font-semibold">Recorridos guiados</h2><p className="mt-1 text-sm text-slate-600">Elige un proceso para continuar desde su primer paso.</p></div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{guidedFlows.map((flow) => <Link key={flow.title} to={flow.to} className="rounded-xl border border-fuchsia-200 bg-white p-5 shadow-sm hover:border-fuchsia-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">
         <span className="block text-lg font-semibold text-slate-900">{flow.title}</span><span className="mt-2 block text-sm text-slate-600">{flow.description}</span><span className="mt-3 block text-sm font-semibold text-fuchsia-800">Comenzar recorrido →</span>
       </Link>)}</div>
     </section>}
-    {permittedItems.length === 0 && !user.roles.includes('CAPTURISTA_SUCURSAL') && <p className="rounded-xl border bg-white p-5 text-slate-700">Tu cuenta no tiene procesos asignados. Consulta con una persona administradora.</p>}
+    {permittedItems.length === 0 && <p className="rounded-xl border bg-white p-5 text-slate-700">Tu cuenta no tiene procesos asignados. Consulta con una persona administradora.</p>}
     {permittedItems.length > 0 && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {permittedItems.map((item) => <Link key={item.to} to={item.to} className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-fuchsia-300 hover:shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">
         <span className="text-xs font-semibold uppercase tracking-wide text-fuchsia-800">{item.group}</span>

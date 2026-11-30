@@ -204,7 +204,11 @@ describe('Cortes de caja', () => {
         abiertoSinConexion: false, cerradoSinConexion: true, ventasSinConexion: 2,
         ventasConDiferencias: [{ folio: '9-000004', diferencias: [{ tipo: 'PRECIO', detalle: 'Vaso: cobrado 50.00, vigente 55.00' }] }] },
       { ...base, id: 2, estado: 'CERRADO', cajera: { id: 4, nombre: 'Rosa' }, cerradoAt: '2026-11-29T23:00:00.000Z', cerradoPor: { id: 3, nombre: 'Ana' }, cierreAutorizadoPor: { id: 1, nombre: 'Fer' }, efectivoContado: '510.00', diferencia: '10.00' },
-      { ...base, id: 3, estado: 'ABIERTO', cajera: { id: 3, nombre: 'Ana' }, cerradoAt: null, cerradoPor: null, efectivoContado: null, diferencia: null },
+      { ...base, id: 3, estado: 'ABIERTO', cajera: { id: 3, nombre: 'Ana' }, cerradoAt: null, cerradoPor: null, efectivoContado: null, diferencia: null,
+        turnoSucursal: 'VESPERTINO', cierreProgramadoAt: '2026-11-30T03:00:00.000Z', conteos: [{ reporteId: 7, momento: 'APERTURA', confirmadoAt: '2026-11-29T22:30:00.000Z', corregido: false }] },
+      { ...base, id: 4, estado: 'CERRADO', cajera: { id: 4, nombre: 'Rosa' }, cerradoAt: '2026-11-29T18:00:00.000Z', cerradoPor: { id: 4, nombre: 'Rosa' }, cierreAutorizadoPor: { id: 1, nombre: 'Fer' }, efectivoContado: '500.00', diferencia: '0.00',
+        turnoSucursal: 'MATUTINO', cierreProgramadoAt: '2026-11-29T20:30:00.000Z', cierreAnticipado: true, motivoCierreAnticipado: 'Se fue la luz',
+        conteos: [{ reporteId: 5, momento: 'APERTURA', confirmadoAt: '2026-11-29T14:00:00.000Z', corregido: false }, { reporteId: 6, momento: 'CIERRE', confirmadoAt: '2026-11-29T18:00:00.000Z', corregido: true }] },
     ] };
     await render(<CortesPosPage />);
     expect(container.textContent).toContain('Faltante $5.00');
@@ -214,6 +218,11 @@ describe('Cortes de caja', () => {
     expect(container.textContent).toContain('Nota del corte: Faltó una moneda');
     expect(container.textContent).toContain('Sin internet: corte, 2 ventas');
     expect(container.textContent).toContain('Folio 9-000004: Vaso: cobrado 50.00, vigente 55.00');
+    // Fase 6: turno de la sucursal, hora de corte, cierre anticipado y conteos de inventario.
+    expect(container.textContent).toContain('Ana · Vespertino');
+    expect(container.textContent).toContain('Conteos de inventario: apertura · cierre pendiente');
+    expect(container.textContent).toContain('Cerró antes de la hora: Se fue la luz · autorizó Fer');
+    expect(container.textContent).toContain('Conteos de inventario: apertura · cierre · con corrección');
     await act(async () => { type(field('Día de los cortes'), '2026-11-28'); type(field('Sucursal de los cortes'), '2'); }); await flush();
     expect(calls.some((call) => call.url.endsWith('/pos/cortes?fecha=2026-11-28&sucursalId=2'))).toBe(true);
   });

@@ -60,10 +60,9 @@ describe('Traspasos e inventario de producción HTTP', () => {
     expect(traspasos.enviar).toHaveBeenCalledOnce();
   });
 
-  it('routes reception and resolution by id and validates received quantities and the reason', async () => {
-    expect((await post('/traspasos/7/recepcion', { detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidadRecibida: 0 }] })).status).toBe(201);
-    expect(traspasos.recibir).toHaveBeenCalledWith(7, expect.objectContaining({ detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidadRecibida: 0 }] }), undefined);
-    expect((await post('/traspasos/7/recepcion', { detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidadRecibida: -1 }] })).status).toBe(400);
+  it('routes resolution and cancellation by id; reception moved to the branch tablet (fase 6)', async () => {
+    expect((await post('/traspasos/7/recepcion', { detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidadRecibida: 0 }] })).status).toBe(404);
+    expect(traspasos.recibir).not.toHaveBeenCalled();
     expect((await post('/traspasos/7/resolucion', { resolucion: 'PERDIDA', nota: 'Se derramó' })).status).toBe(201);
     expect((await post('/traspasos/7/resolucion', { resolucion: 'PERDIDA', nota: 'no' })).status).toBe(400);
     expect((await post('/traspasos/7/resolucion', { resolucion: 'IGNORAR', nota: 'Se derramó' })).status).toBe(400);
@@ -71,8 +70,7 @@ describe('Traspasos e inventario de producción HTTP', () => {
     expect(traspasos.cancelar).toHaveBeenCalledWith(7, { motivo: 'Sabor equivocado' }, undefined);
     for (const body of [{}, { motivo: 'no' }, { motivo: 'Sabor equivocado', estado: 'ENVIADO' }]) expect((await post('/traspasos/7/cancelacion', body)).status).toBe(400);
     expect(traspasos.cancelar).toHaveBeenCalledOnce();
-    expect((await fetch(`${base}/traspasos/recepcion/3`)).status).toBe(200);
-    expect(traspasos.pendientesDeSucursal).toHaveBeenCalledWith(3);
+    expect((await fetch(`${base}/traspasos/recepcion/3`)).status).toBe(404);
     expect((await fetch(`${base}/traspasos?estado=CON_DIFERENCIA`)).status).toBe(200);
     expect((await fetch(`${base}/traspasos?estado=OTRO`)).status).toBe(400);
   });

@@ -8,11 +8,8 @@ const punto = { latitud: 19.432608, longitud: -99.133209, radioMetros: 30 };
 const cerca = { latitud: 19.432808, longitud: -99.133209, precision: 12 };
 const lejos = { latitud: 19.433608, longitud: -99.133209, precision: 12 };
 const usuario = (roles: string[]) => ({ id: 5, roles } as unknown as AuthenticatedUser);
-const db = (sucursal: unknown, produccion: unknown = null) => ({
-  sucursal: { findUnique: vi.fn(async () => sucursal) },
-  ubicacionProduccion: { findUnique: vi.fn(async () => produccion) },
-}) as never;
-const sucursal = { nombre: 'Colibrí', latitud: punto.latitud, longitud: punto.longitud, radioMetros: 30 };
+// Solo producción exige ubicación (fase 6): en las sucursales la presencia la da la tablet emparejada.
+const db = (produccion: unknown) => ({ ubicacionProduccion: { findUnique: vi.fn(async () => produccion) } }) as never;
 
 describe('Presencia física por ubicación', () => {
   it('calculates distances in meters', () => {
@@ -29,24 +26,16 @@ describe('Presencia física por ubicación', () => {
   });
 
   it('lets the general administrator operate anywhere without asking for location', async () => {
-    const database = db(null);
-    await expect(verificarPresencia(database, { tipo: 'SUCURSAL', sucursalId: 1 }, undefined, usuario(['ADMIN_GENERAL']))).resolves.toBeNull();
+    await expect(verificarPresencia(db(null), undefined, usuario(['ADMIN_GENERAL']))).resolves.toBeNull();
   });
 
-  it('blocks when the place has no location, the reading is missing, imprecise or far', async () => {
-    const empleada = usuario(['CAPTURISTA_SUCURSAL']);
-    const lugar = { tipo: 'SUCURSAL' as const, sucursalId: 1 };
-    await expect(verificarPresencia(db({ ...sucursal, latitud: null, longitud: null }), lugar, cerca, empleada)).rejects.toThrow(/no está configurada/);
-    await expect(verificarPresencia(db(sucursal), lugar, undefined, empleada)).rejects.toThrow(/Necesitamos tu ubicación/);
-    await expect(verificarPresencia(db(sucursal), lugar, { ...cerca, precision: 80 }, empleada)).rejects.toThrow(/muy imprecisa \(± 80 m\)/);
-    await expect(verificarPresencia(db(sucursal), lugar, lejos, empleada)).rejects.toThrow(/Estás a 111 m de la sucursal Colibrí; .* menos de 30 m/);
-    await expect(verificarPresencia(db(sucursal), lugar, lejos, empleada)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(verificarPresencia(db(sucursal), lugar, cerca, empleada)).resolves.toEqual({ distanciaM: 22, precisionM: 12 });
-  });
-
-  it('checks production against its own configured point', async () => {
+  it('blocks in production when there is no location, the reading is missing, imprecise or far', async () => {
     const operador = usuario(['OPERADOR_PRODUCCION']);
-    await expect(verificarPresencia(db(null, null), { tipo: 'PRODUCCION' }, cerca, operador)).rejects.toThrow(/ubicación de producción todavía no está configurada/);
-    await expect(verificarPresencia(db(null, { ...punto }), { tipo: 'PRODUCCION' }, cerca, operador)).resolves.toEqual({ distanciaM: 22, precisionM: 12 });
+    await expect(verificarPresencia(db(null), cerca, operador)).rejects.toThrow(/ubicación de producción todavía no está configurada/);
+    await expect(verificarPresencia(db(punto), undefined, operador)).rejects.toThrow(/Necesitamos tu ubicación/);
+    await expect(verificarPresencia(db(punto), { ...cerca, precision: 80 }, operador)).rejects.toThrow(/muy imprecisa \(± 80 m\)/);
+    await expect(verificarPresencia(db(punto), lejos, operador)).rejects.toThrow(/Estás a 111 m de producción; .* menos de 30 m/);
+    await expect(verificarPresencia(db(punto), lejos, operador)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(verificarPresencia(db(punto), cerca, operador)).resolves.toEqual({ distanciaM: 22, precisionM: 12 });
   });
 });

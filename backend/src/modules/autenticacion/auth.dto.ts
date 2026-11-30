@@ -41,23 +41,6 @@ export class AuthorizeBranchDeviceDto {
   sucursalId!: number;
 }
 
-export class CreateInvitationDto {
-  @IsInt()
-  usuarioId!: number;
-  @IsInt()
-  venceEnMinutos!: number;
-}
-
-export class InvitationTokenDto {
-  @IsString()
-  token!: string;
-}
-
-export class ActivateInvitationDto extends InvitationTokenDto {
-  @Matches(/^\d{6}$/)
-  pin!: string;
-}
-
 export class SetActiveDto {
   @IsBoolean()
   activo!: boolean;

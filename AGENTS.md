@@ -109,7 +109,8 @@ Un traspaso de producción a sucursal se arma por sabor en cubetas de 10, 6 o
 4 L, o en litros sueltos para sabores que una sucursal vende poco. Al enviarlo
 se descuenta de producción; no se envía más de lo que hay. La empleada de turno
 lo recibe en la tablet de la sucursal con su PIN y registra la cantidad realmente
-recibida (requiere internet); a la
+recibida (requiere internet), cuando quiera; mientras haya traspasos en camino la
+tablet muestra "Tienes un traspaso por aceptar" (sin bloquear la caja); a la
 sucursal solo se le acredita lo recibido. Si difiere de lo enviado, el traspaso
 queda con diferencia pendiente y solo `ADMIN_GENERAL` lo resuelve con una nota:
 ajustando producción a lo recibido o registrando la diferencia como pérdida.

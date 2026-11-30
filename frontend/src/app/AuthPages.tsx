@@ -5,42 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../shared/api/request';
 import { authApi, type AuthUser } from '../shared/api/auth';
 import { pedidosAnticipadosApi } from '../shared/api/pedidos-anticipados';
-
-const navItems = [
-  { group: 'Sucursales', label: 'Concentrado', to: '/sucursales', permission: 'sucursales:manage' },
-  { group: 'Sucursales', label: 'Inventarios por turno', to: '/inventario-sucursales/consulta', permission: 'inventario-sucursales:read' },
-  { group: 'Sucursales', label: 'Inventario en vivo', to: '/inventario-sucursales/vivo', permission: 'inventario-sucursales:read' },
-  { group: 'Sucursales', label: 'Objetivos', to: '/sucursales/stock-objetivo', permission: 'sucursales:manage' },
-  { group: 'Sucursales', label: 'Horarios de turno', to: '/sucursales/horarios', permission: 'sucursales:manage' },
-  { group: 'Sucursales', label: 'Propuestas', to: '/sucursales/propuesta-abastecimiento', permission: 'abastecimiento:manage' },
-  { group: 'Reparto', label: 'Captura de reparto', to: '/repartidor', permission: 'reparto:operate' },
-  { group: 'Administración', label: 'Clientes', to: '/admin/clientes', permission: 'clientes:manage' },
-  { group: 'Producción', label: 'Pedidos a producción', to: '/produccion', permission: 'produccion:read' },
-  { group: 'Producción', label: 'YogurtBase', to: '/produccion/base', permission: 'produccion:read' },
-  { group: 'Producción', label: 'Abastecimiento aprobado', to: '/produccion/abastecimiento-sucursales', permission: 'abastecimiento:read' },
-  { group: 'Producción', label: 'Inventario de producción', to: '/produccion/inventario', permission: 'inventario-produccion:read' },
-  { group: 'Producción', label: 'Traspasos a sucursales', to: '/produccion/traspasos', permission: 'traspasos:read' },
-  { group: 'Producción', label: 'Pedidos anticipados', to: '/produccion/pedidos-anticipados', permission: 'pedidos-anticipados:read' },
-  { group: 'Administración', label: 'Usuarios y roles', to: '/admin/usuarios', permission: 'usuarios:manage' },
-  { group: 'Administración', label: 'Auditoría', to: '/admin/auditoria', permission: 'auditoria:read' },
-  { group: 'Administración', label: 'Fichas de repartidores', to: '/admin/repartidores', permission: 'repartidores:manage' },
-  { group: 'Administración', label: 'Sabores', to: '/admin/sabores', permission: 'catalogo:manage' },
-  { group: 'Administración', label: 'Visitas', to: '/admin/visitas', permission: 'visitas:read' },
-  { group: 'Administración', label: 'Ubicación de producción', to: '/admin/ubicaciones', permission: 'ubicaciones:manage' },
-  { group: 'Punto de venta', label: 'Terminales de caja', to: '/admin/pos/terminales', permission: 'pos:manage' },
-  { group: 'Punto de venta', label: 'Productos y precios', to: '/admin/pos/productos', permission: 'pos:manage' },
-  { group: 'Punto de venta', label: 'Cortes de caja', to: '/admin/pos/cortes', permission: 'pos:manage' },
-] as const;
-
-const groups = ['Sucursales', 'Reparto', 'Producción', 'Punto de venta', 'Administración'] as const;
-type NavigationGroup = (typeof groups)[number];
-
-function currentNavigationItem(pathname: string, permissions: string[]) {
-  return navItems
-    .filter((item) => permissions.includes(item.permission)
-      && (pathname === item.to || pathname.startsWith(`${item.to}/`)))
-    .sort((left, right) => right.to.length - left.to.length)[0];
-}
+import { itemActual, pestanasDe, seccionesVisibles, type SeccionId } from './navigation';
 
 const roleLabels: Record<string, string> = {
   ADMIN_GENERAL: 'Administrador general',
@@ -91,7 +56,7 @@ function routePermission(path: string): string | undefined {
   if (path === '/produccion/inventario') return 'inventario-produccion:read';
   if (path === '/produccion/traspasos') return 'traspasos:read';
   if (path === '/produccion/pedidos-anticipados') return 'pedidos-anticipados:read';
-  if (path === '/sucursales') return 'sucursales:manage';
+  if (path === '/configuracion/sucursales') return 'sucursales:manage';
   if (path === '/sucursales/stock-objetivo' || path === '/sucursales/horarios') return 'sucursales:manage';
   if (path === '/sucursales/propuesta-abastecimiento') return 'abastecimiento:manage';
   if (path === '/inventario-sucursales/consulta') return 'inventario-sucursales:read';
@@ -124,32 +89,42 @@ export function RouteNotFound() {
   </section>;
 }
 
+const iconos: Record<'inicio' | SeccionId, ReactNode> = {
+  inicio: <path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z" />,
+  produccion: <path d="M3 21V10l6 4v-4l6 4V6l6-3v18zM3 21h18" />,
+  sucursales: <path d="M4 10h16v10H4zM3 10l2-6h14l2 6M10 20v-5h4v5" />,
+  reparto: <><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7" /><circle cx="7" cy="18" r="1.6" /><circle cx="17" cy="18" r="1.6" /></>,
+  configuracion: <><path d="M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" /></>,
+};
+
+function Icono({ id }: { id: 'inicio' | SeccionId }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{iconos[id]}</svg>;
+}
+
+function Contador({ valor }: { valor: number }) {
+  if (valor <= 0) return null;
+  return <span className="ml-1 rounded-full bg-amber-400 px-1.5 text-xs font-bold text-slate-900" aria-label={`${valor} por confirmar`}>{valor}</span>;
+}
+
+const focoClaro = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+
 function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
   const location = useLocation();
-  const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
-  const menuOpen = openMenuPath === location.pathname;
-  const [openGroups, setOpenGroups] = useState<Set<NavigationGroup>>(() => new Set());
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const menuButton = useRef<HTMLButtonElement>(null);
-  const activeItem = currentNavigationItem(location.pathname, user.permissions);
+  const visibles = seccionesVisibles(user.permissions);
+  const actual = itemActual(location.pathname, user.permissions);
+  const homeIsActive = location.pathname === '/';
+  const seccionActiva = location.pathname === '/configuracion' ? 'configuracion' : actual?.seccion;
+  const pestanas = pestanasDe(location.pathname, user.permissions);
+  const trabajo = visibles.filter((seccion) => seccion.id !== 'configuracion');
+  const configuracion = visibles.find((seccion) => seccion.id === 'configuracion');
   // Aviso a producción de pedidos anticipados por confirmar (llegan de las tablets en cuanto se capturan).
   const pedidosPendientes = useQuery({
     queryKey: ['pedidos-anticipados', 'pendientes'], queryFn: pedidosAnticipadosApi.pendientes,
     enabled: user.permissions.includes('pedidos-anticipados:read'), refetchInterval: 60_000,
   }).data?.pendientesDeConfirmar ?? 0;
-  const activeGroup = activeItem?.group;
-  const homeIsActive = location.pathname === '/';
-  useEffect(() => {
-    if (!menuOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpenMenuPath(null);
-      menuButton.current?.focus();
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [menuOpen]);
+  const contadorDe = (id: SeccionId) => (id === 'produccion' ? pedidosPendientes : 0);
   const logout = useMutation({
     mutationFn: authApi.logout,
     onSettled: () => {
@@ -157,56 +132,59 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
       navigate('/login', { replace: true });
     },
   });
-  return <div className="min-h-screen bg-slate-50 text-slate-900">
-    <header className="bg-slate-900 text-white">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
-        <Link to="/" className="shrink-0 rounded text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">Unicornio</Link>
+  const seccionActual = visibles.find((seccion) => seccion.id === seccionActiva);
+  // En pantallas angostas las pestañas se deslizan; la activa siempre queda a la vista.
+  const barraPestanas = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    barraPestanas.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [location.pathname]);
+  return <div className="min-h-screen bg-slate-50 pb-20 text-slate-900 md:pb-0">
+    <header className="sticky top-0 z-20 bg-slate-900 text-white">
+      <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-2 sm:px-6">
+        <Link to="/" className={`shrink-0 rounded text-lg font-bold ${focoClaro}`}>Unicornio</Link>
+        <nav aria-label="Secciones" className="hidden items-center gap-1 md:flex">
+          <Link to="/" aria-current={homeIsActive ? 'page' : undefined} className={`rounded px-3 py-2 text-sm hover:bg-white/10 ${focoClaro} ${homeIsActive ? 'bg-white/15 font-semibold' : 'text-slate-200'}`}>Inicio</Link>
+          {trabajo.map((seccion) => <Link key={seccion.id} to={seccion.to} aria-current={seccionActiva === seccion.id ? 'location' : undefined} className={`rounded px-3 py-2 text-sm hover:bg-white/10 ${focoClaro} ${seccionActiva === seccion.id ? 'bg-white/15 font-semibold' : 'text-slate-200'}`}>
+            {seccion.label}<Contador valor={contadorDe(seccion.id)} />
+          </Link>)}
+        </nav>
         <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">
+          {configuracion && <Link to="/configuracion" aria-current={seccionActiva === 'configuracion' ? 'location' : undefined} className={`hidden items-center gap-1.5 rounded px-3 py-2 text-sm hover:bg-white/10 md:inline-flex ${focoClaro} ${seccionActiva === 'configuracion' ? 'bg-white/15 font-semibold' : 'text-slate-200'}`}>
+            <Icono id="configuracion" />Configuración
+          </Link>}
           <div className="min-w-0 text-right leading-tight">
             <span className="block max-w-36 truncate text-sm font-semibold sm:max-w-64">{user.nombre}</span>
-            <span className="block max-w-44 truncate text-xs text-slate-300 sm:max-w-64">{user.roles.map((role) => roleLabels[role] ?? role).join(' · ')}</span>
+            <span className="hidden max-w-64 truncate text-xs text-slate-300 sm:block">{user.roles.map((role) => roleLabels[role] ?? role).join(' · ')}</span>
           </div>
-          <button ref={menuButton} type="button" className="min-h-11 rounded border border-slate-500 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:hidden" aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setOpenMenuPath(menuOpen ? null : location.pathname)}>
-            {menuOpen ? 'Cerrar menú' : 'Menú'}
-          </button>
-          <button type="button" className="min-h-11 shrink-0 rounded bg-white/10 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => logout.mutate()} disabled={logout.isPending}>
+          <button type="button" className={`min-h-10 shrink-0 rounded bg-white/10 px-3 py-2 text-sm ${focoClaro}`} onClick={() => logout.mutate()} disabled={logout.isPending}>
             {logout.isPending ? 'Saliendo…' : 'Cerrar sesión'}
           </button>
         </div>
       </div>
-      <nav id="main-navigation" aria-label="Navegación principal" className={`${menuOpen ? 'block' : 'hidden'} border-t border-white/15 px-4 py-3 sm:px-6 md:block`}>
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:gap-5">
-          <Link to="/" aria-current={homeIsActive ? 'page' : undefined} className={`rounded px-2 py-2 text-sm hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${homeIsActive ? 'bg-white/15 font-semibold' : ''}`} onClick={() => setOpenMenuPath(null)}>Inicio</Link>
-          {groups.map((group) => {
-            const visible = navItems.filter((item) => item.group === group && user.permissions.includes(item.permission));
-            if (!visible.length) return null;
-            const expanded = activeGroup === group || openGroups.has(group);
-            const groupId = `navigation-group-${group.toLowerCase().replace(/\s+/g, '-')}`;
-            return <section key={group} aria-label={group} className="flex flex-col gap-1 md:min-w-fit md:flex-row md:items-start md:gap-2">
-              <h2 className="hidden px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-300 md:block">{group}</h2>
-              <button type="button" className="flex min-h-11 items-center justify-between rounded px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:hidden" aria-expanded={expanded} aria-controls={groupId} onClick={() => setOpenGroups((current) => {
-                const next = new Set(current);
-                if (activeGroup !== group && next.has(group)) next.delete(group);
-                else next.add(group);
-                return next;
-              })}>
-                {group}<span aria-hidden="true" className="ml-3 text-base">{expanded ? '−' : '+'}</span>
-              </button>
-              <div id={groupId} className={`${expanded ? 'flex' : 'hidden'} flex-col gap-1 md:flex md:flex-row md:flex-wrap`}>
-                {visible.map((item) => {
-                  const isCurrent = activeItem?.to === item.to;
-                  return <Link key={item.to} to={item.to} aria-current={isCurrent ? 'page' : undefined} onClick={() => setOpenMenuPath(null)} className={`min-h-10 rounded px-2 py-2 text-sm hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${isCurrent ? 'bg-white/15 font-semibold' : ''}`}>
-                    {item.label}
-                    {item.to === '/produccion/pedidos-anticipados' && pedidosPendientes > 0 && <span className="ml-1 rounded-full bg-amber-400 px-2 text-xs font-bold text-slate-900" aria-label={`${pedidosPendientes} por confirmar`}>{pedidosPendientes}</span>}
-                  </Link>;
-                })}
-              </div>
-            </section>;
+      {pestanas.length > 0 && <nav aria-label={`Pestañas de ${actual?.grupo ?? seccionActual?.label ?? 'la sección'}`} className="border-t border-white/10 bg-slate-800">
+        <div ref={barraPestanas} className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-2 sm:px-4">
+          {actual?.seccion === 'configuracion' && <Link to="/configuracion" className={`shrink-0 whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm text-slate-300 hover:text-white ${focoClaro}`}>Configuración ›</Link>}
+          {pestanas.map((item) => {
+            const isCurrent = actual?.to === item.to;
+            return <Link key={item.to} to={item.to} aria-current={isCurrent ? 'page' : undefined} className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${focoClaro} ${isCurrent ? 'border-fuchsia-400 font-semibold text-white' : 'border-transparent text-slate-300 hover:text-white'}`}>
+              {item.label}{item.to === '/produccion/pedidos-anticipados' && <Contador valor={pedidosPendientes} />}
+            </Link>;
           })}
         </div>
-      </nav>
+      </nav>}
     </header>
     <main id="main-content" className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 sm:py-6">{children}</main>
+    {visibles.length > 0 && <nav aria-label="Secciones en el celular" className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      <div className="flex">
+        {[{ id: 'inicio' as const, label: 'Inicio', to: '/', activa: homeIsActive }, ...visibles.map((seccion) => ({ id: seccion.id, label: seccion.id === 'configuracion' ? 'Ajustes' : seccion.label, to: seccion.to, activa: seccionActiva === seccion.id }))].map((entrada) => (
+          <Link key={entrada.id} to={entrada.to} aria-current={entrada.activa ? (entrada.id === 'inicio' ? 'page' : 'location') : undefined} className={`relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fuchsia-700 ${entrada.activa ? 'font-semibold text-fuchsia-800' : 'text-slate-600'}`}>
+            <Icono id={entrada.id} />
+            <span className="max-w-full truncate">{entrada.label}</span>
+            {entrada.id !== 'inicio' && contadorDe(entrada.id) > 0 && <span className="absolute right-[18%] top-1.5 size-2 rounded-full bg-amber-500" aria-label={`${contadorDe(entrada.id)} por confirmar`} />}
+          </Link>
+        ))}
+      </div>
+    </nav>}
   </div>;
 }
 
@@ -265,41 +243,23 @@ export function LoginPage() {
 
 export function HomePage() {
   const user = useOutletContext<AuthUser>();
-  const permittedItems = navItems.filter((item) => user.permissions.includes(item.permission));
-  const guidedFlows = [
-    user.permissions.includes('reparto:operate') && {
-      title: 'Registrar existencias', to: '/repartidor',
-      description: 'Registra la llegada, captura cantidades físicas por sabor y confirma el levantamiento de una tienda.',
-    },
-    (user.permissions.includes('inventario-sucursales:read') || user.permissions.includes('abastecimiento:manage')) && {
-      title: 'Revisar inventario y preparar abastecimiento',
-      to: user.permissions.includes('abastecimiento:manage') ? '/sucursales/propuesta-abastecimiento' : '/inventario-sucursales/consulta',
-      description: 'Consulta los conteos de la tablet por turno y, si tu perfil lo permite, prepara una propuesta diaria.',
-    },
-    user.permissions.includes('produccion:read') && {
-      title: 'Consultar producción', to: '/produccion',
-      description: 'Revisa los pedidos vigentes derivados de levantamientos confirmados; esta consulta no registra entregas físicas.',
-    },
-  ].filter((item): item is { title: string; to: string; description: string } => Boolean(item));
-  return <section className="space-y-6">
+  const visibles = seccionesVisibles(user.permissions);
+  return <section className="mx-auto max-w-3xl space-y-6">
     <header>
-      <p className="text-sm font-semibold uppercase tracking-wide text-slate-600">{user.nombre}</p>
-      <h1 className="mt-1 text-2xl font-semibold">Inicio</h1>
-      <p className="mt-2 text-slate-600">Estos son los procesos disponibles para tu cuenta.</p>
+      <h1 className="text-2xl font-semibold">Hola, {user.nombre}</h1>
+      <p className="mt-1 text-slate-600">Elige dónde trabajar.</p>
     </header>
-    {guidedFlows.length > 0 && <section aria-labelledby="guided-flows-heading" className="space-y-3">
-      <div><h2 id="guided-flows-heading" className="text-xl font-semibold">Recorridos guiados</h2><p className="mt-1 text-sm text-slate-600">Elige un proceso para continuar desde su primer paso.</p></div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{guidedFlows.map((flow) => <Link key={flow.title} to={flow.to} className="rounded-xl border border-fuchsia-200 bg-white p-5 shadow-sm hover:border-fuchsia-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">
-        <span className="block text-lg font-semibold text-slate-900">{flow.title}</span><span className="mt-2 block text-sm text-slate-600">{flow.description}</span><span className="mt-3 block text-sm font-semibold text-fuchsia-800">Comenzar recorrido →</span>
-      </Link>)}</div>
-    </section>}
-    {permittedItems.length === 0 && <p className="rounded-xl border bg-white p-5 text-slate-700">Tu cuenta no tiene procesos asignados. Consulta con una persona administradora.</p>}
-    {permittedItems.length > 0 && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {permittedItems.map((item) => <Link key={item.to} to={item.to} className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-fuchsia-300 hover:shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">
-        <span className="text-xs font-semibold uppercase tracking-wide text-fuchsia-800">{item.group}</span>
-        <span className="mt-2 block text-lg font-semibold text-slate-900">{item.label}</span>
-        <span className="mt-3 block text-sm font-semibold text-fuchsia-800 group-hover:underline">Abrir proceso →</span>
-      </Link>)}
-    </div>}
+    {visibles.length === 0 && <p className="rounded-xl border bg-white p-5 text-slate-700">Tu cuenta no tiene procesos asignados. Consulta con una persona administradora.</p>}
+    {visibles.length > 0 && <ul aria-label="Secciones disponibles" className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      {visibles.map((seccion) => <li key={seccion.id}>
+        <Link to={seccion.to} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fuchsia-700">
+          <span className="min-w-0">
+            <span className="block font-semibold text-slate-900">{seccion.label}</span>
+            <span className="mt-0.5 block truncate text-sm text-slate-600">{seccion.items.map((item) => item.label).join(' · ')}</span>
+          </span>
+          <span aria-hidden="true" className="text-slate-400">→</span>
+        </Link>
+      </li>)}
+    </ul>}
   </section>;
 }

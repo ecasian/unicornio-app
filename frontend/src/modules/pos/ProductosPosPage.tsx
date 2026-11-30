@@ -8,11 +8,12 @@ import { sucursalesApi, type Sucursal } from '../../shared/api/sucursales';
 const VACIO: ProductoPosInput = {
   nombre: '', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 0, precioBase: '', orden: 0,
   cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: null,
+  pedidoAnticipado: false, ventaMostrador: true, kgNatas: null,
 };
 const pesos = (valor: string) => `$${Number(valor).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function valido(data: ProductoPosInput): boolean {
-  return Boolean(data.nombre.trim()) && PRECIO_VALIDO.test(data.precioBase) && data.toppingsIncluidos >= 0 && data.toppingsIncluidos <= 5 && data.orden >= 0 && litrosValidos(data.litrosYogurt);
+  return Boolean(data.nombre.trim()) && PRECIO_VALIDO.test(data.precioBase) && data.toppingsIncluidos >= 0 && data.toppingsIncluidos <= 5 && data.orden >= 0 && litrosValidos(data.litrosYogurt) && litrosValidos(data.kgNatas);
 }
 
 /** Productos del punto de venta: precio base para todas las sucursales y precios específicos por sucursal. */
@@ -97,6 +98,21 @@ function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string;
         Se puede pedir en lugar del regalo pagando $2
       </label>
     </fieldset>
+    <fieldset className="space-y-1 rounded-lg border p-3">
+      <legend className="px-1 text-sm font-semibold">Pedidos anticipados</legend>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" aria-label="Se puede pedir por anticipado" checked={data.pedidoAnticipado} onChange={(event) => set('pedidoAnticipado', event.currentTarget.checked)} className="size-5" />
+        Se puede pedir por anticipado (producción lo prepara)
+      </label>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" aria-label="Se vende en mostrador" checked={data.ventaMostrador} onChange={(event) => set('ventaMostrador', event.currentTarget.checked)} className="size-5" />
+        Se vende en el mostrador (desmárcalo si es solo por pedido, como las natas)
+      </label>
+      <label className="grid gap-1 text-sm sm:max-w-xs">Kilos de natas por unidad
+        <input aria-label="Kilos de natas por unidad" inputMode="decimal" placeholder="No lleva natas" value={data.kgNatas ?? ''} onChange={(event) => set('kgNatas', event.currentTarget.value.trim() || null)} className="min-h-11 rounded border px-3" />
+        <span className="text-xs text-slate-500">Cuenta contra el cupo diario de natas de producción.</span>
+      </label>
+    </fieldset>
     {guardar.error && <p role="alert" className="text-sm text-red-800">{guardar.error.message}</p>}
     <div className="flex gap-3">
       <button type="submit" disabled={!valido(data) || guardar.isPending} className="min-h-11 rounded bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">{guardar.isPending ? 'Guardando…' : 'Guardar producto'}</button>
@@ -114,8 +130,8 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
     onSuccess: () => void client.invalidateQueries({ queryKey: ['pos', 'productos'] }),
   });
   if (editando) {
-    const { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt } = producto;
-    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt }} onDone={() => setEditando(false)} />;
+    const { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt, pedidoAnticipado, ventaMostrador, kgNatas } = producto;
+    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt, pedidoAnticipado, ventaMostrador, kgNatas }} onDone={() => setEditando(false)} />;
   }
   return <article className={`space-y-2 rounded-xl bg-white p-4 shadow-sm ${producto.activo ? '' : 'opacity-70'}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -124,6 +140,7 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
         <p className="text-sm text-slate-600">
           {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}{producto.litrosYogurt ? ` · descuenta ${producto.litrosYogurt} L` : ''}
         </p>
+        {(producto.pedidoAnticipado || !producto.ventaMostrador) && <p className="text-sm font-semibold text-sky-800">{[producto.pedidoAnticipado && 'Se pide por anticipado', !producto.ventaMostrador && 'solo por pedido', producto.kgNatas && `${producto.kgNatas} kg de natas`].filter(Boolean).join(' · ')}</p>}
         {(producto.cuentaParaRegalo || producto.regaloPredeterminado || producto.canjeableComoRegalo) && <p className="text-sm font-semibold text-emerald-800">
           {producto.cuentaParaRegalo ? 'Suma para el regalo' : producto.regaloPredeterminado ? 'Regalo de la promoción' : 'Se puede pedir a cambio del regalo (+$2)'}
         </p>}

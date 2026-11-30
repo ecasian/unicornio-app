@@ -19,6 +19,7 @@ import { AuditPage } from '../modules/autenticacion/AuditPage';
 import { AuthenticatedLayout, HomePage, LoginPage, RouteNotFound } from './AuthPages';
 import { InventarioProduccionPage } from '../modules/traspasos/InventarioProduccionPage';
 import { TraspasosPage } from '../modules/traspasos/TraspasosPage';
+import { PedidosAnticipadosPage } from '../modules/pedidos-anticipados/PedidosAnticipadosPage';
 import { UbicacionesPage } from '../modules/ubicaciones/UbicacionesPage';
 import { CortesPosPage } from '../modules/pos/CortesPosPage';
 import { ProductosPosPage } from '../modules/pos/ProductosPosPage';
@@ -36,6 +37,7 @@ export function AppRouter() {
       <Route path="/produccion/base" element={<YogurtBasePage />} />
       <Route path="/produccion/inventario" element={<InventarioProduccionPage />} />
       <Route path="/produccion/traspasos" element={<TraspasosPage />} />
+      <Route path="/produccion/pedidos-anticipados" element={<PedidosAnticipadosPage />} />
       <Route path="/admin/visitas" element={<VisitasPage />} />
       <Route path="/admin/ubicaciones" element={<UbicacionesPage />} />
       <Route path="/admin/pos/terminales" element={<TerminalesPosPage />} />

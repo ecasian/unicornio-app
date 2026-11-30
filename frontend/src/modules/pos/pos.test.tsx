@@ -146,7 +146,7 @@ describe('Productos y precios del punto de venta', () => {
     await act(async () => button('Guardar producto').click()); await flush();
     expect(body('POST', '/pos/productos')).toEqual({
       nombre: 'Granola chica 130 g', categoria: 'CEREAL', requiereSabor: false, toppingsIncluidos: 0, precioBase: '30', orden: 0,
-      cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: null,
+      cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: null, pedidoAnticipado: false, ventaMostrador: true, kgNatas: null,
     });
   });
 

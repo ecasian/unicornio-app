@@ -70,6 +70,8 @@ export function CortesPosPage() {
         <div><dt className="text-slate-500">Cancelaciones</dt><dd className="font-bold">{turno.resumen.cancelaciones} · {pesos(turno.resumen.totalCancelado)}</dd></div>
         <div><dt className="text-slate-500">Fondo</dt><dd className="font-bold">{pesos(turno.resumen.fondoInicial)}</dd></div>
         <div><dt className="text-slate-500">Entradas / retiros</dt><dd className="font-bold">{pesos(turno.resumen.entradas)} / {pesos(turno.resumen.retiros)}</dd></div>
+        {turno.resumen.pedidos && Number(turno.resumen.pedidos.anticipos) + Number(turno.resumen.pedidos.liquidaciones) + Number(turno.resumen.pedidos.devoluciones) > 0
+          && <div><dt className="text-slate-500">Pedidos: anticipos / resto / devoluciones</dt><dd className="font-bold">{pesos(turno.resumen.pedidos.anticipos)} / {pesos(turno.resumen.pedidos.liquidaciones)} / {pesos(turno.resumen.pedidos.devoluciones)}</dd></div>}
         <div><dt className="text-slate-500">Efectivo esperado</dt><dd className="font-bold">{pesos(turno.resumen.efectivoEsperado)}</dd></div>
         <div><dt className="text-slate-500">Efectivo contado</dt><dd className="font-bold">{turno.efectivoContado === null ? '—' : pesos(turno.efectivoContado)}</dd></div>
         <div><dt className="text-slate-500">Aperturas sin venta</dt><dd className="font-bold">{turno.resumen.aperturasCajon}</dd></div>

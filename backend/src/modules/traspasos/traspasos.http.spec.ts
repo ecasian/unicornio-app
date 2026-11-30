@@ -50,7 +50,7 @@ describe('Traspasos e inventario de producción HTTP', () => {
     const valid = { sucursalId: 2, detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidad: 2 }, { saborId: 3, formato: 'LITRO', cantidad: 1 }] };
     expect((await post('/traspasos', valid)).status).toBe(201);
     for (const body of [
-      { ...valid, detalles: [] },
+      { ...valid, pedidoIds: [0] },
       { ...valid, detalles: [{ saborId: 1, formato: 'CUBETA_8', cantidad: 1 }] },
       { ...valid, detalles: [{ saborId: 1, formato: 'LITRO', cantidad: 0 }] },
       { ...valid, detalles: [{ saborId: 1, formato: 'LITRO', cantidad: 1.5 }] },

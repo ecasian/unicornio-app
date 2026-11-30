@@ -11,6 +11,7 @@ import { CARGO_CAMBIO_REGALO, REGALO_CADA } from './promocion.js';
 const selectProducto = {
   id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true, activo: true,
   cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true, litrosYogurt: true, createdAt: true, updatedAt: true,
+  pedidoAnticipado: true, ventaMostrador: true, kgNatas: true,
   preciosSucursal: { select: { sucursalId: true, precio: true, sucursal: { select: { nombre: true } } }, orderBy: { sucursalId: 'asc' } },
 } as const;
 
@@ -22,6 +23,7 @@ function vistaProducto(producto: FilaProducto) {
     toppingsIncluidos: producto.toppingsIncluidos, precioBase: producto.precioBase.toFixed(2), orden: producto.orden, activo: producto.activo,
     cuentaParaRegalo: producto.cuentaParaRegalo, regaloPredeterminado: producto.regaloPredeterminado, canjeableComoRegalo: producto.canjeableComoRegalo,
     litrosYogurt: producto.litrosYogurt?.toFixed(3) ?? null,
+    pedidoAnticipado: producto.pedidoAnticipado, ventaMostrador: producto.ventaMostrador, kgNatas: producto.kgNatas?.toFixed(3) ?? null,
     createdAt: producto.createdAt, updatedAt: producto.updatedAt,
     preciosSucursal: producto.preciosSucursal.map(({ sucursalId, precio, sucursal }) => ({ sucursalId, sucursal: sucursal.nombre, precio: precio.toFixed(2) })),
   };
@@ -44,6 +46,14 @@ function litrosYogurt(valor: string | null | undefined): Prisma.Decimal | null |
   const litros = new Prisma.Decimal(valor);
   if (litros.lessThanOrEqualTo(0) || litros.greaterThan(5)) throw new BadRequestException('Los litros deben ser mayores que 0 y hasta 5, con hasta tres decimales');
   return litros;
+}
+
+/** Kilos de natas por unidad: mayores que 0 y hasta 5. */
+function kilosNatas(valor: string | null | undefined): Prisma.Decimal | null | undefined {
+  if (valor === undefined || valor === null) return valor;
+  const kilos = new Prisma.Decimal(valor);
+  if (kilos.lessThanOrEqualTo(0) || kilos.greaterThan(5)) throw new BadRequestException('Los kilos de natas deben ser mayores que 0 y hasta 5, con hasta tres decimales');
+  return kilos;
 }
 
 type Banderas = { cuentaParaRegalo?: boolean; regaloPredeterminado?: boolean; canjeableComoRegalo?: boolean };
@@ -71,6 +81,7 @@ export class PosCatalogoService {
           toppingsIncluidos: data.toppingsIncluidos ?? 0, precioBase: new Prisma.Decimal(data.precioBase), orden: data.orden ?? 0,
           cuentaParaRegalo: data.cuentaParaRegalo ?? false, regaloPredeterminado: data.regaloPredeterminado ?? false, canjeableComoRegalo: data.canjeableComoRegalo ?? false,
           litrosYogurt: litrosYogurt(data.litrosYogurt) ?? null,
+          pedidoAnticipado: data.pedidoAnticipado ?? false, ventaMostrador: data.ventaMostrador ?? true, kgNatas: kilosNatas(data.kgNatas) ?? null,
         },
         select: selectProducto,
       });
@@ -92,6 +103,7 @@ export class PosCatalogoService {
           precioBase: data.precioBase === undefined ? undefined : new Prisma.Decimal(data.precioBase), orden: data.orden, activo: data.activo,
           cuentaParaRegalo: data.cuentaParaRegalo, regaloPredeterminado: data.regaloPredeterminado, canjeableComoRegalo: data.canjeableComoRegalo,
           litrosYogurt: litrosYogurt(data.litrosYogurt),
+          pedidoAnticipado: data.pedidoAnticipado, ventaMostrador: data.ventaMostrador, kgNatas: kilosNatas(data.kgNatas),
         },
         select: selectProducto,
       });
@@ -165,7 +177,7 @@ export class PosCatalogoService {
     const { sucursal } = terminal;
     const [productos, objetivos, datos, config, horarios] = await Promise.all([
       this.prisma.productoPos.findMany({
-        where: { activo: true },
+        where: { activo: true, ventaMostrador: true },
         select: {
           id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true,
           cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true,

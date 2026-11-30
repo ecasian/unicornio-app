@@ -79,7 +79,7 @@ export class PosVentasService {
       this.prisma.productoPos.findMany({
         where: { id: { in: productoIds } },
         select: {
-          id: true, nombre: true, activo: true, requiereSabor: true, precioBase: true,
+          id: true, nombre: true, activo: true, ventaMostrador: true, requiereSabor: true, precioBase: true,
           cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true,
           preciosSucursal: { where: { sucursalId: terminal.sucursal.id }, select: { precio: true } },
         },
@@ -110,7 +110,7 @@ export class PosVentasService {
     const detalles: DetalleNuevo[] = data.renglones.map((renglon, index) => {
       const producto = productoPorId.get(renglon.productoId);
       if (!producto) throw new BadRequestException(`El producto ${renglon.productoId} no existe`);
-      if (!producto.activo) anotar({ tipo: 'PRODUCTO_INACTIVO', detalle: producto.nombre }, 'Un producto del ticket ya no está a la venta. Actualiza el catálogo.');
+      if (!producto.activo || !producto.ventaMostrador) anotar({ tipo: 'PRODUCTO_INACTIVO', detalle: producto.nombre }, 'Un producto del ticket ya no está a la venta. Actualiza el catálogo.');
       const precio = D(renglon.precioUnitario);
       let sabor: { id: number; nombre: string } | undefined;
       if (renglon.esRegalo) {

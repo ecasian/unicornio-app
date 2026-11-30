@@ -4,6 +4,7 @@ import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext } fr
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../shared/api/request';
 import { authApi, type AuthUser } from '../shared/api/auth';
+import { pedidosAnticipadosApi } from '../shared/api/pedidos-anticipados';
 
 const navItems = [
   { group: 'Sucursales', label: 'Concentrado', to: '/sucursales', permission: 'sucursales:manage' },
@@ -19,6 +20,7 @@ const navItems = [
   { group: 'Producción', label: 'Abastecimiento aprobado', to: '/produccion/abastecimiento-sucursales', permission: 'abastecimiento:read' },
   { group: 'Producción', label: 'Inventario de producción', to: '/produccion/inventario', permission: 'inventario-produccion:read' },
   { group: 'Producción', label: 'Traspasos a sucursales', to: '/produccion/traspasos', permission: 'traspasos:read' },
+  { group: 'Producción', label: 'Pedidos anticipados', to: '/produccion/pedidos-anticipados', permission: 'pedidos-anticipados:read' },
   { group: 'Administración', label: 'Usuarios y roles', to: '/admin/usuarios', permission: 'usuarios:manage' },
   { group: 'Administración', label: 'Auditoría', to: '/admin/auditoria', permission: 'auditoria:read' },
   { group: 'Administración', label: 'Fichas de repartidores', to: '/admin/repartidores', permission: 'repartidores:manage' },
@@ -88,6 +90,7 @@ function routePermission(path: string): string | undefined {
   if (path === '/produccion/abastecimiento-sucursales') return 'abastecimiento:read';
   if (path === '/produccion/inventario') return 'inventario-produccion:read';
   if (path === '/produccion/traspasos') return 'traspasos:read';
+  if (path === '/produccion/pedidos-anticipados') return 'pedidos-anticipados:read';
   if (path === '/sucursales') return 'sucursales:manage';
   if (path === '/sucursales/stock-objetivo' || path === '/sucursales/horarios') return 'sucursales:manage';
   if (path === '/sucursales/propuesta-abastecimiento') return 'abastecimiento:manage';
@@ -130,6 +133,11 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
   const navigate = useNavigate();
   const menuButton = useRef<HTMLButtonElement>(null);
   const activeItem = currentNavigationItem(location.pathname, user.permissions);
+  // Aviso a producción de pedidos anticipados por confirmar (llegan de las tablets en cuanto se capturan).
+  const pedidosPendientes = useQuery({
+    queryKey: ['pedidos-anticipados', 'pendientes'], queryFn: pedidosAnticipadosApi.pendientes,
+    enabled: user.permissions.includes('pedidos-anticipados:read'), refetchInterval: 60_000,
+  }).data?.pendientesDeConfirmar ?? 0;
   const activeGroup = activeItem?.group;
   const homeIsActive = location.pathname === '/';
   useEffect(() => {
@@ -189,6 +197,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
                   const isCurrent = activeItem?.to === item.to;
                   return <Link key={item.to} to={item.to} aria-current={isCurrent ? 'page' : undefined} onClick={() => setOpenMenuPath(null)} className={`min-h-10 rounded px-2 py-2 text-sm hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${isCurrent ? 'bg-white/15 font-semibold' : ''}`}>
                     {item.label}
+                    {item.to === '/produccion/pedidos-anticipados' && pedidosPendientes > 0 && <span className="ml-1 rounded-full bg-amber-400 px-2 text-xs font-bold text-slate-900" aria-label={`${pedidosPendientes} por confirmar`}>{pedidosPendientes}</span>}
                   </Link>;
                 })}
               </div>

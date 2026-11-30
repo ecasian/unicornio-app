@@ -8,68 +8,74 @@ datasource db {
 }
 
 model Cliente {
-  id               Int      @id @default(autoincrement())
-  nombre           String
-  celular          String
-  direccion        String
-  manejaMedioLitro Boolean
-  activo           Boolean  @default(true)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  stockObjetivos   StockObjetivo[]
-  visitasCliente VisitaCliente[]
+  id                   Int                   @id @default(autoincrement())
+  nombre               String
+  celular              String
+  direccion            String
+  manejaMedioLitro     Boolean
+  activo               Boolean               @default(true)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  stockObjetivos       StockObjetivo[]
+  visitasCliente       VisitaCliente[]
   registrosExistencias RegistroExistencias[]
-  movimientosBitacora MovimientoBitacora[]
-  pedidosProduccion PedidoProduccion[]
+  movimientosBitacora  MovimientoBitacora[]
+  pedidosProduccion    PedidoProduccion[]
 }
 
 model Repartidor {
-  id        Int      @id @default(autoincrement())
-  nombre    String
-  activo    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  visitasCliente VisitaCliente[]
+  id                   Int                   @id @default(autoincrement())
+  nombre               String
+  activo               Boolean               @default(true)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  visitasCliente       VisitaCliente[]
   registrosExistencias RegistroExistencias[]
-  movimientosBitacora MovimientoBitacora[]
-  pedidosProduccion PedidoProduccion[]
-  usuariosInternos UsuarioInterno[]
+  movimientosBitacora  MovimientoBitacora[]
+  pedidosProduccion    PedidoProduccion[]
+  usuariosInternos     UsuarioInterno[]
 }
 
 model UsuarioInterno {
-  id           Int               @id @default(autoincrement())
-  nombre       String
-  username     String            @unique @db.VarChar(40)
-  email        String?           @unique
-  passwordHash String
-  activo       Boolean           @default(true)
-  repartidorId Int?              @unique
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  repartidor   Repartidor?       @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
-  roles        UsuarioRol[]
-  sesiones     Sesion[]
-  auditoria    EventoAuditoria[]
-  sucursalId   Int?
-  sucursal     Sucursal?          @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  eliminadoAt  DateTime?
-  cierresConfirmados ReporteInventarioSucursal[] @relation("CierreConfirmadoPor")
-  invitaciones InvitacionEmpleada[]
-  equiposPersonales EquipoPersonal[]
-  conteosProduccion ConteoProduccion[]
-  movimientosProduccion MovimientoInventarioProduccion[]
-  traspasosEnviados TraspasoSucursal[] @relation("TraspasoEnviadoPor")
-  traspasosRecibidos TraspasoSucursal[] @relation("TraspasoRecibidoPor")
-  traspasosResueltos TraspasoSucursal[] @relation("TraspasoResueltoPor")
-  traspasosCancelados TraspasoSucursal[] @relation("TraspasoCanceladoPor")
-  sesionesPos SesionPos[]
-  ventasPos VentaPos[]
-  turnosCajaAbiertos TurnoCaja[] @relation("TurnoAbiertoPor")
-  turnosCajaCerrados TurnoCaja[] @relation("TurnoCerradoPor")
-  turnosCajaAutorizados TurnoCaja[] @relation("TurnoCierreAutorizadoPor")
-  movimientosCaja MovimientoCaja[]
-  cancelacionesSolicitadas CancelacionVentaPos[] @relation("CancelacionSolicitadaPor")
-  cancelacionesAutorizadas CancelacionVentaPos[] @relation("CancelacionAutorizadaPor")
+  id                           Int                              @id @default(autoincrement())
+  nombre                       String
+  username                     String                           @unique @db.VarChar(40)
+  email                        String?                          @unique
+  passwordHash                 String
+  activo                       Boolean                          @default(true)
+  repartidorId                 Int?                             @unique
+  createdAt                    DateTime                         @default(now())
+  updatedAt                    DateTime                         @updatedAt
+  pedidosCreados               PedidoAnticipado[]               @relation("PedidoCreadoPor")
+  pedidosRevisados             PedidoAnticipado[]               @relation("PedidoRevisadoPor")
+  pedidosEntregados            PedidoAnticipado[]               @relation("PedidoEntregadoPor")
+  pedidosCancelados            PedidoAnticipado[]               @relation("PedidoCanceladoPor")
+  pedidosCancelacionAutorizada PedidoAnticipado[]               @relation("PedidoCancelacionAutorizadaPor")
+  pagosPedidos                 PagoPedidoAnticipado[]
+  repartidor                   Repartidor?                      @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
+  roles                        UsuarioRol[]
+  sesiones                     Sesion[]
+  auditoria                    EventoAuditoria[]
+  sucursalId                   Int?
+  sucursal                     Sucursal?                        @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  eliminadoAt                  DateTime?
+  cierresConfirmados           ReporteInventarioSucursal[]      @relation("CierreConfirmadoPor")
+  invitaciones                 InvitacionEmpleada[]
+  equiposPersonales            EquipoPersonal[]
+  conteosProduccion            ConteoProduccion[]
+  movimientosProduccion        MovimientoInventarioProduccion[]
+  traspasosEnviados            TraspasoSucursal[]               @relation("TraspasoEnviadoPor")
+  traspasosRecibidos           TraspasoSucursal[]               @relation("TraspasoRecibidoPor")
+  traspasosResueltos           TraspasoSucursal[]               @relation("TraspasoResueltoPor")
+  traspasosCancelados          TraspasoSucursal[]               @relation("TraspasoCanceladoPor")
+  sesionesPos                  SesionPos[]
+  ventasPos                    VentaPos[]
+  turnosCajaAbiertos           TurnoCaja[]                      @relation("TurnoAbiertoPor")
+  turnosCajaCerrados           TurnoCaja[]                      @relation("TurnoCerradoPor")
+  turnosCajaAutorizados        TurnoCaja[]                      @relation("TurnoCierreAutorizadoPor")
+  movimientosCaja              MovimientoCaja[]
+  cancelacionesSolicitadas     CancelacionVentaPos[]            @relation("CancelacionSolicitadaPor")
+  cancelacionesAutorizadas     CancelacionVentaPos[]            @relation("CancelacionAutorizadaPor")
 }
 
 model Rol {
@@ -118,12 +124,12 @@ model Sesion {
   usuario    UsuarioInterno? @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
 
   equipoSucursalId Int?
-  equipoSucursal   EquipoSucursal? @relation(fields: [equipoSucursalId], references: [id], onDelete: Restrict)
+  equipoSucursal   EquipoSucursal?          @relation(fields: [equipoSucursalId], references: [id], onDelete: Restrict)
   equipoPersonalId Int?
-  equipoPersonal EquipoPersonal? @relation(fields: [equipoPersonalId], references: [id], onDelete: Restrict)
+  equipoPersonal   EquipoPersonal?          @relation(fields: [equipoPersonalId], references: [id], onDelete: Restrict)
   cierreSucursalId Int?
-  cierreFecha DateTime? @db.Date
-  cierreTurno TurnoInventarioSucursal?
+  cierreFecha      DateTime?                @db.Date
+  cierreTurno      TurnoInventarioSucursal?
 
   @@index([usuarioId, expiresAt, revokedAt])
   @@index([equipoSucursalId])
@@ -131,37 +137,39 @@ model Sesion {
 }
 
 model InvitacionEmpleada {
-  id Int @id @default(autoincrement())
+  id        Int            @id @default(autoincrement())
   usuarioId Int
-  tokenHash String @unique
-  createdAt DateTime @default(now())
-  venceAt DateTime
-  usadaAt DateTime?
-  usuario UsuarioInterno @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  tokenHash String         @unique
+  createdAt DateTime       @default(now())
+  venceAt   DateTime
+  usadaAt   DateTime?
+  usuario   UsuarioInterno @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+
   @@index([usuarioId, venceAt])
 }
 
 model EquipoPersonal {
-  id Int @id @default(autoincrement())
-  usuarioId Int
-  tokenHash String @unique
-  createdAt DateTime @default(now())
-  venceAt DateTime
+  id         Int            @id @default(autoincrement())
+  usuarioId  Int
+  tokenHash  String         @unique
+  createdAt  DateTime       @default(now())
+  venceAt    DateTime
   revocadoAt DateTime?
-  usuario UsuarioInterno @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
-  sesiones Sesion[]
+  usuario    UsuarioInterno @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  sesiones   Sesion[]
+
   @@index([usuarioId, revocadoAt])
 }
 
 model EquipoSucursal {
-  id          Int       @id @default(autoincrement())
-  sucursalId  Int
-  tokenHash   String    @unique
-  createdAt   DateTime  @default(now())
-  venceAt     DateTime
-  revocadoAt  DateTime?
-  sucursal    Sucursal  @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  sesiones    Sesion[]
+  id         Int       @id @default(autoincrement())
+  sucursalId Int
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  venceAt    DateTime
+  revocadoAt DateTime?
+  sucursal   Sucursal  @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  sesiones   Sesion[]
 }
 
 model EventoAuditoria {
@@ -189,51 +197,55 @@ model IntentoAcceso {
 
   @@index([bloqueadoHasta])
 }
+
 model Sabor {
-  id            Int                 @id @default(autoincrement())
-  nombre        String
-  activo        Boolean             @default(true)
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @updatedAt
-  presentaciones SaborPresentacion[]
-  stockObjetivos StockObjetivo[]
-  detallesExistencias DetalleExistencias[]
-  detallesPedido DetallePedido[]
-  detallesNecesidadSucursal DetalleNecesidadSucursal[]
-  acondicionamientos AcondicionamientoYogurtBase[]
-  inventariosSucursal DetalleInventarioSucursal[]
-  objetivosSucursal StockObjetivoSucursal[]
+  id                              Int                              @id @default(autoincrement())
+  nombre                          String
+  activo                          Boolean                          @default(true)
+  createdAt                       DateTime                         @default(now())
+  updatedAt                       DateTime                         @updatedAt
+  presentaciones                  SaborPresentacion[]
+  stockObjetivos                  StockObjetivo[]
+  detallesExistencias             DetalleExistencias[]
+  detallesPedido                  DetallePedido[]
+  detallesNecesidadSucursal       DetalleNecesidadSucursal[]
+  acondicionamientos              AcondicionamientoYogurtBase[]
+  inventariosSucursal             DetalleInventarioSucursal[]
+  objetivosSucursal               StockObjetivoSucursal[]
   detallesPropuestaAbastecimiento DetallePropuestaAbastecimiento[]
-  conteosProduccion DetalleConteoProduccion[]
-  movimientosProduccion MovimientoInventarioProduccion[]
-  detallesTraspaso DetalleTraspaso[]
-  detallesVentaPos DetalleVentaPos[]
-  movimientosSucursal MovimientoInventarioSucursal[]
+  conteosProduccion               DetalleConteoProduccion[]
+  movimientosProduccion           MovimientoInventarioProduccion[]
+  detallesTraspaso                DetalleTraspaso[]
+  detallesVentaPos                DetalleVentaPos[]
+  movimientosSucursal             MovimientoInventarioSucursal[]
+  detallesPedidoAnticipado        DetallePedidoAnticipado[]
 }
 
 model LoteYogurtBase {
-  id Int @id @default(autoincrement())
-  fechaElaboracion DateTime @db.Date
-  cubetas10L Int
-  cubetas6L Int
-  cubetas4L Int
-  litrosReales Decimal @db.Decimal(14, 3)
-  createdAt DateTime @default(now())
+  id                 Int                           @id @default(autoincrement())
+  fechaElaboracion   DateTime                      @db.Date
+  cubetas10L         Int
+  cubetas6L          Int
+  cubetas4L          Int
+  litrosReales       Decimal                       @db.Decimal(14, 3)
+  createdAt          DateTime                      @default(now())
   acondicionamientos AcondicionamientoYogurtBase[] @relation("YogurtBaseOrigen")
+
   @@index([fechaElaboracion])
 }
 
 model AcondicionamientoYogurtBase {
-  id Int @id @default(autoincrement())
-  loteId Int
-  saborId Int
-  claveSolicitud String @unique @db.Uuid
-  litrosConsumidos Decimal @db.Decimal(14, 3)
-  litrosObtenidos Decimal @db.Decimal(14, 3)
-  createdAt DateTime @default(now())
-  lote LoteYogurtBase @relation("YogurtBaseOrigen", fields: [loteId], references: [id], onDelete: Restrict)
-  sabor Sabor @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  id                   Int                             @id @default(autoincrement())
+  loteId               Int
+  saborId              Int
+  claveSolicitud       String                          @unique @db.Uuid
+  litrosConsumidos     Decimal                         @db.Decimal(14, 3)
+  litrosObtenidos      Decimal                         @db.Decimal(14, 3)
+  createdAt            DateTime                        @default(now())
+  lote                 LoteYogurtBase                  @relation("YogurtBaseOrigen", fields: [loteId], references: [id], onDelete: Restrict)
+  sabor                Sabor                           @relation(fields: [saborId], references: [id], onDelete: Restrict)
   movimientoProduccion MovimientoInventarioProduccion?
+
   @@index([loteId, createdAt])
   @@index([saborId, createdAt])
 }
@@ -244,40 +256,41 @@ enum EstadoConcentradoSucursal {
 }
 
 model Sucursal {
-  id Int @id @default(autoincrement())
-  nombre String @unique
-  activo Boolean @default(true)
-  latitud Decimal? @db.Decimal(9, 6)
-  longitud Decimal? @db.Decimal(9, 6)
-  radioMetros Int @default(30)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  necesidades NecesidadSucursal[]
-  reportesInventario ReporteInventarioSucursal[]
-  cuentasInternas UsuarioInterno[]
-  equipos EquipoSucursal[]
-  stockObjetivos StockObjetivoSucursal[]
+  id                       Int                            @id @default(autoincrement())
+  nombre                   String                         @unique
+  activo                   Boolean                        @default(true)
+  latitud                  Decimal?                       @db.Decimal(9, 6)
+  longitud                 Decimal?                       @db.Decimal(9, 6)
+  radioMetros              Int                            @default(30)
+  createdAt                DateTime                       @default(now())
+  updatedAt                DateTime                       @updatedAt
+  necesidades              NecesidadSucursal[]
+  reportesInventario       ReporteInventarioSucursal[]
+  cuentasInternas          UsuarioInterno[]
+  equipos                  EquipoSucursal[]
+  stockObjetivos           StockObjetivoSucursal[]
   propuestasAbastecimiento PropuestaAbastecimiento[]
-  traspasos TraspasoSucursal[]
-  terminalesPos TerminalPos[]
-  preciosPos PrecioProductoPosSucursal[]
-  ventasPos VentaPos[]
-  turnosCaja TurnoCaja[]
-  movimientosInventario MovimientoInventarioSucursal[]
-  horarios HorarioTurnoSucursal[]
+  traspasos                TraspasoSucursal[]
+  terminalesPos            TerminalPos[]
+  preciosPos               PrecioProductoPosSucursal[]
+  ventasPos                VentaPos[]
+  turnosCaja               TurnoCaja[]
+  movimientosInventario    MovimientoInventarioSucursal[]
+  horarios                 HorarioTurnoSucursal[]
+  pedidosAnticipados       PedidoAnticipado[]
   /// Datos impresos en el ticket del POS.
-  direccionTicket String?
-  telefonoTicket String?
+  direccionTicket          String?
+  telefonoTicket           String?
 }
 
 model StockObjetivoSucursal {
   sucursalId Int
-  saborId Int
-  litros Decimal @db.Decimal(14, 3)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  sabor Sabor @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  saborId    Int
+  litros     Decimal  @db.Decimal(14, 3)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  sucursal   Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  sabor      Sabor    @relation(fields: [saborId], references: [id], onDelete: Restrict)
 
   @@id([sucursalId, saborId])
   @@index([saborId])
@@ -294,35 +307,37 @@ enum EstadoReferenciaAbastecimiento {
 }
 
 model PropuestaAbastecimiento {
-  id Int @id @default(autoincrement())
-  sucursalId Int
-  fecha DateTime @db.Date
-  version Int
-  estado EstadoPropuestaAbastecimiento @default(BORRADOR)
-  fuenteReporteId Int?
-  fuenteFecha DateTime? @db.Date
-  fuenteTurno TurnoInventarioSucursal?
+  id                 Int                              @id @default(autoincrement())
+  sucursalId         Int
+  fecha              DateTime                         @db.Date
+  version            Int
+  estado             EstadoPropuestaAbastecimiento    @default(BORRADOR)
+  fuenteReporteId    Int?
+  fuenteFecha        DateTime?                        @db.Date
+  fuenteTurno        TurnoInventarioSucursal?
   fuenteConfirmadoAt DateTime?
-  creadaAt DateTime @default(now())
-  confirmadaAt DateTime?
-  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  fuenteReporte ReporteInventarioSucursal? @relation(fields: [fuenteReporteId], references: [id], onDelete: Restrict)
-  detalles DetallePropuestaAbastecimiento[]
+  creadaAt           DateTime                         @default(now())
+  confirmadaAt       DateTime?
+  sucursal           Sucursal                         @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  fuenteReporte      ReporteInventarioSucursal?       @relation(fields: [fuenteReporteId], references: [id], onDelete: Restrict)
+  detalles           DetallePropuestaAbastecimiento[]
+
   @@unique([sucursalId, fecha, version])
   @@index([sucursalId, fecha, estado, version])
 }
 
 model DetallePropuestaAbastecimiento {
-  propuestaId Int
-  saborId Int
-  estadoReferencia EstadoReferenciaAbastecimiento
-  objetivoLitros Decimal? @db.Decimal(14, 3)
+  propuestaId           Int
+  saborId               Int
+  estadoReferencia      EstadoReferenciaAbastecimiento
+  objetivoLitros        Decimal?                       @db.Decimal(14, 3)
   objetivoActualizadoAt DateTime?
-  existenciaLitros Decimal? @db.Decimal(14, 3)
-  sugerenciaLitros Decimal? @db.Decimal(14, 3)
-  decisionLitros Decimal? @db.Decimal(14, 3)
-  propuesta PropuestaAbastecimiento @relation(fields: [propuestaId], references: [id], onDelete: Restrict)
-  sabor Sabor @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  existenciaLitros      Decimal?                       @db.Decimal(14, 3)
+  sugerenciaLitros      Decimal?                       @db.Decimal(14, 3)
+  decisionLitros        Decimal?                       @db.Decimal(14, 3)
+  propuesta             PropuestaAbastecimiento        @relation(fields: [propuestaId], references: [id], onDelete: Restrict)
+  sabor                 Sabor                          @relation(fields: [saborId], references: [id], onDelete: Restrict)
+
   @@id([propuestaId, saborId])
   @@index([saborId])
 }
@@ -344,9 +359,9 @@ model HorarioTurnoSucursal {
   turno         TurnoInventarioSucursal
   inicioMinutos Int
   finMinutos    Int
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  sucursal      Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  sucursal      Sucursal                @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
 
   @@id([sucursalId, turno])
 }
@@ -357,34 +372,34 @@ enum MomentoConteoInventario {
 }
 
 model ReporteInventarioSucursal {
-  id Int @id @default(autoincrement())
-  sucursalId Int
-  fecha DateTime @db.Date
+  id                       Int                            @id @default(autoincrement())
+  sucursalId               Int
+  fecha                    DateTime                       @db.Date
   // Null is reserved for historical reports created before shift capture existed.
-  turno TurnoInventarioSucursal?
-  estado EstadoInventarioSucursal @default(BORRADOR)
+  turno                    TurnoInventarioSucursal?
+  estado                   EstadoInventarioSucursal       @default(BORRADOR)
   /// Conteo de la tablet (fase 6): turno de caja y momento. Null en los reportes anteriores.
-  turnoCajaId Int?
-  momento MomentoConteoInventario?
-  sinConexion Boolean @default(false)
-  turnoCaja TurnoCaja? @relation(fields: [turnoCajaId], references: [id], onDelete: Restrict)
-  confirmadoAt DateTime?
-  confirmacionDistanciaM Int?
-  confirmacionPrecisionM Int?
-  confirmadoPorId Int?
-  confirmadoPor UsuarioInterno? @relation("CierreConfirmadoPor", fields: [confirmadoPorId], references: [id], onDelete: Restrict)
+  turnoCajaId              Int?
+  momento                  MomentoConteoInventario?
+  sinConexion              Boolean                        @default(false)
+  turnoCaja                TurnoCaja?                     @relation(fields: [turnoCajaId], references: [id], onDelete: Restrict)
+  confirmadoAt             DateTime?
+  confirmacionDistanciaM   Int?
+  confirmacionPrecisionM   Int?
+  confirmadoPorId          Int?
+  confirmadoPor            UsuarioInterno?                @relation("CierreConfirmadoPor", fields: [confirmadoPorId], references: [id], onDelete: Restrict)
   // Corrección versionada: apunta al reporte que sustituye; el sustituido queda en estado SUSTITUIDO.
-  corrigeReporteId Int? @unique
-  motivoCorreccion String?
-  corrigeReporte ReporteInventarioSucursal? @relation("CorreccionesCierre", fields: [corrigeReporteId], references: [id], onDelete: Restrict)
-  corregidoPor ReporteInventarioSucursal? @relation("CorreccionesCierre")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  detalles DetalleInventarioSucursal[]
+  corrigeReporteId         Int?                           @unique
+  motivoCorreccion         String?
+  corrigeReporte           ReporteInventarioSucursal?     @relation("CorreccionesCierre", fields: [corrigeReporteId], references: [id], onDelete: Restrict)
+  corregidoPor             ReporteInventarioSucursal?     @relation("CorreccionesCierre")
+  createdAt                DateTime                       @default(now())
+  updatedAt                DateTime                       @updatedAt
+  sucursal                 Sucursal                       @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  detalles                 DetalleInventarioSucursal[]
   propuestasAbastecimiento PropuestaAbastecimiento[]
-  movimientosInventario MovimientoInventarioSucursal[]
-  compensaciones MovimientoInventarioSucursal[] @relation("CompensacionCorreccion")
+  movimientosInventario    MovimientoInventarioSucursal[]
+  compensaciones           MovimientoInventarioSucursal[] @relation("CompensacionCorreccion")
 
   // Unicidad del reporte vigente por sucursal/fecha/turno: índice parcial ReporteInventarioSucursal_vigente_key (SQL).
   @@index([fecha, turno, estado])
@@ -394,58 +409,60 @@ model ReporteInventarioSucursal {
 
 model DetalleInventarioSucursal {
   reporteId Int
-  saborId Int
-  litros Decimal @db.Decimal(14, 3)
-  reporte ReporteInventarioSucursal @relation(fields: [reporteId], references: [id], onDelete: Restrict)
-  sabor Sabor @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  saborId   Int
+  litros    Decimal                   @db.Decimal(14, 3)
+  reporte   ReporteInventarioSucursal @relation(fields: [reporteId], references: [id], onDelete: Restrict)
+  sabor     Sabor                     @relation(fields: [saborId], references: [id], onDelete: Restrict)
 
   @@id([reporteId, saborId])
   @@index([saborId])
 }
 
 model ConcentradoSucursales {
-  id Int @id @default(autoincrement())
-  fecha DateTime @db.Date @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          Int                 @id @default(autoincrement())
+  fecha       DateTime            @unique @db.Date
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
   necesidades NecesidadSucursal[]
 }
 
 model NecesidadSucursal {
-  id Int @id @default(autoincrement())
+  id            Int                        @id @default(autoincrement())
   concentradoId Int
-  sucursalId Int
-  estado EstadoConcentradoSucursal @default(BORRADOR)
-  confirmadoAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  concentrado ConcentradoSucursales @relation(fields: [concentradoId], references: [id], onDelete: Restrict)
-  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  detalles DetalleNecesidadSucursal[]
+  sucursalId    Int
+  estado        EstadoConcentradoSucursal  @default(BORRADOR)
+  confirmadoAt  DateTime?
+  createdAt     DateTime                   @default(now())
+  updatedAt     DateTime                   @updatedAt
+  concentrado   ConcentradoSucursales      @relation(fields: [concentradoId], references: [id], onDelete: Restrict)
+  sucursal      Sucursal                   @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  detalles      DetalleNecesidadSucursal[]
+
   @@unique([concentradoId, sucursalId])
 }
 
 model DetalleNecesidadSucursal {
   necesidadSucursalId Int
-  saborId Int
-  capacidadLitros Int
-  cantidad Int
-  @@index([saborId, capacidadLitros])
-  necesidad NecesidadSucursal @relation(fields: [necesidadSucursalId], references: [id], onDelete: Restrict)
-  sabor Sabor @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  saborId             Int
+  capacidadLitros     Int
+  cantidad            Int
+  necesidad           NecesidadSucursal @relation(fields: [necesidadSucursalId], references: [id], onDelete: Restrict)
+  sabor               Sabor             @relation(fields: [saborId], references: [id], onDelete: Restrict)
+
   @@id([necesidadSucursalId, saborId, capacidadLitros])
+  @@index([saborId, capacidadLitros])
 }
 
 model Presentacion {
-  id                Int                 @id @default(autoincrement())
-  nombre            String              @unique
-  litrosEquivalentes Float
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
-  sabores           SaborPresentacion[]
-  stockObjetivos    StockObjetivo[]
+  id                  Int                  @id @default(autoincrement())
+  nombre              String               @unique
+  litrosEquivalentes  Float
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  sabores             SaborPresentacion[]
+  stockObjetivos      StockObjetivo[]
   detallesExistencias DetalleExistencias[]
-  detallesPedido DetallePedido[]
+  detallesPedido      DetallePedido[]
 }
 
 model SaborPresentacion {
@@ -485,12 +502,12 @@ enum EstadoPedidoProduccion {
 }
 
 model VisitaCliente {
-  id            Int                  @id @default(autoincrement())
-  clienteId     Int
-  repartidorId  Int
-  llegadaAt     DateTime             @default(now())
-  cliente       Cliente              @relation(fields: [clienteId], references: [id], onDelete: Restrict)
-  repartidor    Repartidor           @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
+  id                   Int                   @id @default(autoincrement())
+  clienteId            Int
+  repartidorId         Int
+  llegadaAt            DateTime              @default(now())
+  cliente              Cliente               @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  repartidor           Repartidor            @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
   registrosExistencias RegistroExistencias[]
 
   @@unique([id, clienteId, repartidorId])
@@ -498,20 +515,20 @@ model VisitaCliente {
 }
 
 model RegistroExistencias {
-  id          Int                  @id @default(autoincrement())
-  clienteId   Int
-  repartidorId Int
-  visitaClienteId Int?
-  corrigeRegistroExistenciasId Int? @unique
-  createdAt   DateTime             @default(now())
-  cliente     Cliente              @relation(fields: [clienteId], references: [id], onDelete: Restrict)
-  repartidor  Repartidor           @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
-  visitaCliente VisitaCliente?      @relation(fields: [visitaClienteId, clienteId, repartidorId], references: [id, clienteId, repartidorId], onDelete: Restrict)
-  detalles    DetalleExistencias[]
-  movimiento  MovimientoBitacora?
-  pedidoProduccion PedidoProduccion?
-  corrigeRegistroExistencias RegistroExistencias? @relation("CorreccionesExistencias", fields: [corrigeRegistroExistenciasId], references: [id], onDelete: Restrict)
-  corregidoPor RegistroExistencias? @relation("CorreccionesExistencias")
+  id                           Int                  @id @default(autoincrement())
+  clienteId                    Int
+  repartidorId                 Int
+  visitaClienteId              Int?
+  corrigeRegistroExistenciasId Int?                 @unique
+  createdAt                    DateTime             @default(now())
+  cliente                      Cliente              @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  repartidor                   Repartidor           @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
+  visitaCliente                VisitaCliente?       @relation(fields: [visitaClienteId, clienteId, repartidorId], references: [id, clienteId, repartidorId], onDelete: Restrict)
+  detalles                     DetalleExistencias[]
+  movimiento                   MovimientoBitacora?
+  pedidoProduccion             PedidoProduccion?
+  corrigeRegistroExistencias   RegistroExistencias? @relation("CorreccionesExistencias", fields: [corrigeRegistroExistenciasId], references: [id], onDelete: Restrict)
+  corregidoPor                 RegistroExistencias? @relation("CorreccionesExistencias")
 
   @@index([clienteId, createdAt])
 }
@@ -529,15 +546,15 @@ model DetalleExistencias {
 }
 
 model PedidoProduccion {
-  id                    Int @id @default(autoincrement())
+  id                    Int                    @id @default(autoincrement())
   clienteId             Int
   repartidorId          Int
-  registroExistenciasId Int @unique
-  createdAt             DateTime @default(now())
+  registroExistenciasId Int                    @unique
+  createdAt             DateTime               @default(now())
   estado                EstadoPedidoProduccion @default(VIGENTE)
-  cliente               Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict)
-  repartidor            Repartidor @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
-  registroExistencias   RegistroExistencias @relation(fields: [registroExistenciasId], references: [id], onDelete: Restrict)
+  cliente               Cliente                @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  repartidor            Repartidor             @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
+  registroExistencias   RegistroExistencias    @relation(fields: [registroExistenciasId], references: [id], onDelete: Restrict)
   detalles              DetallePedido[]
   movimiento            MovimientoBitacora?
 }
@@ -549,8 +566,8 @@ model DetallePedido {
   cantidadSugerida   Int
   cantidadSolicitada Int
   pedidoProduccion   PedidoProduccion @relation(fields: [pedidoProduccionId], references: [id], onDelete: Restrict)
-  sabor              Sabor @relation(fields: [saborId], references: [id], onDelete: Restrict)
-  presentacion       Presentacion @relation(fields: [presentacionId], references: [id], onDelete: Restrict)
+  sabor              Sabor            @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  presentacion       Presentacion     @relation(fields: [presentacionId], references: [id], onDelete: Restrict)
 
   @@id([pedidoProduccionId, saborId, presentacionId])
 }
@@ -566,7 +583,7 @@ model MovimientoBitacora {
   cliente               Cliente              @relation(fields: [clienteId], references: [id], onDelete: Restrict)
   repartidor            Repartidor           @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
   registroExistencias   RegistroExistencias? @relation(fields: [registroExistenciasId], references: [id], onDelete: Restrict)
-  pedidoProduccion      PedidoProduccion? @relation(fields: [pedidoProduccionId], references: [id], onDelete: Restrict)
+  pedidoProduccion      PedidoProduccion?    @relation(fields: [pedidoProduccionId], references: [id], onDelete: Restrict)
 }
 
 enum TipoMovimientoProduccion {
@@ -599,12 +616,12 @@ enum ResolucionTraspaso {
 
 /// Conteo físico del inventario de producción; el primero funciona como inventario inicial.
 model ConteoProduccion {
-  id             Int                       @id @default(autoincrement())
+  id             Int                              @id @default(autoincrement())
   actorUsuarioId Int
-  createdAt      DateTime                  @default(now())
+  createdAt      DateTime                         @default(now())
   distanciaM     Int?
   precisionM     Int?
-  actor          UsuarioInterno            @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
+  actor          UsuarioInterno                   @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
   detalles       DetalleConteoProduccion[]
   movimientos    MovimientoInventarioProduccion[]
 }
@@ -642,36 +659,37 @@ model MovimientoInventarioProduccion {
 
 /// Traspaso de producción a sucursal: se descuenta al enviar y se acredita a la sucursal lo recibido.
 model TraspasoSucursal {
-  id             Int                 @id @default(autoincrement())
-  sucursalId     Int
-  estado         EstadoTraspaso      @default(ENVIADO)
-  enviadoPorId   Int
-  enviadoAt      DateTime            @default(now())
-  notaEnvio      String?
-  recibidoPorId  Int?
-  recibidoAt     DateTime?
-  notaRecepcion  String?
-  resueltoPorId  Int?
-  resueltoAt     DateTime?
-  resolucion     ResolucionTraspaso?
-  notaResolucion String?
-  canceladoPorId    Int?
-  canceladoAt       DateTime?
-  motivoCancelacion String?
+  id                  Int                              @id @default(autoincrement())
+  sucursalId          Int
+  estado              EstadoTraspaso                   @default(ENVIADO)
+  enviadoPorId        Int
+  enviadoAt           DateTime                         @default(now())
+  notaEnvio           String?
+  recibidoPorId       Int?
+  recibidoAt          DateTime?
+  notaRecepcion       String?
+  resueltoPorId       Int?
+  resueltoAt          DateTime?
+  resolucion          ResolucionTraspaso?
+  notaResolucion      String?
+  canceladoPorId      Int?
+  canceladoAt         DateTime?
+  motivoCancelacion   String?
   envioDistanciaM     Int?
   envioPrecisionM     Int?
   recepcionDistanciaM Int?
   recepcionPrecisionM Int?
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  sucursal       Sucursal            @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  enviadoPor     UsuarioInterno      @relation("TraspasoEnviadoPor", fields: [enviadoPorId], references: [id], onDelete: Restrict)
-  recibidoPor    UsuarioInterno?     @relation("TraspasoRecibidoPor", fields: [recibidoPorId], references: [id], onDelete: Restrict)
-  resueltoPor    UsuarioInterno?     @relation("TraspasoResueltoPor", fields: [resueltoPorId], references: [id], onDelete: Restrict)
-  canceladoPor   UsuarioInterno?     @relation("TraspasoCanceladoPor", fields: [canceladoPorId], references: [id], onDelete: Restrict)
-  detalles       DetalleTraspaso[]
-  movimientos    MovimientoInventarioProduccion[]
+  createdAt           DateTime                         @default(now())
+  updatedAt           DateTime                         @updatedAt
+  sucursal            Sucursal                         @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  enviadoPor          UsuarioInterno                   @relation("TraspasoEnviadoPor", fields: [enviadoPorId], references: [id], onDelete: Restrict)
+  recibidoPor         UsuarioInterno?                  @relation("TraspasoRecibidoPor", fields: [recibidoPorId], references: [id], onDelete: Restrict)
+  resueltoPor         UsuarioInterno?                  @relation("TraspasoResueltoPor", fields: [resueltoPorId], references: [id], onDelete: Restrict)
+  canceladoPor        UsuarioInterno?                  @relation("TraspasoCanceladoPor", fields: [canceladoPorId], references: [id], onDelete: Restrict)
+  detalles            DetalleTraspaso[]
+  movimientos         MovimientoInventarioProduccion[]
   movimientosSucursal MovimientoInventarioSucursal[]
+  pedidosAnticipados  PedidoAnticipado[]
 
   @@index([sucursalId, estado])
   @@index([estado, enviadoAt])
@@ -707,24 +725,25 @@ model UbicacionProduccion {
 /// un solo uso; el token resultante viaja por cabecera Authorization y solo se
 /// guarda su hash. Una sola terminal no revocada por sucursal (índice parcial SQL).
 model TerminalPos {
-  id            Int         @id @default(autoincrement())
-  sucursalId    Int
-  nombre        String
-  tokenHash     String?     @unique
-  codigoHash    String?     @unique
-  codigoVenceAt DateTime?
-  emparejadaAt  DateTime?
-  revocadaAt    DateTime?
-  ultimoUsoAt   DateTime?
+  id                 Int                @id @default(autoincrement())
+  sucursalId         Int
+  nombre             String
+  tokenHash          String?            @unique
+  codigoHash         String?            @unique
+  codigoVenceAt      DateTime?
+  emparejadaAt       DateTime?
+  revocadaAt         DateTime?
+  ultimoUsoAt        DateTime?
   /// Impresora de tickets en la red de la sucursal (ESC/POS por TCP).
-  impresoraHost   String?
-  impresoraPuerto Int       @default(9100)
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
-  sucursal      Sucursal    @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  sesiones      SesionPos[]
-  ventas        VentaPos[]
-  turnos        TurnoCaja[]
+  impresoraHost      String?
+  impresoraPuerto    Int                @default(9100)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  sucursal           Sucursal           @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  sesiones           SesionPos[]
+  ventas             VentaPos[]
+  turnos             TurnoCaja[]
+  pedidosAnticipados PedidoAnticipado[]
 
   @@index([sucursalId, revocadaAt])
 }
@@ -759,26 +778,33 @@ enum CategoriaProductoPos {
 /// Producto vendible en mostrador. El precio base aplica a todas las sucursales
 /// salvo que exista un PrecioProductoPosSucursal. No se elimina: se desactiva.
 model ProductoPos {
-  id                Int                         @id @default(autoincrement())
-  nombre            String                      @unique
-  categoria         CategoriaProductoPos
-  requiereSabor     Boolean
-  toppingsIncluidos Int                         @default(0)
-  precioBase        Decimal                     @db.Decimal(10, 2)
-  orden             Int                         @default(0)
-  activo            Boolean                     @default(true)
+  id                   Int                         @id @default(autoincrement())
+  nombre               String                      @unique
+  categoria            CategoriaProductoPos
+  requiereSabor        Boolean
+  toppingsIncluidos    Int                         @default(0)
+  precioBase           Decimal                     @db.Decimal(10, 2)
+  orden                Int                         @default(0)
+  activo               Boolean                     @default(true)
   /// Promoción de regalo: estos productos suman para ganar un regalo (p. ej. litro en envase).
-  cuentaParaRegalo     Boolean                  @default(false)
+  cuentaParaRegalo     Boolean                     @default(false)
   /// Regalo que se agrega solo, sin costo (p. ej. bolsita de trigo). Solo uno a la vez.
-  regaloPredeterminado Boolean                  @default(false)
+  regaloPredeterminado Boolean                     @default(false)
   /// Puede elegirse en lugar del regalo predeterminado pagando el cargo por cambio.
-  canjeableComoRegalo  Boolean                  @default(false)
+  canjeableComoRegalo  Boolean                     @default(false)
   /// Litros de yogurt que descuenta cada unidad del inventario de la sucursal; null = no descuenta.
-  litrosYogurt      Decimal?                    @db.Decimal(6, 3)
-  createdAt         DateTime                    @default(now())
-  updatedAt         DateTime                    @updatedAt
-  preciosSucursal   PrecioProductoPosSucursal[]
-  detallesVenta     DetalleVentaPos[]
+  litrosYogurt         Decimal?                    @db.Decimal(6, 3)
+  /// Fase 7: se puede pedir por anticipado (producción lo prepara).
+  pedidoAnticipado     Boolean                     @default(false)
+  /// Se vende en el mostrador; false = solo por pedido anticipado (p. ej. natas).
+  ventaMostrador       Boolean                     @default(true)
+  /// Kilos de natas por unidad; cuenta contra el cupo diario de natas de producción.
+  kgNatas              Decimal?                    @db.Decimal(6, 3)
+  detallesPedido       DetallePedidoAnticipado[]
+  createdAt            DateTime                    @default(now())
+  updatedAt            DateTime                    @updatedAt
+  preciosSucursal      PrecioProductoPosSucursal[]
+  detallesVenta        DetalleVentaPos[]
 
   @@index([activo, categoria, orden])
 }
@@ -816,31 +842,31 @@ enum MetodoPagoPos {
 /// consecutivo de su folio; el servidor valida precios, sabores, promoción y pagos.
 /// Es inmutable: las cancelaciones llegan en la fase de caja.
 model VentaPos {
-  id               Int               @id @default(autoincrement())
-  uuid             String            @unique @db.Uuid
-  terminalId       Int
-  sucursalId       Int
-  usuarioId        Int
-  consecutivo      Int
-  vendidaAt        DateTime
-  total            Decimal           @db.Decimal(10, 2)
-  efectivoRecibido Decimal?          @db.Decimal(10, 2)
-  cambio           Decimal           @default(0) @db.Decimal(10, 2)
-  versionCatalogo  String
+  id                    Int                            @id @default(autoincrement())
+  uuid                  String                         @unique @db.Uuid
+  terminalId            Int
+  sucursalId            Int
+  usuarioId             Int
+  consecutivo           Int
+  vendidaAt             DateTime
+  total                 Decimal                        @db.Decimal(10, 2)
+  efectivoRecibido      Decimal?                       @db.Decimal(10, 2)
+  cambio                Decimal                        @default(0) @db.Decimal(10, 2)
+  versionCatalogo       String
   /// Turno de caja en el que se cobró (nulo solo en ventas previas a la fase de caja).
-  turnoId          Int?
+  turnoId               Int?
   /// Se cobró sin internet y se subió después desde la cola de la tablet.
-  sinConexion      Boolean           @default(false)
+  sinConexion           Boolean                        @default(false)
   /// Diferencias contra el catálogo al sincronizar (precio, sabor, producto, regalo); nulo si coincidió.
-  diferencias      Json?
-  createdAt        DateTime          @default(now())
-  turno            TurnoCaja?        @relation(fields: [turnoId], references: [id], onDelete: Restrict)
-  cancelacion      CancelacionVentaPos?
-  terminal         TerminalPos       @relation(fields: [terminalId], references: [id], onDelete: Restrict)
-  sucursal         Sucursal          @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  usuario          UsuarioInterno    @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
-  detalles         DetalleVentaPos[]
-  pagos            PagoVentaPos[]
+  diferencias           Json?
+  createdAt             DateTime                       @default(now())
+  turno                 TurnoCaja?                     @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  cancelacion           CancelacionVentaPos?
+  terminal              TerminalPos                    @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  sucursal              Sucursal                       @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  usuario               UsuarioInterno                 @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  detalles              DetalleVentaPos[]
+  pagos                 PagoVentaPos[]
   movimientosInventario MovimientoInventarioSucursal[]
 
   @@unique([terminalId, consecutivo])
@@ -888,40 +914,42 @@ enum EstadoTurnoCaja {
 /// corte Z a ciegas (la cajera captura lo contado; el sistema calcula lo esperado).
 /// Una sola caja abierta por terminal (índice parcial SQL).
 model TurnoCaja {
-  id                 Int                   @id @default(autoincrement())
-  uuid               String                @unique @db.Uuid
-  terminalId         Int
-  sucursalId         Int
-  usuarioId          Int
-  estado             EstadoTurnoCaja       @default(ABIERTO)
-  fondoInicial       Decimal               @db.Decimal(10, 2)
-  abiertoAt          DateTime              @default(now())
-  cerradoAt          DateTime?
-  cerradoPorId       Int?
-  cierreAutorizadoPorId Int?
+  id                     Int                         @id @default(autoincrement())
+  uuid                   String                      @unique @db.Uuid
+  terminalId             Int
+  sucursalId             Int
+  usuarioId              Int
+  estado                 EstadoTurnoCaja             @default(ABIERTO)
+  fondoInicial           Decimal                     @db.Decimal(10, 2)
+  abiertoAt              DateTime                    @default(now())
+  cerradoAt              DateTime?
+  cerradoPorId           Int?
+  cierreAutorizadoPorId  Int?
   /// Apertura o cierre hechos sin internet y subidos desde la cola de la tablet.
-  abiertoSinConexion Boolean               @default(false)
-  cerradoSinConexion Boolean               @default(false)
-  efectivoEsperado   Decimal?              @db.Decimal(10, 2)
-  efectivoContado    Decimal?              @db.Decimal(10, 2)
-  diferencia         Decimal?              @db.Decimal(10, 2)
-  notaCierre         String?
+  abiertoSinConexion     Boolean                     @default(false)
+  cerradoSinConexion     Boolean                     @default(false)
+  efectivoEsperado       Decimal?                    @db.Decimal(10, 2)
+  efectivoContado        Decimal?                    @db.Decimal(10, 2)
+  diferencia             Decimal?                    @db.Decimal(10, 2)
+  notaCierre             String?
   /// Turno de sucursal y fecha local a los que pertenece, y la hora desde la que se puede cortar (fase 6).
-  turnoSucursal      TurnoInventarioSucursal?
-  fecha              DateTime?             @db.Date
-  cierreProgramadoAt DateTime?
+  turnoSucursal          TurnoInventarioSucursal?
+  fecha                  DateTime?                   @db.Date
+  cierreProgramadoAt     DateTime?
   /// Corte antes de la hora con autorización de administrador (cierreAutorizadoPorId) y motivo.
-  cierreAnticipado   Boolean               @default(false)
+  cierreAnticipado       Boolean                     @default(false)
   motivoCierreAnticipado String?
-  conteos            ReporteInventarioSucursal[]
-  terminal           TerminalPos           @relation(fields: [terminalId], references: [id], onDelete: Restrict)
-  sucursal           Sucursal              @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  usuario            UsuarioInterno        @relation("TurnoAbiertoPor", fields: [usuarioId], references: [id], onDelete: Restrict)
-  cerradoPor         UsuarioInterno?       @relation("TurnoCerradoPor", fields: [cerradoPorId], references: [id], onDelete: Restrict)
-  cierreAutorizadoPor UsuarioInterno?      @relation("TurnoCierreAutorizadoPor", fields: [cierreAutorizadoPorId], references: [id], onDelete: Restrict)
-  ventas             VentaPos[]
-  movimientos        MovimientoCaja[]
-  cancelaciones      CancelacionVentaPos[]
+  conteos                ReporteInventarioSucursal[]
+  terminal               TerminalPos                 @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  sucursal               Sucursal                    @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  usuario                UsuarioInterno              @relation("TurnoAbiertoPor", fields: [usuarioId], references: [id], onDelete: Restrict)
+  cerradoPor             UsuarioInterno?             @relation("TurnoCerradoPor", fields: [cerradoPorId], references: [id], onDelete: Restrict)
+  cierreAutorizadoPor    UsuarioInterno?             @relation("TurnoCierreAutorizadoPor", fields: [cierreAutorizadoPorId], references: [id], onDelete: Restrict)
+  ventas                 VentaPos[]
+  movimientos            MovimientoCaja[]
+  cancelaciones          CancelacionVentaPos[]
+  pedidosAnticipados     PedidoAnticipado[]
+  pagosPedidos           PagoPedidoAnticipado[]
 
   @@index([terminalId, estado])
   @@index([sucursalId, abiertoAt])
@@ -936,17 +964,17 @@ enum TipoMovimientoCaja {
 
 /// Entrada o retiro de efectivo con motivo, o apertura del cajón sin venta.
 model MovimientoCaja {
-  id        Int                @id @default(autoincrement())
-  uuid      String             @unique @db.Uuid
-  turnoId   Int
-  usuarioId Int
-  tipo      TipoMovimientoCaja
-  monto     Decimal            @db.Decimal(10, 2)
-  motivo    String
-  sinConexion Boolean          @default(false)
-  createdAt DateTime           @default(now())
-  turno     TurnoCaja          @relation(fields: [turnoId], references: [id], onDelete: Restrict)
-  usuario   UsuarioInterno     @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  id          Int                @id @default(autoincrement())
+  uuid        String             @unique @db.Uuid
+  turnoId     Int
+  usuarioId   Int
+  tipo        TipoMovimientoCaja
+  monto       Decimal            @db.Decimal(10, 2)
+  motivo      String
+  sinConexion Boolean            @default(false)
+  createdAt   DateTime           @default(now())
+  turno       TurnoCaja          @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  usuario     UsuarioInterno     @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
 
   @@index([turnoId, createdAt])
 }
@@ -954,17 +982,17 @@ model MovimientoCaja {
 /// Cancelación de una venta del turno abierto, autorizada por un administrador.
 /// La venta original no se modifica; el corte descuenta lo cancelado.
 model CancelacionVentaPos {
-  id               Int            @id @default(autoincrement())
-  ventaId          Int            @unique
-  turnoId          Int
-  solicitadaPorId  Int
-  autorizadaPorId  Int
-  motivo           String
-  createdAt        DateTime       @default(now())
-  venta            VentaPos       @relation(fields: [ventaId], references: [id], onDelete: Restrict)
-  turno            TurnoCaja      @relation(fields: [turnoId], references: [id], onDelete: Restrict)
-  solicitadaPor    UsuarioInterno @relation("CancelacionSolicitadaPor", fields: [solicitadaPorId], references: [id], onDelete: Restrict)
-  autorizadaPor    UsuarioInterno @relation("CancelacionAutorizadaPor", fields: [autorizadaPorId], references: [id], onDelete: Restrict)
+  id                    Int                            @id @default(autoincrement())
+  ventaId               Int                            @unique
+  turnoId               Int
+  solicitadaPorId       Int
+  autorizadaPorId       Int
+  motivo                String
+  createdAt             DateTime                       @default(now())
+  venta                 VentaPos                       @relation(fields: [ventaId], references: [id], onDelete: Restrict)
+  turno                 TurnoCaja                      @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  solicitadaPor         UsuarioInterno                 @relation("CancelacionSolicitadaPor", fields: [solicitadaPorId], references: [id], onDelete: Restrict)
+  autorizadaPor         UsuarioInterno                 @relation("CancelacionAutorizadaPor", fields: [autorizadaPorId], references: [id], onDelete: Restrict)
   movimientosInventario MovimientoInventarioSucursal[]
 
   @@index([turnoId])
@@ -982,30 +1010,141 @@ enum TipoMovimientoSucursal {
 /// El saldo es la suma de movimientos; arranca con el primer cierre confirmado (CONTEO_INICIAL).
 /// Las restricciones por tipo, la idempotencia y la inmutabilidad viven en SQL (migración 20261201120000).
 model MovimientoInventarioSucursal {
-  id            Int                    @id @default(autoincrement())
-  sucursalId    Int
-  saborId       Int
-  tipo          TipoMovimientoSucursal
-  litros        Decimal                @db.Decimal(14, 3)
+  id                Int                        @id @default(autoincrement())
+  sucursalId        Int
+  saborId           Int
+  tipo              TipoMovimientoSucursal
+  litros            Decimal                    @db.Decimal(14, 3)
   /// Momento del hecho: hora de la venta en la tablet, del cierre o de la recepción.
-  ocurridoAt    DateTime
-  createdAt     DateTime               @default(now())
-  reporteId     Int?
-  traspasoId    Int?
-  ventaId       Int?
-  cancelacionId Int?
+  ocurridoAt        DateTime
+  createdAt         DateTime                   @default(now())
+  reporteId         Int?
+  traspasoId        Int?
+  ventaId           Int?
+  cancelacionId     Int?
   /// Compensación en un conteo posterior de la corrección de un conteo anterior (fase 6).
   compensaReporteId Int?
-  sucursal      Sucursal               @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  sabor         Sabor                  @relation(fields: [saborId], references: [id], onDelete: Restrict)
-  reporte       ReporteInventarioSucursal? @relation(fields: [reporteId], references: [id], onDelete: Restrict)
-  compensaReporte ReporteInventarioSucursal? @relation("CompensacionCorreccion", fields: [compensaReporteId], references: [id], onDelete: Restrict)
-  traspaso      TraspasoSucursal?      @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
-  venta         VentaPos?              @relation(fields: [ventaId], references: [id], onDelete: Restrict)
-  cancelacion   CancelacionVentaPos?   @relation(fields: [cancelacionId], references: [id], onDelete: Restrict)
+  sucursal          Sucursal                   @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  sabor             Sabor                      @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  reporte           ReporteInventarioSucursal? @relation(fields: [reporteId], references: [id], onDelete: Restrict)
+  compensaReporte   ReporteInventarioSucursal? @relation("CompensacionCorreccion", fields: [compensaReporteId], references: [id], onDelete: Restrict)
+  traspaso          TraspasoSucursal?          @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
+  venta             VentaPos?                  @relation(fields: [ventaId], references: [id], onDelete: Restrict)
+  cancelacion       CancelacionVentaPos?       @relation(fields: [cancelacionId], references: [id], onDelete: Restrict)
 
   @@index([sucursalId, saborId, ocurridoAt])
   @@index([sucursalId, ocurridoAt])
   @@index([reporteId])
   @@index([ventaId])
+}
+
+// ---- POS fase 7: pedidos anticipados -------------------------------------------
+
+enum EstadoPedidoAnticipado {
+  PENDIENTE
+  CONFIRMADO
+  RECHAZADO
+  EN_CAMINO
+  EN_SUCURSAL
+  ENTREGADO
+  CANCELADO
+}
+
+enum TipoPagoPedidoAnticipado {
+  ANTICIPO
+  LIQUIDACION
+  DEVOLUCION
+}
+
+/// Configuración única de pedidos anticipados (id = 1): cupo diario de natas de producción.
+model ConfiguracionPedidosAnticipados {
+  id             Int      @id @default(1)
+  cupoNatasKgDia Decimal  @default(1.5) @db.Decimal(6, 3)
+  updatedAt      DateTime @updatedAt
+}
+
+/// Pedido que la sucursal captura en la tablet con anticipo; producción lo confirma o rechaza,
+/// lo envía ligado a un traspaso y la sucursal lo entrega cobrando el resto.
+model PedidoAnticipado {
+  id                         Int                       @id @default(autoincrement())
+  uuid                       String                    @unique @db.Uuid
+  sucursalId                 Int
+  terminalId                 Int
+  turnoCajaId                Int
+  creadoPorId                Int
+  clienteNombre              String
+  clienteCelular             String
+  fechaEntrega               DateTime                  @db.Date
+  nota                       String?
+  total                      Decimal                   @db.Decimal(10, 2)
+  anticipo                   Decimal                   @db.Decimal(10, 2)
+  kgNatas                    Decimal                   @default(0) @db.Decimal(6, 3)
+  estado                     EstadoPedidoAnticipado    @default(PENDIENTE)
+  createdAt                  DateTime                  @default(now())
+  updatedAt                  DateTime                  @updatedAt
+  revisadoPorId              Int?
+  revisadoAt                 DateTime?
+  motivoRechazo              String?
+  traspasoId                 Int?
+  entregadoPorId             Int?
+  entregadoAt                DateTime?
+  canceladoPorId             Int?
+  canceladoAt                DateTime?
+  motivoCancelacion          String?
+  cancelacionAutorizadaPorId Int?
+  sucursal                   Sucursal                  @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  terminal                   TerminalPos               @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  turnoCaja                  TurnoCaja                 @relation(fields: [turnoCajaId], references: [id], onDelete: Restrict)
+  creadoPor                  UsuarioInterno            @relation("PedidoCreadoPor", fields: [creadoPorId], references: [id], onDelete: Restrict)
+  revisadoPor                UsuarioInterno?           @relation("PedidoRevisadoPor", fields: [revisadoPorId], references: [id], onDelete: Restrict)
+  entregadoPor               UsuarioInterno?           @relation("PedidoEntregadoPor", fields: [entregadoPorId], references: [id], onDelete: Restrict)
+  canceladoPor               UsuarioInterno?           @relation("PedidoCanceladoPor", fields: [canceladoPorId], references: [id], onDelete: Restrict)
+  cancelacionAutorizadaPor   UsuarioInterno?           @relation("PedidoCancelacionAutorizadaPor", fields: [cancelacionAutorizadaPorId], references: [id], onDelete: Restrict)
+  traspaso                   TraspasoSucursal?         @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
+  detalles                   DetallePedidoAnticipado[]
+  pagos                      PagoPedidoAnticipado[]
+
+  @@index([fechaEntrega])
+  @@index([sucursalId, estado])
+  @@index([estado])
+  @@index([traspasoId])
+}
+
+/// Renglón de un pedido anticipado; nombre, sabor y precio quedan congelados.
+model DetallePedidoAnticipado {
+  id             Int              @id @default(autoincrement())
+  pedidoId       Int
+  productoId     Int
+  saborId        Int?
+  nombreProducto String
+  nombreSabor    String?
+  cantidad       Int
+  precioUnitario Decimal          @db.Decimal(10, 2)
+  kgNatasUnidad  Decimal?         @db.Decimal(6, 3)
+  pedido         PedidoAnticipado @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  producto       ProductoPos      @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  sabor          Sabor?           @relation(fields: [saborId], references: [id], onDelete: Restrict)
+
+  @@index([pedidoId])
+  @@index([productoId])
+  @@index([saborId])
+}
+
+/// Dinero de un pedido en la caja: anticipo, liquidación al entregar o devolución del anticipo (efectivo).
+model PagoPedidoAnticipado {
+  id          Int                      @id @default(autoincrement())
+  pedidoId    Int
+  turnoCajaId Int
+  usuarioId   Int
+  tipo        TipoPagoPedidoAnticipado
+  metodo      MetodoPagoPos
+  monto       Decimal                  @db.Decimal(10, 2)
+  createdAt   DateTime                 @default(now())
+  pedido      PedidoAnticipado         @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  turnoCaja   TurnoCaja                @relation(fields: [turnoCajaId], references: [id], onDelete: Restrict)
+  usuario     UsuarioInterno           @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+
+  @@unique([pedidoId, tipo, metodo])
+  @@index([turnoCajaId])
+  @@index([usuarioId])
 }

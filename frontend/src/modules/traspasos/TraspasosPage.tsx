@@ -4,6 +4,7 @@ import { useOutletContext } from 'react-router';
 import type { AuthUser } from '../../shared/api/auth';
 import { sucursalesApi } from '../../shared/api/sucursales';
 import { ubicacionSiRequiere } from '../../shared/ubicacion';
+import { pedidosAnticipadosApi, sumarDias } from '../../shared/api/pedidos-anticipados';
 import { ESTADO_TRASPASO, FORMATOS, inventarioProduccionApi, traspasosApi, type EstadoTraspaso, type FormatoTraspaso, type ResolucionTraspaso, type Traspaso } from '../../shared/api/traspasos';
 
 type Linea = { key: number; saborId: number | ''; formato: FormatoTraspaso; cantidad: string };
@@ -28,6 +29,13 @@ export function TraspasosPage() {
   const [lineas, setLineas] = useState<Linea[]>([lineaNueva()]);
   const [nota, setNota] = useState('');
   const [notice, setNotice] = useState('');
+  const [pedidoIds, setPedidoIds] = useState<number[]>([]);
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+  const confirmados = useQuery({
+    queryKey: ['pedidos-anticipados', 'confirmados', hoy], enabled: puedeEnviar && permisos.includes('pedidos-anticipados:read'),
+    queryFn: async () => (await pedidosAnticipadosApi.calendario(sumarDias(hoy, -14), sumarDias(hoy, 48))).pedidos.filter((p) => p.estado === 'CONFIRMADO'),
+  });
+  const pedidosSucursal = confirmados.data?.filter((p) => p.sucursal.id === sucursalId) ?? [];
   const sinConteoInicial = inventario.data?.conteoInicialRegistrado === false;
   const sabores = inventario.data?.saldos.filter((item) => item.activo) ?? [];
   const saldo = (saborId: number) => Number(sabores.find((item) => item.saborId === saborId)?.litros ?? 0);
@@ -38,18 +46,19 @@ export function TraspasosPage() {
   const excedidos = [...litrosPorSabor].filter(([saborId, litros]) => litros > saldo(saborId));
   const claves = lineas.map((linea) => `${linea.saborId}:${linea.formato}`);
   const duplicadas = new Set(claves).size !== claves.length;
-  const completas = lineas.every((linea) => linea.saborId && /^[1-9]\d*$/.test(linea.cantidad));
+  const completas = lineas.every((linea) => linea.saborId && /^[1-9]\d*$/.test(linea.cantidad)) && (lineas.length > 0 || pedidoIds.length > 0);
   const totalLitros = [...litrosPorSabor.values()].reduce((sum, litros) => sum + litros, 0);
   const update = (key: number, change: Partial<Linea>) => setLineas((current) => current.map((linea) => (linea.key === key ? { ...linea, ...change } : linea)));
 
   const enviar = useMutation({
     mutationFn: async () => traspasosApi.enviar({
-      sucursalId: Number(sucursalId), nota: nota.trim() || undefined, ubicacion: await ubicacionSiRequiere(user),
+      sucursalId: Number(sucursalId), nota: nota.trim() || undefined, ubicacion: await ubicacionSiRequiere(user), pedidoIds: pedidoIds.length ? pedidoIds : undefined,
       detalles: lineas.map((linea) => ({ saborId: Number(linea.saborId), formato: linea.formato, cantidad: Number(linea.cantidad) })),
     }),
     onSuccess: (traspaso) => {
       setNotice(`Traspaso #${traspaso.id} enviado a ${traspaso.sucursal.nombre}: ${traspaso.litrosEnviados} L. Se descontó de producción y queda en camino hasta que la sucursal lo reciba.`);
-      setLineas([lineaNueva()]); setNota('');
+      setLineas([lineaNueva()]); setNota(''); setPedidoIds([]);
+      void client.invalidateQueries({ queryKey: ['pedidos-anticipados'] });
       void client.invalidateQueries({ queryKey: ['traspasos'] });
       void client.invalidateQueries({ queryKey: ['inventario-produccion'] });
     },
@@ -68,7 +77,7 @@ export function TraspasosPage() {
       <h2 className="text-xl font-bold">Nuevo traspaso</h2>
       {sinConteoInicial && <p role="alert" className="rounded bg-amber-50 p-3 text-amber-950">Producción todavía no registra su conteo inicial. Regístralo en Inventario de producción antes de enviar traspasos.</p>}
       <label className="grid gap-1 text-sm sm:max-w-sm">Sucursal destino
-        <select value={sucursalId} onChange={(event) => setSucursalId(event.currentTarget.value ? Number(event.currentTarget.value) : '')} className="min-h-11 rounded border px-3">
+        <select value={sucursalId} onChange={(event) => { setSucursalId(event.currentTarget.value ? Number(event.currentTarget.value) : ''); setPedidoIds([]); }} className="min-h-11 rounded border px-3">
           <option value="">Seleccionar sucursal</option>
           {sucursales.data?.filter((item) => item.activo).map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
         </select>
@@ -89,10 +98,17 @@ export function TraspasosPage() {
           <label className="grid gap-1 text-sm">Cantidad
             <input aria-label={`Cantidad de la línea ${index + 1}`} inputMode="numeric" value={linea.cantidad} onChange={(event) => update(linea.key, { cantidad: event.currentTarget.value.trim() })} className="min-h-11 rounded border px-3" />
           </label>
-          {lineas.length > 1 && <button type="button" onClick={() => setLineas((current) => current.filter((item) => item.key !== linea.key))} className="min-h-11 rounded px-3 text-red-800 underline">Quitar</button>}
+          {(lineas.length > 1 || pedidoIds.length > 0) && <button type="button" onClick={() => setLineas((current) => current.filter((item) => item.key !== linea.key))} className="min-h-11 rounded px-3 text-red-800 underline">Quitar</button>}
         </li>)}
       </ul>
       <button type="button" onClick={() => setLineas((current) => [...current, lineaNueva()])} className="min-h-11 rounded border border-fuchsia-800 px-4 font-semibold text-fuchsia-900">Agregar sabor</button>
+      {pedidosSucursal.length > 0 && <fieldset className="space-y-1 rounded border p-3">
+        <legend className="px-1 text-sm font-semibold">Pedidos anticipados confirmados de esta sucursal</legend>
+        {pedidosSucursal.map((p) => <label key={p.id} className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" className="size-5" checked={pedidoIds.includes(p.id)} onChange={(event) => { const marcado = event.currentTarget.checked; setPedidoIds((actual) => (marcado ? [...actual, p.id] : actual.filter((id) => id !== p.id))); }} />
+          #{p.id} · entrega {p.fechaEntrega} · {p.clienteNombre} · {p.detalles.map((d) => `${d.cantidad} × ${d.producto}${d.sabor ? ` ${d.sabor}` : ''}`).join(', ')}
+        </label>)}
+      </fieldset>}
       <label className="grid gap-1 text-sm">Nota para la sucursal (opcional)
         <input value={nota} maxLength={500} onChange={(event) => setNota(event.currentTarget.value)} className="min-h-11 rounded border px-3" />
       </label>
@@ -152,6 +168,9 @@ function TraspasoCard({ traspaso, puedeResolver, puedeCancelar }: { traspaso: Tr
         </li>;
       })}
     </ul>
+    {traspaso.pedidos && traspaso.pedidos.length > 0 && <ul className="rounded border bg-white text-sm">
+      {traspaso.pedidos.map((p) => <li key={p.id} className="px-3 py-2">Pedido #{p.id} · {p.clienteNombre} · entrega {p.fechaEntrega}: {p.detalles.join(', ')}</li>)}
+    </ul>}
     {traspaso.estado === 'CANCELADO' && <p className="text-sm">Canceló {traspaso.canceladoPor?.nombre} · {fecha(traspaso.canceladoAt)} · “{traspaso.motivoCancelacion}”. Los litros regresaron a producción.</p>}
     {traspaso.estado === 'ENVIADO' && puedeCancelar && !cancelando && <button type="button" onClick={() => setCancelando(true)} className="min-h-11 rounded border border-red-700 px-4 font-semibold text-red-800">Cancelar traspaso</button>}
     {traspaso.estado === 'ENVIADO' && puedeCancelar && cancelando && <div className="space-y-2 rounded border bg-white p-3">

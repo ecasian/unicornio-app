@@ -132,6 +132,9 @@ const rules: PermissionRule[] = [
   { method: 'GET', path: /^\/api\/pos\/ticket$/, permission: 'pos:manage' },
   { method: 'PUT', path: /^\/api\/pos\/ticket$/, permission: 'pos:manage' },
   { method: 'GET', path: /^\/api\/pos\/cortes$/, permission: 'pos:manage' },
+  { method: 'GET', path: /^\/api\/pedidos-anticipados(?:\/pendientes|\/configuracion)?$/, permission: 'pedidos-anticipados:read' },
+  { method: 'PUT', path: /^\/api\/pedidos-anticipados\/configuracion$/, permission: 'pedidos-anticipados:manage' },
+  { method: 'POST', path: /^\/api\/pedidos-anticipados\/\d+\/(confirmacion|rechazo)$/, permission: 'pedidos-anticipados:manage' },
 ];
 
 export function resolveRequiredPermission(method: string, pathname: string): string | undefined {

@@ -113,11 +113,14 @@ try {
   const ajusteAna = await prisma.movimientoInventarioSucursal.findFirstOrThrow({ where: { reporteId: conteoCierre.id, saborId: fresa.id } });
   assert.deepEqual([ajusteAna.tipo, ajusteAna.litros.toFixed(3)], ['AJUSTE_CONTEO', '-0.500']);
   assert.equal(await saldo(sucursal.id, fresa.id), '18.500');
+  // Reenviar el corte con el mismo efectivo pero otro conteo no se acepta como duplicado.
+  const otroConteo = await sync.sincronizar(terminal, sesionAna, [op('CORTE_Z', ana.id, aLas('14:40'), { turnoUuid: turnoAna, efectivoContado: '582.00', conteo: conteo([[fresa.id, '17'], [nuez.id, '8']]) })]);
+  assert.match(otroConteo.resultados[0].mensaje, /otro conteo/);
 
   // 5) Rosa abre el vespertino (a ciegas cuenta 18) y no puede cerrar antes de las 21:00 sin internet.
   const sesionRosa = (await terminales.autenticarSesion(terminal, (await terminales.iniciarSesion(terminal, rosa.username, '482916')).sesionToken)).user;
   const turnoRosa = randomUUID();
-  const abreRosa = await sync.sincronizar(terminal, sesionRosa, [op('ABRIR_TURNO', rosa.id, aLas('16:20'), { fondoInicial: '300', conteo: conteo([[fresa.id, '18'], [nuez.id, '8']]) }, turnoRosa)]);
+  const abreRosa = await sync.sincronizar(terminal, sesionRosa, [op('ABRIR_TURNO', rosa.id, aLas('14:40'), { fondoInicial: '300', conteo: conteo([[fresa.id, '18'], [nuez.id, '8']]) }, turnoRosa)]);
   assert.equal(abreRosa.resultados[0].estado, 'OK', JSON.stringify(abreRosa.resultados[0]));
   const vespertino = await prisma.turnoCaja.findUniqueOrThrow({ where: { uuid: turnoRosa } });
   assert.deepEqual([vespertino.turnoSucursal, vespertino.cierreProgramadoAt.toISOString()], ['VESPERTINO', aLas('21:00')]);
@@ -134,9 +137,14 @@ try {
   // Rosa contó 18 al abrir donde Ana dejó 18.5: su diferencia de apertura es −0.5; al cerrar faltó medio litro de nuez.
   assert.deepEqual(tarde.map((c) => [c.momento, c.cajera.nombre, c.diferenciaLitros]), [['APERTURA', rosa.nombre, '-0.500'], ['CIERRE', rosa.nombre, '-0.500']]);
 
+  const saldoAntesDeCorregir = await saldo(sucursal.id, fresa.id);
   // 7) Corrección de un conteo de la tablet: conserva su turno de caja y su momento.
   const correccion = await inventario.corregir(conteoCierre.id, { motivo: 'Se contó mal la cubeta', detalles: conteo([[fresa.id, '18.6'], [nuez.id, '8']]) }, admin);
   assert.deepEqual([correccion.turnoCajaId, correccion.momento, correccion.corrigeReporteId], [turno.id, 'CIERRE', conteoCierre.id]);
+  // La apertura de Rosa tiene la misma hora que el cierre corregido: la corrección se compensa en ella y el saldo no cambia.
+  const aperturaRosa = await prisma.reporteInventarioSucursal.findFirstOrThrow({ where: { turnoCaja: { uuid: turnoRosa }, momento: 'APERTURA' } });
+  assert.deepEqual((await prisma.movimientoInventarioSucursal.findMany({ where: { compensaReporteId: correccion.id } })).map((m) => [m.reporteId, m.litros.toFixed(3)]), [[aperturaRosa.id, '-0.100']]);
+  assert.equal(await saldo(sucursal.id, fresa.id), saldoAntesDeCorregir);
   assert.equal((await prisma.reporteInventarioSucursal.findUniqueOrThrow({ where: { id: conteoCierre.id } })).estado, 'SUSTITUIDO');
   // Dos correcciones simultáneas de la misma versión: solo una se acepta y queda una sola versión vigente.
   const carrera = await Promise.allSettled([18.7, 18.8].map((litros) => inventario.corregir(correccion.id, { motivo: `Recuento ${litros}`, detalles: conteo([[fresa.id, String(litros)], [nuez.id, '8']]) }, admin)));

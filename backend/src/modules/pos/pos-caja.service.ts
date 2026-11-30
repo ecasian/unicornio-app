@@ -297,7 +297,8 @@ export class PosCajaService {
     if (!turno || turno.terminalId !== terminal.id) throw new ConflictException('El turno del corte no existe en esta caja');
     const contado = D(data.efectivoContado);
     if (turno.estado === 'CERRADO') {
-      if (turno.efectivoContado?.equals(contado)) return { ...(await this.reporteCerrado(turno.id)), duplicado: true };
+      // Reenvío del mismo corte: mismo efectivo y mismo conteo de inventario de cierre.
+      if (turno.efectivoContado?.equals(contado) && await this.mismoConteoDeCierre(turno.id, data.conteo)) return { ...(await this.reporteCerrado(turno.id)), duplicado: true };
       throw new ConflictException('El turno ya se cerró con otro conteo');
     }
     if (turno.usuarioId !== cajera.id) throw new ConflictException(`El turno es de ${turno.usuario.nombre}; su corte requiere internet y autorización`);
@@ -306,6 +307,16 @@ export class PosCajaService {
       throw new ConflictException(`El turno termina a las ${this.hora(turno.cierreProgramadoAt)}; cerrar antes requiere internet y la autorización de un administrador`);
     }
     return this.cerrarTurno(terminal, cajera, turno, contado, data.nota, null, opciones, requestId, data.conteo, null);
+  }
+
+  /** El conteo de cierre registrado (o el de los turnos sin conteo, vacío) coincide con el enviado. */
+  private async mismoConteoDeCierre(turnoId: number, conteo: RenglonConteo[]): Promise<boolean> {
+    const registrado = await this.prisma.reporteInventarioSucursal.findFirst({
+      where: { turnoCajaId: turnoId, momento: MomentoConteoInventario.CIERRE, corrigeReporteId: null }, select: { detalles: { select: { saborId: true, litros: true } } },
+    });
+    if (!registrado) return true;
+    const enviado = new Map(conteo.map((r) => [r.saborId, r.litros]));
+    return registrado.detalles.length === enviado.size && registrado.detalles.every((d) => enviado.has(d.saborId) && d.litros.equals(D(enviado.get(d.saborId)!)));
   }
 
   private async reporteCerrado(turnoId: number) {

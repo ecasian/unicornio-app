@@ -86,6 +86,12 @@ export async function registrarCorreccion(
   await lockInventarioSucursal(tx, sucursalId);
   const at = await conteoDeReporte(tx, originalId);
   if (!at) return;
+  // Conteo original de la cadena de correcciones (el que fijó la hora del conteo).
+  let raizId = originalId;
+  for (let siguiente: number | null = originalId; siguiente !== null;) {
+    raizId = siguiente;
+    siguiente = (await tx.reporteInventarioSucursal.findUnique({ where: { id: siguiente }, select: { corrigeReporteId: true } }))?.corrigeReporteId ?? null;
+  }
   const previos = new Map(anteriores.map(({ saborId, litros }) => [saborId, litros]));
   const sinConteoPrevio = nuevos.filter(({ saborId }) => !previos.has(saborId)).map(({ saborId }) => saborId);
   const teoricos = sinConteoPrevio.length ? await saldosHasta(tx, sucursalId, sinConteoPrevio, at) : new Map<number, Prisma.Decimal>();
@@ -94,8 +100,16 @@ export async function registrarCorreccion(
     const delta = litros.minus(previos.get(saborId) ?? teoricos.get(saborId) ?? CERO);
     data.push({ sucursalId, saborId, tipo: TipoMovimientoSucursal.AJUSTE_CONTEO, litros: delta, ocurridoAt: at, reporteId: nuevoId });
     if (delta.isZero()) continue;
+    // Conteo posterior: con hora mayor, o con la misma hora pero registrado después del conteo original y que no
+    // sea otra corrección de esta cadena (las correcciones conservan la hora del conteo original).
+    const filaRaiz = await tx.movimientoInventarioSucursal.findFirst({
+      where: { reporteId: raizId, saborId, tipo: { in: TIPOS_CONTEO }, ventaId: null, compensaReporteId: null }, select: { id: true },
+    });
     const posterior = await tx.movimientoInventarioSucursal.findFirst({
-      where: { sucursalId, saborId, tipo: { in: TIPOS_CONTEO }, ventaId: null, compensaReporteId: null, ocurridoAt: { gt: at } },
+      where: {
+        sucursalId, saborId, tipo: { in: TIPOS_CONTEO }, ventaId: null, compensaReporteId: null,
+        OR: [{ ocurridoAt: { gt: at } }, ...(filaRaiz ? [{ ocurridoAt: at, id: { gt: filaRaiz.id }, reporte: { corrigeReporteId: null } }] : [])],
+      },
       orderBy: [{ ocurridoAt: 'asc' }, { id: 'asc' }], select: { reporteId: true, ocurridoAt: true },
     });
     if (posterior) {

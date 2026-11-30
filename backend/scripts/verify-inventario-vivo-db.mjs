@@ -118,6 +118,18 @@ try {
   assert.equal(await saldo(sucursal.id, nuez.id), '10.000');
   assert.equal(await saldo(sucursal.id, fresa.id), '29.420');
 
+  // 5b) Mitad y mitad: el litro descuenta 0.5 L de cada sabor y su cancelación los regresa.
+  await assert.rejects(vender([{ ...R(litro, nuez.id), saborId2: nuez.id }]), /dos sabores distintos/);
+  await assert.rejects(vender([{ ...R(cereal, undefined), saborId2: nuez.id }]), /no lleva sabor/);
+  const mitad = await vender([{ ...R(litro, fresa.id), saborId2: nuez.id }]);
+  assert.deepEqual((await movs({ ventaId: mitad.id })).map((m) => [m.tipo, m.saborId, m.litros.toFixed(3)]), [['VENTA', fresa.id, '-0.500'], ['VENTA', nuez.id, '-0.500']]);
+  const renglonMitad = await prisma.detalleVentaPos.findFirstOrThrow({ where: { ventaId: mitad.id } });
+  assert.deepEqual([renglonMitad.nombreSabor, renglonMitad.nombreSabor2], [fresa.nombre, nuez.nombre]);
+  await assert.rejects(prisma.$executeRaw`INSERT INTO "DetalleVentaPos" ("ventaId", renglon, "productoId", "nombreProducto", "saborId", "nombreSabor", "saborId2", "nombreSabor2", cantidad, "precioUnitario", importe) VALUES (${mitad.id}, 9, ${litro.id}, 'x', ${fresa.id}, 'x', ${fresa.id}, 'x', 1, 1, 1)`, /segundo_sabor_check/);
+  await caja.cancelarVenta(terminal, cajera, mitad.id, { motivo: 'Prueba mitad y mitad', autorizacion });
+  assert.equal(await saldo(sucursal.id, nuez.id), '10.000');
+  assert.equal(await saldo(sucursal.id, fresa.id), '29.420');
+
   // 6) Reenviar una venta (idempotencia) no descuenta dos veces.
   const repetida = await ventas.registrar(terminal, cajera, { uuid: (await prisma.ventaPos.findUniqueOrThrow({ where: { id: v1.id } })).uuid, consecutivo: 99, vendidaAt: new Date().toISOString(), versionCatalogo: version, renglones: [{ ...R(vaso, fresa.id, 2), esRegalo: false }, { ...R(cereal, undefined), esRegalo: false }], pagos: [{ metodo: 'TARJETA_DEBITO', monto: '92.00' }] });
   assert.equal(repetida.duplicada, true);
@@ -200,7 +212,7 @@ try {
   await Promise.all(Array.from({ length: 6 }, () => vender([R(vaso, fresa.id)])));
   assert.equal(await saldo(sucursal.id, fresa.id), '27.260');
 
-  console.log('PASS: arranque con el primer conteo de la tablet, traspaso con solo lo recibido, venta y cancelación en tiempo real, idempotencia, ajuste contra el conteo, venta sin internet tardía compensada, venta anterior al arranque ignorada, corrección versionada compensada en el conteo posterior, saldo negativo sin bloquear, consulta del ERP, restricciones por tipo, inmutabilidad y ventas concurrentes');
+  console.log('PASS: arranque con el primer conteo de la tablet, traspaso con solo lo recibido, venta y cancelación en tiempo real, mitad y mitad, idempotencia, ajuste contra el conteo, venta sin internet tardía compensada, venta anterior al arranque ignorada, corrección versionada compensada en el conteo posterior, saldo negativo sin bloquear, consulta del ERP, restricciones por tipo, inmutabilidad y ventas concurrentes');
 } finally {
   await prisma.$disconnect();
 }

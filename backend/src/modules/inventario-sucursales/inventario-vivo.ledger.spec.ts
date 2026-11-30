@@ -22,6 +22,18 @@ describe('litros de yogurt por venta', () => {
     ], litros);
     expect([...total].map(([saborId, l]) => [saborId, l.toFixed(3)])).toEqual([[10, '1.580'], [11, '3.000']]);
   });
+
+  it('reparte mitad y mitad entre los dos sabores sin perder litros', () => {
+    const litros = new Map<number, Prisma.Decimal | null>([[1, D('0.290')], [2, D('1')], [3, D('0.333')]]);
+    const total = litrosDeRenglones([
+      { productoId: 1, saborId: 10, saborId2: 11, cantidad: 1 },
+      { productoId: 2, saborId: 11, saborId2: 12, cantidad: 2 },
+      { productoId: 3, saborId: 13, saborId2: 14, cantidad: 1 },
+    ], litros);
+    expect([...total].map(([saborId, l]) => [saborId, l.toFixed(3)])).toEqual([
+      [10, '0.145'], [11, '1.145'], [12, '1.000'], [13, '0.167'], [14, '0.166'],
+    ]);
+  });
 });
 
 describe('rutas del inventario en vivo', () => {

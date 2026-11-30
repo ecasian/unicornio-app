@@ -153,6 +153,9 @@ export class RenglonVentaDto {
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1)
   saborId?: number;
 
+  @ApiPropertyOptional({ description: 'Mitad y mitad: segundo sabor del renglón' }) @IsOptional() @IsInt() @Min(1)
+  saborId2?: number;
+
   @ApiProperty() @IsInt() @Min(1) @Max(999)
   cantidad!: number;
 

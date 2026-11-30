@@ -99,8 +99,28 @@ por el permiso que lo resuelve y omite los que están en cero):
   efectivo o con ventas con diferencias de catálogo (`pos:manage`).
 
 Solo cuenta estados que ya existen en cada módulo; no agrega estados de revisión.
-Las cuentas sin ninguno de esos permisos no tienen inicio: entran directo a su
-primera sección.
+Las cuentas sin ninguno de esos permisos (ni `tablero:read`) no tienen inicio:
+entran directo a su primera sección.
+
+El tablero (`GET /api/tablero?periodo=HOY|SIETE_DIAS|MES|ANIO`, permiso
+`tablero:read`, solo `ADMIN_GENERAL`) acompaña a los pendientes. Todos los periodos
+terminan hoy: 7 días incluye hoy y los seis anteriores; mes y año son el mes y el
+año en curso. Reglas:
+
+- Ventas: `VentaPos` sin `CancelacionVentaPos`, por `vendidaAt` (hora de la tablet).
+  Los cobros de pedidos anticipados no son ventas del POS y no suman.
+- Sucursal con menos venta: entre sucursales activas con alguna terminal, aunque
+  vendan cero. «Menos» solo aparece con dos o más candidatas.
+- Sabor más vendido: litros con `ProductoPos.litrosYogurt` vigente y la misma regla
+  de mitad y mitad que el inventario de sucursal.
+- Reposición de tiendas: `cantidadSolicitada × Presentacion.litrosEquivalentes` de
+  pedidos `VIGENTE` cuya visita (`VisitaCliente.llegadaAt`) cae en el periodo; la de
+  menos reposición se elige entre tiendas activas visitadas, aunque no pidieran nada.
+- Pedidos por entregar: pedidos anticipados `CONFIRMADO`, `EN_CAMINO` o
+  `EN_SUCURSAL`, sin importar el periodo; `paraHoy` cuenta los que se entregan hoy.
+
+El verificador `npm run verify:tablero-db` exige la base local aislada y vacía
+`tablero_indicadores_test`.
 «Registro de ventas» en los mockups se interpreta como Bitácora/Historial de
 movimientos, sin ventas contables.
 

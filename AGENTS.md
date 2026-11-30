@@ -455,11 +455,27 @@ asignado al Frontend para que Caddy escuche. No se deben adivinar dominios ni
 puertos internos. Railway no se considera validado hasta probar proxy, cookies
 Secure, CSRF, sesiones y permisos en ese environment.
 
+## Inicio y tablero
+
+Los dueños autorizaron el inicio del ERP web con pendientes y un tablero de
+indicadores. Los pendientes (`GET /api/inicio/pendientes`) muestran a cada cuenta
+solo lo que puede resolver: pedidos anticipados por confirmar, traspasos con
+diferencia, propuestas de abastecimiento en borrador y cortes de ayer y hoy con
+diferencia; no crean estados nuevos. El tablero (`GET /api/tablero`, permiso
+`tablero:read`, solo `ADMIN_GENERAL`) es de solo lectura y usa los periodos hoy
+(por defecto), 7 días, mes en curso y año en curso, en `BUSINESS_TIMEZONE`: venta de
+sucursales en pesos sin ventas canceladas (incluye las sin internet ya subidas),
+sucursal con más y con menos venta (sucursales activas con caja), cajera con más
+venta, sabor más vendido en litros (mitad y mitad reparte la mitad), tienda con más
+y con menos reposición en litros equivalentes de pedidos vigentes (tiendas activas
+visitadas en el periodo) y pedidos anticipados por entregar. En escritorio,
+pendientes y tablero van lado a lado sin scroll; en el celular se alternan.
+Cualquier indicador nuevo requiere autorización explícita.
+
 ## Fuera del alcance autorizado
 
 No implementar todavía:
 
-- dashboard
 - modelo predictivo
 - rutas
 - funcionalidad de sucursal no listada en «Sucursales»

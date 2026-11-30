@@ -7,6 +7,7 @@ import { authApi, type AuthUser } from '../shared/api/auth';
 import { inicioApi, type Pendiente } from '../shared/api/inicio';
 import { pedidosAnticipadosApi } from '../shared/api/pedidos-anticipados';
 import { itemActual, pestanasDe, seccionesVisibles, tieneInicio, type SeccionId } from './navigation';
+import { TableroIndicadores } from './TableroIndicadores';
 
 const roleLabels: Record<string, string> = {
   ADMIN_GENERAL: 'Administrador general',
@@ -263,18 +264,26 @@ export function HomePage() {
   const user = useOutletContext<AuthUser>();
   const visibles = seccionesVisibles(user.permissions);
   const conInicio = tieneInicio(user.permissions);
+  const conTablero = user.permissions.includes('tablero:read');
+  // En el celular, pendientes y tablero se alternan con dos pestañas; en escritorio van lado a lado.
+  const [vista, setVista] = useState<'pendientes' | 'tablero'>('pendientes');
   const pendientes = useQuery({ queryKey: ['inicio', 'pendientes'], queryFn: inicioApi.pendientes, enabled: conInicio, refetchInterval: 60_000 });
   // Sin pendientes que resolver, la cuenta entra directo a su primera sección.
   if (!conInicio) {
     if (visibles.length) return <Navigate to={visibles[0].to} replace />;
     return <p className="mx-auto max-w-3xl rounded-xl border bg-white p-5 text-slate-700">Tu cuenta no tiene procesos asignados. Consulta con una persona administradora.</p>;
   }
-  return <section className="mx-auto max-w-3xl space-y-5">
+  return <section className={`mx-auto space-y-5 ${conTablero ? 'max-w-7xl' : 'max-w-3xl'}`}>
     <header>
       <h1 className="text-2xl font-semibold">Hola, {user.nombre}</h1>
-      <p className="mt-1 text-slate-600">Pendientes que esperan tu decisión.</p>
+      <p className="mt-1 text-slate-600">{conTablero ? 'Lo que espera tu decisión y cómo va el negocio.' : 'Pendientes que esperan tu decisión.'}</p>
     </header>
-    <section aria-labelledby="pendientes-titulo" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+    {conTablero && <div role="group" aria-label="Vista del inicio" className="grid grid-cols-2 rounded-lg bg-slate-200/70 p-0.5 lg:hidden">
+      {([['pendientes', 'Pendientes'], ['tablero', 'Tablero']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={vista === id} onClick={() => setVista(id)}
+        className={`min-h-10 rounded-md text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700 ${vista === id ? 'bg-white font-semibold text-slate-900 shadow-sm' : 'text-slate-600'}`}>{label}</button>)}
+    </div>}
+    <div className={conTablero ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]' : ''}>
+    <section aria-labelledby="pendientes-titulo" className={`overflow-hidden rounded-xl border border-slate-200 bg-white ${conTablero && vista !== 'pendientes' ? 'hidden lg:block' : ''}`}>
       <h2 id="pendientes-titulo" className="border-b border-slate-200 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Pendientes</h2>
       {pendientes.isPending && <p role="status" className="px-5 py-4 text-slate-600">Buscando pendientes…</p>}
       {pendientes.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-red-900">
@@ -297,5 +306,7 @@ export function HomePage() {
         })}
       </ul>}
     </section>
+    {conTablero && <div className={vista !== 'tablero' ? 'hidden lg:block' : ''}><TableroIndicadores /></div>}
+    </div>
   </section>;
 }

@@ -83,7 +83,7 @@ export function pestanasDe(pathname: string, permissions: string[]) {
   return itemsPermitidos(permissions).filter((item) => item.seccion === actual.seccion && item.grupo === actual.grupo);
 }
 
-/** El inicio muestra pendientes; solo lo tienen las cuentas que pueden resolver alguno. */
+/** El inicio muestra pendientes y tablero; solo lo tienen las cuentas que pueden ver alguno. */
 export function tieneInicio(permissions: string[]) {
-  return PERMISOS_PENDIENTES.some((permiso) => permissions.includes(permiso));
+  return permissions.includes('tablero:read') || PERMISOS_PENDIENTES.some((permiso) => permissions.includes(permiso));
 }

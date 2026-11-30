@@ -19,6 +19,7 @@ describe('permission matrix', () => {
     ['GET', '/api/auth/session', 'auth:session'],
     ['POST', '/api/auth/logout', 'auth:session'],
     ['GET', '/api/inicio/pendientes', 'auth:session'],
+    ['GET', '/api/tablero', 'tablero:read'],
     ['GET', '/api/auth/users', 'usuarios:manage'],
     ['POST', '/api/auth/users', 'usuarios:manage'],
     ['PATCH', '/api/auth/users/3/active', 'usuarios:manage'],

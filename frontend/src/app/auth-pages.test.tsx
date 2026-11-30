@@ -10,6 +10,8 @@ const api = vi.hoisted(() => ({ session: vi.fn(), logout: vi.fn(), login: vi.fn(
 vi.mock('../shared/api/auth', () => ({ authApi: api }));
 const inicio = vi.hoisted(() => ({ pendientes: vi.fn() }));
 vi.mock('../shared/api/inicio', async (original) => ({ ...(await original<typeof import('../shared/api/inicio')>()), inicioApi: inicio }));
+const tablero = vi.hoisted(() => ({ indicadores: vi.fn() }));
+vi.mock('../shared/api/tablero', () => ({ tableroApi: tablero }));
 vi.mock('../shared/api/pedidos-anticipados', () => ({ pedidosAnticipadosApi: { pendientes: vi.fn().mockResolvedValue({ pendientesDeConfirmar: 2 }) } }));
 import { AuthenticatedLayout, HomePage, LoginPage } from './AuthPages';
 import { ConfiguracionPage } from './ConfiguracionPage';
@@ -129,6 +131,47 @@ describe('rutas autenticadas', () => {
     inicio.pendientes.mockResolvedValue({ fecha: '2026-11-30', timezone: 'America/Mexico_City', pendientes: [] });
     await renderRoute('/');
     expect(container.textContent).toContain('Todo al día. No hay procesos esperando tu decisión.');
+  });
+
+  it('muestra el tablero junto a los pendientes solo con tablero:read y cambia de periodo', async () => {
+    api.session.mockResolvedValue({ ...admin, permissions: [...admin.permissions, 'tablero:read'] });
+    inicio.pendientes.mockResolvedValue({ fecha: '2026-11-30', timezone: 'America/Mexico_City', pendientes: [] });
+    tablero.indicadores.mockImplementation(async (periodo: string) => ({
+      periodo, desde: periodo === 'HOY' ? '2026-11-30' : '2026-11-24', hasta: '2026-11-30', timezone: 'America/Mexico_City',
+      ventaTotal: '1234.50', ventas: 3,
+      sucursalMasVenta: { id: 1, nombre: 'Colibrí', valor: '900.00' }, sucursalMenosVenta: null,
+      cajeraMasVenta: { id: 2, nombre: 'Ana', valor: '900.00' }, saborMasVendido: { id: 3, nombre: 'Nuez', valor: '2.5' },
+      tiendaMasReposicion: { id: 4, nombre: 'Abarrotes Luz', valor: '5.5' }, tiendaMenosReposicion: { id: 5, nombre: 'Tienda Mar', valor: '0.0' },
+      pedidosPorEntregar: { total: 2, paraHoy: 1 },
+    }));
+    await renderRoute('/');
+    const panel = container.querySelector('section[aria-labelledby="tablero-titulo"]')!;
+    expect(tablero.indicadores).toHaveBeenCalledWith('HOY');
+    expect(panel.querySelector('button[aria-pressed="true"]')?.textContent).toBe('Hoy');
+    for (const texto of ['$1,234.50', '3 ventas', 'Colibrí', 'Se necesitan dos sucursales con caja', 'Ana', 'Nuez2.5 L', 'Abarrotes Luz5.5 L', 'Tienda Mar0.0 L', '1 para hoy']) {
+      expect(panel.textContent).toContain(texto);
+    }
+    expect(container.querySelector('section[aria-labelledby="pendientes-titulo"]')?.textContent).toContain('Todo al día');
+    const semana = [...panel.querySelectorAll('button')].find((boton) => boton.textContent === '7 días')!;
+    await act(async () => semana.click());
+    for (let index = 0; index < 3; index++) await flush();
+    expect(tablero.indicadores).toHaveBeenLastCalledWith('SIETE_DIAS');
+    expect(semana.getAttribute('aria-pressed')).toBe('true');
+    // En el celular las dos vistas se alternan; la del tablero se oculta hasta elegirla.
+    const vistas = container.querySelector('[aria-label="Vista del inicio"]')!;
+    expect(panel.parentElement?.className).toContain('hidden lg:block');
+    await act(async () => (vistas.querySelectorAll('button')[1] as HTMLButtonElement).click());
+    expect(panel.parentElement?.className).not.toContain('hidden');
+    expect(container.querySelector('section[aria-labelledby="pendientes-titulo"]')?.className).toContain('hidden lg:block');
+  });
+
+  it('no muestra el tablero sin tablero:read', async () => {
+    api.session.mockResolvedValue(admin);
+    inicio.pendientes.mockResolvedValue({ fecha: '2026-11-30', timezone: 'America/Mexico_City', pendientes: [] });
+    await renderRoute('/');
+    expect(container.querySelector('section[aria-labelledby="tablero-titulo"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Vista del inicio"]')).toBeNull();
+    expect(tablero.indicadores).not.toHaveBeenCalled();
   });
 
   it('muestra en configuración solo los ajustes permitidos', async () => {

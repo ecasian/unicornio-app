@@ -86,6 +86,21 @@ Las rutas de cada pantalla no cambian; solo se agrupan. Las secciones y
 pestañas sin permiso no se muestran y la autorización sigue en el backend.
 En el celular las secciones van en una barra inferior y las pestañas se
 deslizan de lado.
+
+El inicio (`/`) lista los pendientes que la cuenta puede resolver
+(`GET /api/inicio/pendientes`, permiso `auth:session`; el backend filtra cada tipo
+por el permiso que lo resuelve y omite los que están en cero):
+
+- pedidos anticipados por confirmar (`pedidos-anticipados:manage`);
+- traspasos con diferencia por resolver (`traspasos:resolve`);
+- propuestas de abastecimiento de hoy en adelante cuya versión más reciente sigue
+  en borrador, en sucursales activas (`abastecimiento:manage`);
+- cortes de ayer y de hoy (turnos abiertos ese día local) con diferencia de
+  efectivo o con ventas con diferencias de catálogo (`pos:manage`).
+
+Solo cuenta estados que ya existen en cada módulo; no agrega estados de revisión.
+Las cuentas sin ninguno de esos permisos no tienen inicio: entran directo a su
+primera sección.
 «Registro de ventas» en los mockups se interpreta como Bitácora/Historial de
 movimientos, sin ventas contables.
 

@@ -74,6 +74,8 @@ type PermissionRule = { method: string; path: RegExp; permission: string };
 const rules: PermissionRule[] = [
   { method: 'GET', path: /^\/api\/auth\/session$/, permission: 'auth:session' },
   { method: 'POST', path: /^\/api\/auth\/logout$/, permission: 'auth:session' },
+  // El inicio filtra cada pendiente por el permiso que lo resuelve.
+  { method: 'GET', path: /^\/api\/inicio\/pendientes$/, permission: 'auth:session' },
   { method: 'GET', path: /^\/api\/auth\/(users|roles)$/, permission: 'usuarios:manage' },
   { method: 'POST', path: /^\/api\/auth\/users$/, permission: 'usuarios:manage' },
   { method: 'PATCH', path: /^\/api\/auth\/users\/\d+\/active$/, permission: 'usuarios:manage' },

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { posApi, type CorteCaja } from '../../shared/api/pos';
 import { sucursalesApi } from '../../shared/api/sucursales';
 
@@ -19,7 +20,9 @@ function estiloDiferencia(diferencia: string | null) {
 
 /** Consulta de cortes de caja del POS por día: ventas, movimientos y diferencias del corte a ciegas. */
 export function CortesPosPage() {
-  const [fecha, setFecha] = useState('');
+  // El inicio enlaza a los cortes de un día con ?fecha=AAAA-MM-DD.
+  const [searchParams] = useSearchParams();
+  const [fecha, setFecha] = useState(() => searchParams.get('fecha') ?? '');
   const [sucursalId, setSucursalId] = useState('');
   const sucursales = useQuery({ queryKey: ['sucursales'], queryFn: sucursalesApi.list });
   const cortes = useQuery({ queryKey: ['pos', 'cortes', fecha, sucursalId], queryFn: () => posApi.cortes(fecha || undefined, sucursalId ? Number(sucursalId) : undefined) });

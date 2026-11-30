@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withCsrfMock } from '../../test-utils';
 import { CortesPosPage } from './CortesPosPage';
@@ -210,7 +211,7 @@ describe('Cortes de caja', () => {
         turnoSucursal: 'MATUTINO', cierreProgramadoAt: '2026-11-29T20:30:00.000Z', cierreAnticipado: true, motivoCierreAnticipado: 'Se fue la luz',
         conteos: [{ reporteId: 5, momento: 'APERTURA', confirmadoAt: '2026-11-29T14:00:00.000Z', corregido: false }, { reporteId: 6, momento: 'CIERRE', confirmadoAt: '2026-11-29T18:00:00.000Z', corregido: true }] },
     ] };
-    await render(<CortesPosPage />);
+    await render(<MemoryRouter><CortesPosPage /></MemoryRouter>);
     expect(container.textContent).toContain('Faltante $5.00');
     expect(container.textContent).toContain('Sobrante $10.00');
     expect(container.textContent).toContain('Sin corte');
@@ -225,5 +226,11 @@ describe('Cortes de caja', () => {
     expect(container.textContent).toContain('Conteos de inventario: apertura · cierre · con corrección');
     await act(async () => { type(field('Día de los cortes'), '2026-11-28'); type(field('Sucursal de los cortes'), '2'); }); await flush();
     expect(calls.some((call) => call.url.endsWith('/pos/cortes?fecha=2026-11-28&sucursalId=2'))).toBe(true);
+  });
+
+  it('abre el día que indica el enlace del inicio', async () => {
+    await render(<MemoryRouter initialEntries={['/admin/pos/cortes?fecha=2026-11-29']}><CortesPosPage /></MemoryRouter>);
+    expect(calls.some((call) => call.url.endsWith('/pos/cortes?fecha=2026-11-29'))).toBe(true);
+    expect(calls.some((call) => call.url.endsWith('/pos/cortes'))).toBe(false);
   });
 });

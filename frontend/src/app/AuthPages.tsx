@@ -4,8 +4,9 @@ import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext } fr
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../shared/api/request';
 import { authApi, type AuthUser } from '../shared/api/auth';
+import { inicioApi, type Pendiente } from '../shared/api/inicio';
 import { pedidosAnticipadosApi } from '../shared/api/pedidos-anticipados';
-import { itemActual, pestanasDe, seccionesVisibles, type SeccionId } from './navigation';
+import { itemActual, pestanasDe, seccionesVisibles, tieneInicio, type SeccionId } from './navigation';
 
 const roleLabels: Record<string, string> = {
   ADMIN_GENERAL: 'Administrador general',
@@ -115,6 +116,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
   const visibles = seccionesVisibles(user.permissions);
   const actual = itemActual(location.pathname, user.permissions);
   const homeIsActive = location.pathname === '/';
+  const conInicio = tieneInicio(user.permissions);
   const seccionActiva = location.pathname === '/configuracion' ? 'configuracion' : actual?.seccion;
   const pestanas = pestanasDe(location.pathname, user.permissions);
   const trabajo = visibles.filter((seccion) => seccion.id !== 'configuracion');
@@ -143,7 +145,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
       <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-2 sm:px-6">
         <Link to="/" className={`shrink-0 rounded text-lg font-bold ${focoClaro}`}>Unicornio</Link>
         <nav aria-label="Secciones" className="hidden items-center gap-1 md:flex">
-          <Link to="/" aria-current={homeIsActive ? 'page' : undefined} className={`rounded px-3 py-2 text-sm hover:bg-white/10 ${focoClaro} ${homeIsActive ? 'bg-white/15 font-semibold' : 'text-slate-200'}`}>Inicio</Link>
+          {conInicio && <Link to="/" aria-current={homeIsActive ? 'page' : undefined} className={`rounded px-3 py-2 text-sm hover:bg-white/10 ${focoClaro} ${homeIsActive ? 'bg-white/15 font-semibold' : 'text-slate-200'}`}>Inicio</Link>}
           {trabajo.map((seccion) => <Link key={seccion.id} to={seccion.to} aria-current={seccionActiva === seccion.id ? 'location' : undefined} className={`rounded px-3 py-2 text-sm hover:bg-white/10 ${focoClaro} ${seccionActiva === seccion.id ? 'bg-white/15 font-semibold' : 'text-slate-200'}`}>
             {seccion.label}<Contador valor={contadorDe(seccion.id)} />
           </Link>)}
@@ -176,7 +178,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
     <main id="main-content" className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 sm:py-6">{children}</main>
     {visibles.length > 0 && <nav aria-label="Secciones en el celular" className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
       <div className="flex">
-        {[{ id: 'inicio' as const, label: 'Inicio', to: '/', activa: homeIsActive }, ...visibles.map((seccion) => ({ id: seccion.id, label: seccion.id === 'configuracion' ? 'Ajustes' : seccion.label, to: seccion.to, activa: seccionActiva === seccion.id }))].map((entrada) => (
+        {[...(conInicio ? [{ id: 'inicio' as const, label: 'Inicio', to: '/', activa: homeIsActive }] : []), ...visibles.map((seccion) => ({ id: seccion.id, label: seccion.id === 'configuracion' ? 'Ajustes' : seccion.label, to: seccion.to, activa: seccionActiva === seccion.id }))].map((entrada) => (
           <Link key={entrada.id} to={entrada.to} aria-current={entrada.activa ? (entrada.id === 'inicio' ? 'page' : 'location') : undefined} className={`relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fuchsia-700 ${entrada.activa ? 'font-semibold text-fuchsia-800' : 'text-slate-600'}`}>
             <Icono id={entrada.id} />
             <span className="max-w-full truncate">{entrada.label}</span>
@@ -241,25 +243,59 @@ export function LoginPage() {
   </main>;
 }
 
+/** Texto y destino de cada pendiente; la cantidad viene del backend. */
+function describirPendiente(pendiente: Pendiente, hoy: string) {
+  const n = pendiente.cantidad;
+  const plural = (uno: string, varios: string) => (n === 1 ? uno : varios);
+  switch (pendiente.tipo) {
+    case 'PEDIDOS_POR_CONFIRMAR':
+      return { texto: `${n} ${plural('pedido anticipado por confirmar', 'pedidos anticipados por confirmar')}`, accion: 'Revisar', to: '/produccion/pedidos-anticipados' };
+    case 'TRASPASOS_CON_DIFERENCIA':
+      return { texto: `${n} ${plural('traspaso con diferencia por resolver', 'traspasos con diferencia por resolver')}`, accion: 'Resolver', to: '/produccion/traspasos' };
+    case 'PROPUESTAS_EN_BORRADOR':
+      return { texto: `${n} ${plural('propuesta de abastecimiento en borrador', 'propuestas de abastecimiento en borrador')}`, accion: 'Abrir', to: `/sucursales/propuesta-abastecimiento?fecha=${pendiente.fecha}` };
+    case 'CORTES_CON_DIFERENCIA':
+      return { texto: `${n} ${plural('corte', 'cortes')} de ${pendiente.fecha === hoy ? 'hoy' : 'ayer'} con diferencia`, accion: 'Ver cortes', to: `/admin/pos/cortes?fecha=${pendiente.fecha}` };
+  }
+}
+
 export function HomePage() {
   const user = useOutletContext<AuthUser>();
   const visibles = seccionesVisibles(user.permissions);
-  return <section className="mx-auto max-w-3xl space-y-6">
+  const conInicio = tieneInicio(user.permissions);
+  const pendientes = useQuery({ queryKey: ['inicio', 'pendientes'], queryFn: inicioApi.pendientes, enabled: conInicio, refetchInterval: 60_000 });
+  // Sin pendientes que resolver, la cuenta entra directo a su primera sección.
+  if (!conInicio) {
+    if (visibles.length) return <Navigate to={visibles[0].to} replace />;
+    return <p className="mx-auto max-w-3xl rounded-xl border bg-white p-5 text-slate-700">Tu cuenta no tiene procesos asignados. Consulta con una persona administradora.</p>;
+  }
+  return <section className="mx-auto max-w-3xl space-y-5">
     <header>
       <h1 className="text-2xl font-semibold">Hola, {user.nombre}</h1>
-      <p className="mt-1 text-slate-600">Elige dónde trabajar.</p>
+      <p className="mt-1 text-slate-600">Pendientes que esperan tu decisión.</p>
     </header>
-    {visibles.length === 0 && <p className="rounded-xl border bg-white p-5 text-slate-700">Tu cuenta no tiene procesos asignados. Consulta con una persona administradora.</p>}
-    {visibles.length > 0 && <ul aria-label="Secciones disponibles" className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
-      {visibles.map((seccion) => <li key={seccion.id}>
-        <Link to={seccion.to} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fuchsia-700">
-          <span className="min-w-0">
-            <span className="block font-semibold text-slate-900">{seccion.label}</span>
-            <span className="mt-0.5 block truncate text-sm text-slate-600">{seccion.items.map((item) => item.label).join(' · ')}</span>
-          </span>
-          <span aria-hidden="true" className="text-slate-400">→</span>
-        </Link>
-      </li>)}
-    </ul>}
+    <section aria-labelledby="pendientes-titulo" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <h2 id="pendientes-titulo" className="border-b border-slate-200 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Pendientes</h2>
+      {pendientes.isPending && <p role="status" className="px-5 py-4 text-slate-600">Buscando pendientes…</p>}
+      {pendientes.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-red-900">
+        <span>No se pudieron cargar los pendientes. {pendientes.error.message}</span>
+        <button type="button" onClick={() => void pendientes.refetch()} className="min-h-10 rounded-lg border border-red-200 px-3 text-sm font-semibold">Reintentar</button>
+      </div>}
+      {pendientes.data && pendientes.data.pendientes.length === 0 && <p className="px-5 py-4 text-emerald-800">Todo al día. No hay procesos esperando tu decisión.</p>}
+      {pendientes.data && pendientes.data.pendientes.length > 0 && <ul className="divide-y divide-slate-200">
+        {pendientes.data.pendientes.map((pendiente) => {
+          const { texto, accion, to } = describirPendiente(pendiente, pendientes.data.fecha);
+          return <li key={`${pendiente.tipo}:${pendiente.fecha ?? ''}`}>
+            <Link to={to} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fuchsia-700">
+              <span className="flex min-w-0 items-center gap-3">
+                <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-amber-500" />
+                <span className="text-slate-900">{texto}</span>
+              </span>
+              <span className="shrink-0 text-sm font-semibold text-fuchsia-800">{accion} →</span>
+            </Link>
+          </li>;
+        })}
+      </ul>}
+    </section>
   </section>;
 }

@@ -1,0 +1,12 @@
+import { request } from './request';
+
+export type TipoPendiente = 'PEDIDOS_POR_CONFIRMAR' | 'TRASPASOS_CON_DIFERENCIA' | 'PROPUESTAS_EN_BORRADOR' | 'CORTES_CON_DIFERENCIA';
+export type Pendiente = { tipo: TipoPendiente; cantidad: number; fecha?: string };
+export type PendientesInicio = { fecha: string; timezone: string; pendientes: Pendiente[] };
+
+/** Permiso que resuelve cada pendiente (el backend filtra con la misma regla). */
+export const PERMISOS_PENDIENTES = ['pedidos-anticipados:manage', 'traspasos:resolve', 'abastecimiento:manage', 'pos:manage'];
+
+export const inicioApi = {
+  pendientes: () => request<PendientesInicio>('/inicio/pendientes'),
+};

@@ -1,6 +1,7 @@
 // Mapa de navegación del ERP: cuatro secciones de trabajo con sus pestañas en orden de uso
 // y la configuración (catálogos y ajustes poco frecuentes) detrás de su propia entrada.
 // Las rutas de cada pantalla no cambian; solo se agrupan.
+import { PERMISOS_PENDIENTES } from '../shared/api/inicio';
 
 export type SeccionId = 'produccion' | 'sucursales' | 'reparto' | 'configuracion';
 
@@ -80,4 +81,9 @@ export function pestanasDe(pathname: string, permissions: string[]) {
   const actual = itemActual(pathname, permissions);
   if (!actual) return [];
   return itemsPermitidos(permissions).filter((item) => item.seccion === actual.seccion && item.grupo === actual.grupo);
+}
+
+/** El inicio muestra pendientes; solo lo tienen las cuentas que pueden resolver alguno. */
+export function tieneInicio(permissions: string[]) {
+  return PERMISOS_PENDIENTES.some((permiso) => permissions.includes(permiso));
 }

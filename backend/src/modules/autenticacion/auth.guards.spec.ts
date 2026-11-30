@@ -18,6 +18,7 @@ describe('permission matrix', () => {
   it.each([
     ['GET', '/api/auth/session', 'auth:session'],
     ['POST', '/api/auth/logout', 'auth:session'],
+    ['GET', '/api/inicio/pendientes', 'auth:session'],
     ['GET', '/api/auth/users', 'usuarios:manage'],
     ['POST', '/api/auth/users', 'usuarios:manage'],
     ['PATCH', '/api/auth/users/3/active', 'usuarios:manage'],

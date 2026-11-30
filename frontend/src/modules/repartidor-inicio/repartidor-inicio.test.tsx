@@ -457,7 +457,8 @@ describe('inicio de Repartidor', () => {
     const postCount = fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/registros-existencias') && init?.method === 'POST').length;
     await act(async () => homeLink?.click());
     await flush();
-    expect(container.textContent).toContain('Elige dónde trabajar.');
+    // Sin pendientes que resolver, el inicio lleva de vuelta al primer paso del reparto.
+    expect(container.textContent).toContain('¿Quién realiza la visita?');
     expect(container.textContent).toContain('Admin Demo');
     expect(fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/registros-existencias') && init?.method === 'POST')).toHaveLength(postCount);
     expect(fetchMock.mock.calls.some(([url, init]) => String(url).includes('/auth/logout') && init?.method === 'POST')).toBe(false);

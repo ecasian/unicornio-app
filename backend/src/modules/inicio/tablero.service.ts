@@ -60,8 +60,9 @@ export class TableroService {
       this.prisma.ventaPos.groupBy({ by: ['sucursalId'], where: ventasValidas, _sum: { total: true }, _count: { _all: true } }),
       this.prisma.ventaPos.groupBy({ by: ['usuarioId'], where: ventasValidas, _sum: { total: true } }),
       this.prisma.detalleVentaPos.groupBy({ by: ['productoId', 'saborId', 'saborId2'], where: { venta: ventasValidas }, _sum: { cantidad: true } }),
-      // Candidatas a «menos venta»: sucursales activas que tienen caja (pueden vender), aunque vendan cero.
-      this.prisma.sucursal.findMany({ where: { activo: true, terminalesPos: { some: {} } }, select: { id: true, nombre: true } }),
+      // Candidatas a «menos venta»: sucursales activas con una caja vigente (emparejada y no revocada), aunque
+      // vendan cero. Una sucursal que vendió en el periodo compite aunque después le revoquen la terminal.
+      this.prisma.sucursal.findMany({ where: { activo: true, terminalesPos: { some: { revocadaAt: null, tokenHash: { not: null } } } }, select: { id: true, nombre: true } }),
       this.prisma.detallePedido.findMany({
         where: { pedidoProduccion: { estado: EstadoPedidoProduccion.VIGENTE, registroExistencias: { visitaCliente: { llegadaAt: ventana } } } },
         select: { cantidadSolicitada: true, presentacion: { select: { litrosEquivalentes: true } }, pedidoProduccion: { select: { clienteId: true } } },

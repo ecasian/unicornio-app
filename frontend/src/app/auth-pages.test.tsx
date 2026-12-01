@@ -151,6 +151,7 @@ describe('rutas autenticadas', () => {
     for (const texto of ['$1,234.50', '3 ventas', 'Colibrí', 'Se necesitan dos sucursales con caja', 'Ana', 'Nuez2.5 L', 'Abarrotes Luz5.5 L', 'Tienda Mar0.0 L', '1 para hoy']) {
       expect(panel.textContent).toContain(texto);
     }
+    expect(panel.textContent).toContain('hora de la Ciudad de México');
     expect(container.querySelector('section[aria-labelledby="pendientes-titulo"]')?.textContent).toContain('Todo al día');
     const semana = [...panel.querySelectorAll('button')].find((boton) => boton.textContent === '7 días')!;
     await act(async () => semana.click());
@@ -163,6 +164,20 @@ describe('rutas autenticadas', () => {
     await act(async () => (vistas.querySelectorAll('button')[1] as HTMLButtonElement).click());
     expect(panel.parentElement?.className).not.toContain('hidden');
     expect(container.querySelector('section[aria-labelledby="pendientes-titulo"]')?.className).toContain('hidden lg:block');
+  });
+
+  it('etiqueta las fechas con la zona horaria que devuelve el backend', async () => {
+    api.session.mockResolvedValue({ ...admin, permissions: [...admin.permissions, 'tablero:read'] });
+    inicio.pendientes.mockResolvedValue({ fecha: '2026-11-30', timezone: 'America/Tijuana', pendientes: [] });
+    tablero.indicadores.mockResolvedValue({
+      periodo: 'HOY', desde: '2026-11-30', hasta: '2026-11-30', timezone: 'America/Tijuana', ventaTotal: '0.00', ventas: 0,
+      sucursalMasVenta: null, sucursalMenosVenta: null, cajeraMasVenta: null, saborMasVendido: null, tiendaMasReposicion: null, tiendaMenosReposicion: null,
+      pedidosPorEntregar: { total: 0, paraHoy: 0 },
+    });
+    await renderRoute('/');
+    const panel = container.querySelector('section[aria-labelledby="tablero-titulo"]')!;
+    expect(panel.textContent).toContain('hora de Tijuana (America/Tijuana)');
+    expect(panel.textContent).not.toContain('Ciudad de México');
   });
 
   it('no muestra el tablero sin tablero:read', async () => {

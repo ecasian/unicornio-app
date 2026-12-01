@@ -12,6 +12,8 @@ const periodos: { id: PeriodoTablero; label: string }[] = [
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const dinero = (valor: string) => pesos.format(Number(valor));
 const litros = (valor: string) => `${valor} L`;
+/** Zona horaria de negocio que devuelve el backend (BUSINESS_TIMEZONE), con nombre amigable para la de por defecto. */
+const zonaLegible = (timezone: string) => (timezone === 'America/Mexico_City' ? 'hora de la Ciudad de México' : `hora de ${timezone.split('/').pop()?.replaceAll('_', ' ') ?? timezone} (${timezone})`);
 const fechaCorta = (fecha: string) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${fecha}T00:00:00Z`));
 
 function Indicador({ etiqueta, lider, formato, vacio }: { etiqueta: string; lider: LiderTablero; formato: (valor: string) => string; vacio: string }) {
@@ -46,7 +48,7 @@ export function TableroIndicadores() {
         <button type="button" onClick={() => void tablero.refetch()} className="min-h-10 rounded-lg border border-red-200 px-3 text-sm font-semibold">Reintentar</button>
       </div>}
       {datos && <>
-        <p className="text-xs text-slate-500">{datos.desde === datos.hasta ? fechaCorta(datos.hasta) : `${fechaCorta(datos.desde)} – ${fechaCorta(datos.hasta)}`} · hora de la Ciudad de México</p>
+        <p className="text-xs text-slate-500">{datos.desde === datos.hasta ? fechaCorta(datos.hasta) : `${fechaCorta(datos.desde)} – ${fechaCorta(datos.hasta)}`} · {zonaLegible(datos.timezone)}</p>
         <dl className={`mt-3 grid gap-3 sm:grid-cols-2 ${tablero.isFetching && tablero.isPlaceholderData ? 'opacity-60' : ''}`}>
           <div className="rounded-lg bg-fuchsia-50 px-4 py-3">
             <dt className="text-xs font-medium text-fuchsia-900">Venta de sucursales</dt>

@@ -1,0 +1,83 @@
+// Mapa de navegación del ERP: cuatro secciones de trabajo con sus pestañas en orden de uso
+// y la configuración (catálogos y ajustes poco frecuentes) detrás de su propia entrada.
+// Las rutas de cada pantalla no cambian; solo se agrupan.
+
+export type SeccionId = 'produccion' | 'sucursales' | 'reparto' | 'configuracion';
+
+export type NavItem = {
+  seccion: SeccionId;
+  /** Solo en configuración: subgrupo que agrupa sus pestañas. */
+  grupo?: string;
+  label: string;
+  to: string;
+  permission: string;
+};
+
+export const secciones: { id: SeccionId; label: string }[] = [
+  { id: 'produccion', label: 'Producción' },
+  { id: 'sucursales', label: 'Sucursales' },
+  { id: 'reparto', label: 'Reparto' },
+  { id: 'configuracion', label: 'Configuración' },
+];
+
+export const navItems: NavItem[] = [
+  // Producción: qué producir → elaborar → contar → enviar.
+  { seccion: 'produccion', label: 'Pedidos de tiendas', to: '/produccion', permission: 'produccion:read' },
+  { seccion: 'produccion', label: 'Abastecimiento aprobado', to: '/produccion/abastecimiento-sucursales', permission: 'abastecimiento:read' },
+  { seccion: 'produccion', label: 'Pedidos anticipados', to: '/produccion/pedidos-anticipados', permission: 'pedidos-anticipados:read' },
+  { seccion: 'produccion', label: 'YogurtBase', to: '/produccion/base', permission: 'produccion:read' },
+  { seccion: 'produccion', label: 'Inventario', to: '/produccion/inventario', permission: 'inventario-produccion:read' },
+  { seccion: 'produccion', label: 'Traspasos', to: '/produccion/traspasos', permission: 'traspasos:read' },
+  // Sucursales: qué tienen → qué mandarles → cómo cerró la caja.
+  { seccion: 'sucursales', label: 'Inventario en vivo', to: '/inventario-sucursales/vivo', permission: 'inventario-sucursales:read' },
+  { seccion: 'sucursales', label: 'Inventario por turno', to: '/inventario-sucursales/consulta', permission: 'inventario-sucursales:read' },
+  { seccion: 'sucursales', label: 'Propuestas', to: '/sucursales/propuesta-abastecimiento', permission: 'abastecimiento:manage' },
+  { seccion: 'sucursales', label: 'Cortes de caja', to: '/admin/pos/cortes', permission: 'pos:manage' },
+  // Reparto a tiendas externas.
+  { seccion: 'reparto', label: 'Captura', to: '/repartidor', permission: 'reparto:operate' },
+  { seccion: 'reparto', label: 'Visitas', to: '/admin/visitas', permission: 'visitas:read' },
+  // Configuración.
+  { seccion: 'configuracion', grupo: 'Catálogos', label: 'Sabores', to: '/admin/sabores', permission: 'catalogo:manage' },
+  { seccion: 'configuracion', grupo: 'Catálogos', label: 'Productos y precios', to: '/admin/pos/productos', permission: 'pos:manage' },
+  { seccion: 'configuracion', grupo: 'Catálogos', label: 'Clientes', to: '/admin/clientes', permission: 'clientes:manage' },
+  { seccion: 'configuracion', grupo: 'Catálogos', label: 'Repartidores', to: '/admin/repartidores', permission: 'repartidores:manage' },
+  { seccion: 'configuracion', grupo: 'Sucursales', label: 'Sucursales', to: '/configuracion/sucursales', permission: 'sucursales:manage' },
+  { seccion: 'configuracion', grupo: 'Sucursales', label: 'Objetivos', to: '/sucursales/stock-objetivo', permission: 'sucursales:manage' },
+  { seccion: 'configuracion', grupo: 'Sucursales', label: 'Horarios de turno', to: '/sucursales/horarios', permission: 'sucursales:manage' },
+  { seccion: 'configuracion', grupo: 'Sucursales', label: 'Ubicación de producción', to: '/admin/ubicaciones', permission: 'ubicaciones:manage' },
+  { seccion: 'configuracion', grupo: 'Equipo', label: 'Usuarios y roles', to: '/admin/usuarios', permission: 'usuarios:manage' },
+  { seccion: 'configuracion', grupo: 'Equipo', label: 'Terminales de caja', to: '/admin/pos/terminales', permission: 'pos:manage' },
+  { seccion: 'configuracion', grupo: 'Auditoría', label: 'Auditoría', to: '/admin/auditoria', permission: 'auditoria:read' },
+];
+
+export const gruposConfiguracion = ['Catálogos', 'Sucursales', 'Equipo', 'Auditoría'] as const;
+
+export function itemsPermitidos(permissions: string[]) {
+  return navItems.filter((item) => permissions.includes(item.permission));
+}
+
+/** Pestaña de la ruta actual: la de prefijo más largo entre las permitidas. */
+export function itemActual(pathname: string, permissions: string[]) {
+  return itemsPermitidos(permissions)
+    .filter((item) => pathname === item.to || pathname.startsWith(`${item.to}/`))
+    .sort((left, right) => right.to.length - left.to.length)[0];
+}
+
+/** Secciones visibles para la cuenta, cada una con la ruta de su primera pestaña permitida. */
+export function seccionesVisibles(permissions: string[]) {
+  const permitidos = itemsPermitidos(permissions);
+  return secciones.flatMap((seccion) => {
+    const items = permitidos.filter((item) => item.seccion === seccion.id);
+    if (!items.length) return [];
+    const to = seccion.id === 'configuracion' ? '/configuracion' : items[0].to;
+    return [{ ...seccion, to, items }];
+  });
+}
+
+/** Pestañas que se muestran bajo el encabezado para la ruta actual. */
+export function pestanasDe(pathname: string, permissions: string[]) {
+  if (pathname === '/configuracion') return [];
+  const actual = itemActual(pathname, permissions);
+  if (!actual) return [];
+  return itemsPermitidos(permissions).filter((item) => item.seccion === actual.seccion && item.grupo === actual.grupo);
+}

@@ -457,7 +457,7 @@ describe('inicio de Repartidor', () => {
     const postCount = fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/registros-existencias') && init?.method === 'POST').length;
     await act(async () => homeLink?.click());
     await flush();
-    expect(container.textContent).toContain('Estos son los procesos disponibles para tu cuenta.');
+    expect(container.textContent).toContain('Elige dónde trabajar.');
     expect(container.textContent).toContain('Admin Demo');
     expect(fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/registros-existencias') && init?.method === 'POST')).toHaveLength(postCount);
     expect(fetchMock.mock.calls.some(([url, init]) => String(url).includes('/auth/logout') && init?.method === 'POST')).toBe(false);

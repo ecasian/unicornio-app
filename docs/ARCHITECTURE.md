@@ -63,6 +63,29 @@ snapshot. `/produccion` no escribe datos.
 
 El módulo de sucursales conserva separados el concentrado de necesidades en
 cubetas, los inventarios físicos por turno y el objetivo base en litros.
+La pantalla del concentrado de necesidades se retiró del ERP web antes de
+operar (la propuesta de abastecimiento la sustituye); sus tablas y su endpoint
+se conservan mientras YogurtBase los lea como referencia.
+
+## Navegación del ERP web
+
+El ERP agrupa sus pantallas en cuatro secciones de trabajo, cada una con
+pestañas en orden de uso, y una entrada de Configuración
+(`frontend/src/app/navigation.ts` es la única fuente del mapa):
+
+- Producción: pedidos de tiendas, abastecimiento aprobado, pedidos anticipados,
+  YogurtBase, inventario y traspasos.
+- Sucursales: inventario en vivo, inventario por turno, propuestas y cortes de caja.
+- Reparto: captura y visitas.
+- Configuración (`/configuracion`): catálogos (sabores, productos y precios,
+  clientes, repartidores), sucursales (catálogo en `/configuracion/sucursales`,
+  objetivos, horarios, ubicación de producción), equipo (usuarios y roles,
+  terminales de caja) y auditoría.
+
+Las rutas de cada pantalla no cambian; solo se agrupan. Las secciones y
+pestañas sin permiso no se muestran y la autorización sigue en el backend.
+En el celular las secciones van en una barra inferior y las pestañas se
+deslizan de lado.
 «Registro de ventas» en los mockups se interpreta como Bitácora/Historial de
 movimientos, sin ventas contables.
 

@@ -8,7 +8,9 @@ import type { AuthUser } from '../shared/api/auth';
 
 const api = vi.hoisted(() => ({ session: vi.fn(), logout: vi.fn(), login: vi.fn() }));
 vi.mock('../shared/api/auth', () => ({ authApi: api }));
+vi.mock('../shared/api/pedidos-anticipados', () => ({ pedidosAnticipadosApi: { pendientes: vi.fn().mockResolvedValue({ pendientesDeConfirmar: 2 }) } }));
 import { AuthenticatedLayout, HomePage, LoginPage } from './AuthPages';
+import { ConfiguracionPage } from './ConfiguracionPage';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -32,6 +34,8 @@ async function renderRoute(path: string) {
       <Route path="/inventario-sucursales/consulta" element={<p>Consulta disponible</p>} />
       <Route path="/sucursales/stock-objetivo" element={<p>Objetivos disponible</p>} />
       <Route path="/admin/usuarios" element={<p>Usuarios disponible</p>} />
+      <Route path="/produccion" element={<p>Producción disponible</p>} />
+      <Route path="/configuracion" element={<ConfiguracionPage />} />
       <Route path="/" element={<HomePage />} />
       </Route>
     </Routes>
@@ -53,53 +57,56 @@ afterEach(async () => {
 });
 
 describe('rutas autenticadas', () => {
-  it('muestra módulos permitidos y permite desplegar el menú móvil', async () => {
+  it('muestra solo las secciones permitidas y las pestañas de la sección actual', async () => {
     await renderRoute('/inventario-sucursales/consulta');
     expect(container.textContent).toContain('Consulta disponible');
-    const menu = container.querySelector('button[aria-controls="main-navigation"]') as HTMLButtonElement;
-    expect(menu.getAttribute('aria-expanded')).toBe('false');
-    await act(async () => menu.click());
-    expect(menu.getAttribute('aria-expanded')).toBe('true');
-    expect(container.querySelector('a[href="/inventario-sucursales/consulta"]')?.textContent).toContain('Inventarios por turno');
-    expect(container.querySelector('a[href="/sucursales/horarios"]')?.textContent).toContain('Horarios de turno');
-    // Fase 6: el cierre por QR y la captura web se retiraron del menú.
-    expect(container.querySelector('a[href="/inventario-sucursales"]')).toBeNull();
-    expect(container.querySelector('a[href="/admin/qr-sucursales"]')).toBeNull();
-    expect(container.querySelector('a[href="/admin/usuarios"]')).toBeNull();
-    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    expect(menu.getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(menu);
+    const secciones = container.querySelector('nav[aria-label="Secciones"]')!;
+    expect([...secciones.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Inicio', 'Sucursales']);
+    expect(secciones.querySelector('a[href="/inventario-sucursales/vivo"]')?.getAttribute('aria-current')).toBe('location');
+    expect(container.querySelector('a[href="/configuracion"]')?.textContent).toContain('Configuración');
+    const pestanas = container.querySelector('nav[aria-label="Pestañas de Sucursales"]')!;
+    expect([...pestanas.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Inventario en vivo', 'Inventario por turno']);
+    expect(pestanas.querySelector('a[href="/inventario-sucursales/consulta"]')?.getAttribute('aria-current')).toBe('page');
+    const movil = container.querySelector('nav[aria-label="Secciones en el celular"]')!;
+    expect([...movil.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Inicio', 'Sucursales', 'Ajustes']);
+    // Sin permiso, no aparecen; el cierre por QR, la captura web y el Concentrado ya no existen.
+    for (const href of ['/sucursales/propuesta-abastecimiento', '/admin/usuarios', '/produccion', '/inventario-sucursales', '/admin/qr-sucursales', '/sucursales']) {
+      expect(container.querySelector(`a[href="${href}"]`)).toBeNull();
+    }
   });
 
-  it('marca una sola ruta activa y mantiene la ruta profunda en navegación', async () => {
+  it('agrupa las pestañas de configuración por subgrupo y marca una sola página activa', async () => {
     await renderRoute('/sucursales/stock-objetivo');
     expect(container.querySelectorAll('a[aria-current="page"]')).toHaveLength(1);
-    expect(container.querySelector('a[href="/sucursales/stock-objetivo"]')?.getAttribute('aria-current')).toBe('page');
+    const pestanas = container.querySelector('nav[aria-label="Pestañas de Sucursales"]')!;
+    expect([...pestanas.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Configuración ›', 'Sucursales', 'Objetivos', 'Horarios de turno']);
+    expect(pestanas.querySelector('a[href="/sucursales/stock-objetivo"]')?.getAttribute('aria-current')).toBe('page');
+    expect(container.querySelector('nav[aria-label="Secciones"] a[href="/inventario-sucursales/vivo"]')?.hasAttribute('aria-current')).toBe(false);
   });
 
-  it('muestra al usuario activo y sus procesos disponibles en Inicio', async () => {
-    await renderRoute('/');
-    expect(container.textContent).toContain('Fer');
-    expect(container.textContent).toContain('Estos son los procesos disponibles para tu cuenta.');
-    expect(container.querySelectorAll('a[href="/inventario-sucursales/consulta"]').length).toBeGreaterThanOrEqual(2);
+  it('ordena producción por uso y avisa de pedidos anticipados por confirmar', async () => {
+    api.session.mockResolvedValue({ ...user, roles: ['ADMIN_GENERAL'], permissions: [...user.permissions, 'produccion:read', 'abastecimiento:read', 'pedidos-anticipados:read', 'inventario-produccion:read', 'traspasos:read', 'reparto:operate', 'usuarios:manage'] });
+    await renderRoute('/produccion');
+    expect([...container.querySelectorAll('nav[aria-label="Secciones"] a')].map((link) => link.textContent)).toEqual(['Inicio', 'Producción2', 'Sucursales', 'Reparto']);
+    const pestanas = container.querySelector('nav[aria-label="Pestañas de Producción"]')!;
+    expect([...pestanas.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Pedidos de tiendas', 'Abastecimiento aprobado', 'Pedidos anticipados2', 'YogurtBase', 'Inventario', 'Traspasos']);
+    expect(container.querySelector('nav[aria-label="Secciones en el celular"] [aria-label="2 por confirmar"]')).toBeTruthy();
   });
 
-  it('muestra recorridos guiados solo cuando el perfil tiene sus permisos', async () => {
-    api.session.mockResolvedValue({ ...user, permissions: [...user.permissions, 'reparto:operate', 'abastecimiento:manage', 'produccion:read'] });
+  it('muestra un inicio sin tarjetas con las secciones disponibles', async () => {
     await renderRoute('/');
-    const guided = container.querySelector('section[aria-labelledby="guided-flows-heading"]')!;
-    expect(guided.querySelector('a[href="/repartidor"]')?.textContent).toContain('Registrar existencias');
-    expect(guided.querySelector('a[href="/sucursales/propuesta-abastecimiento"]')?.textContent).toContain('Revisar inventario y preparar abastecimiento');
-    expect(guided.querySelector('a[href="/produccion"]')?.textContent).toContain('Consultar producción');
+    expect(container.textContent).toContain('Hola, Fer');
+    const lista = container.querySelector('ul[aria-label="Secciones disponibles"]')!;
+    expect([...lista.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(['/inventario-sucursales/vivo', '/configuracion']);
+    expect(container.textContent).not.toContain('Recorridos guiados');
+    expect(container.textContent).not.toContain('Abrir proceso');
+  });
 
-    await act(async () => { root.unmount(); });
-    root = createRoot(container);
-    api.session.mockResolvedValue(user);
-    await renderRoute('/');
-    const noGuidedFlows = container.querySelector('section[aria-labelledby="guided-flows-heading"]');
-    expect(noGuidedFlows?.querySelector('a[href="/repartidor"]')).toBeNull();
-    expect(noGuidedFlows?.querySelector('a[href="/produccion"]')).toBeNull();
-    expect(noGuidedFlows?.querySelector('a[href="/inventario-sucursales/consulta"]')).toBeTruthy();
+  it('muestra en configuración solo los ajustes permitidos', async () => {
+    await renderRoute('/configuracion');
+    expect([...container.querySelectorAll('main section[aria-label]')].map((section) => section.getAttribute('aria-label'))).toEqual(['Sucursales']);
+    expect([...container.querySelectorAll('main a')].map((link) => link.getAttribute('href'))).toEqual(['/configuracion/sucursales', '/sucursales/stock-objetivo', '/sucursales/horarios']);
+    expect(container.querySelector('nav[aria-label="Secciones en el celular"] a[href="/configuracion"]')?.getAttribute('aria-current')).toBe('location');
   });
 
   it('blocks a deep route when the session lacks its required permission', async () => {

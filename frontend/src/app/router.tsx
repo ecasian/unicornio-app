@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router';
+import { Navigate, Route, Routes } from 'react-router';
 import { ClientesPage } from '../modules/clientes/ClientesPage';
 import { RepartidoresPage } from '../modules/repartidores/RepartidoresPage';
 import { SaboresPage } from '../modules/catalogo/SaboresPage';
@@ -6,7 +6,7 @@ import { StockObjetivoPage } from '../modules/stock-objetivo/StockObjetivoPage';
 import { RepartidorInicioPage } from '../modules/repartidor-inicio/RepartidorInicioPage';
 import { ProduccionPage } from '../modules/produccion/ProduccionPage';
 import { VisitasPage } from '../modules/admin-visitas/VisitasPage';
-import { ConcentradoSucursalesPage } from '../modules/sucursales/ConcentradoSucursalesPage';
+import { SucursalesCatalogoPage } from '../modules/sucursales/SucursalesCatalogoPage';
 import { ConsultaInventarioPage } from '../modules/inventario-sucursales/ConsultaInventarioPage';
 import { InventarioVivoPage } from '../modules/inventario-sucursales/InventarioVivoPage';
 import { HorariosPage } from '../modules/sucursales/HorariosPage';
@@ -17,6 +17,7 @@ import { AbastecimientoSucursalesPage } from '../modules/abastecimiento-sucursal
 import { AdminUsersPage } from '../modules/autenticacion/AdminUsersPage';
 import { AuditPage } from '../modules/autenticacion/AuditPage';
 import { AuthenticatedLayout, HomePage, LoginPage, RouteNotFound } from './AuthPages';
+import { ConfiguracionPage } from './ConfiguracionPage';
 import { InventarioProduccionPage } from '../modules/traspasos/InventarioProduccionPage';
 import { TraspasosPage } from '../modules/traspasos/TraspasosPage';
 import { PedidosAnticipadosPage } from '../modules/pedidos-anticipados/PedidosAnticipadosPage';
@@ -43,7 +44,10 @@ export function AppRouter() {
       <Route path="/admin/pos/terminales" element={<TerminalesPosPage />} />
       <Route path="/admin/pos/productos" element={<ProductosPosPage />} />
       <Route path="/admin/pos/cortes" element={<CortesPosPage />} />
-      <Route path="/sucursales" element={<ConcentradoSucursalesPage />} />
+      <Route path="/configuracion" element={<ConfiguracionPage />} />
+      <Route path="/configuracion/sucursales" element={<SucursalesCatalogoPage />} />
+      {/* El Concentrado de necesidades se retiró; su catálogo de sucursales vive en Configuración. */}
+      <Route path="/sucursales" element={<Navigate to="/configuracion/sucursales" replace />} />
       <Route path="/sucursales/stock-objetivo" element={<StockObjetivoSucursalPage />} />
       <Route path="/sucursales/horarios" element={<HorariosPage />} />
       <Route path="/sucursales/propuesta-abastecimiento" element={<PropuestaAbastecimientoPage />} />

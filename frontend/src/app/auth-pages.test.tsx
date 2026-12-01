@@ -95,7 +95,10 @@ describe('rutas autenticadas', () => {
     await renderRoute('/produccion');
     expect([...container.querySelectorAll('nav[aria-label="Secciones"] a')].map((link) => link.textContent)).toEqual(['Inicio', 'Producción2', 'Sucursales', 'Reparto']);
     const pestanas = container.querySelector('nav[aria-label="Pestañas de Producción"]')!;
-    expect([...pestanas.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Pedidos de tiendas', 'Abastecimiento aprobado', 'Pedidos anticipados2', 'YogurtBase', 'Inventario', 'Traspasos']);
+    expect([...pestanas.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Qué producir', 'Pedidos anticipados2', 'YogurtBase', 'Inventario', 'Traspasos']);
+    // El detalle por tienda ya no es pestaña: al abrirlo se marca «Qué producir».
+    expect(pestanas.querySelector('a[href="/produccion/que-producir"]')?.getAttribute('aria-current')).toBe('page');
+    expect(container.querySelector('nav[aria-label="Secciones"] a[href="/produccion/que-producir"]')?.textContent).toBe('Producción2');
     expect(container.querySelector('nav[aria-label="Secciones en el celular"] [aria-label="2 por confirmar"]')).toBeTruthy();
   });
 

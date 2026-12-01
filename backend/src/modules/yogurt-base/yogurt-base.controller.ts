@@ -11,7 +11,7 @@ export class YogurtBaseController {
   constructor(private readonly service: YogurtBaseService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Consultar lotes, base disponible, acondicionamientos y necesidades de sucursales de referencia' })
+  @ApiOperation({ summary: 'Consultar lotes, base disponible, acondicionamientos y el total de «Qué producir» del día como referencia' })
   list(@Query() query: YogurtBaseQueryDto) { return this.service.list(query.fecha); }
 
   @Post('lotes')

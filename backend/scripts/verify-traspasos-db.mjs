@@ -9,6 +9,9 @@ import { PrismaClient } from '@prisma/client';
 import { InventarioProduccionService } from '../dist/modules/inventario-produccion/inventario-produccion.service.js';
 import { TraspasosService } from '../dist/modules/traspasos/traspasos.service.js';
 import { YogurtBaseService } from '../dist/modules/yogurt-base/yogurt-base.service.js';
+import { QueProducirService } from '../dist/modules/que-producir/que-producir.service.js';
+import { ProduccionService } from '../dist/modules/produccion/produccion.service.js';
+import { AbastecimientoSucursalesService } from '../dist/modules/abastecimiento-sucursales/abastecimiento-sucursales.service.js';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/traspasos_produccion_test') {
@@ -25,7 +28,7 @@ const enSucursal = { latitud: 19.4327, longitud: -99.1332, precision: 8 };
 let ubicacionProduccionPrevia = null;
 const inventario = new InventarioProduccionService(prisma);
 const traspasos = new TraspasosService(prisma);
-const yogurt = new YogurtBaseService(prisma, { get: () => 'America/Mexico_City' });
+const yogurt = new YogurtBaseService(prisma, { get: () => 'America/Mexico_City' }, new QueProducirService(prisma, new ProduccionService(prisma, { get: () => 'America/Mexico_City' }), new AbastecimientoSucursalesService(prisma, { get: () => 'America/Mexico_City' }), { get: () => 'America/Mexico_City' }));
 
 async function expectReject(promise, pattern, label) {
   try { await promise; } catch (error) {

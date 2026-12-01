@@ -12,7 +12,7 @@ let root: Root;
 let calls: Array<{ url: string; init?: RequestInit }>;
 let apiFetchMock: ReturnType<typeof vi.fn>;
 const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } });
-const empty = { fecha: '2026-11-06', timezone: 'America/Mexico_City', reglasPendientes: [], lotes: [], resumen: { litrosBaseDisponibles: 0, litrosBaseProcesados: 0, litrosAcondicionadosObtenidos: 0 }, saboresDestino: [{ id: 1, nombre: 'Fresa' }], necesidadesSucursalReferencia: [] };
+const empty = { fecha: '2026-11-06', timezone: 'America/Mexico_City', reglasPendientes: [], lotes: [], resumen: { litrosBaseDisponibles: 0, litrosBaseProcesados: 0, litrosAcondicionadosObtenidos: 0 }, saboresDestino: [{ id: 1, nombre: 'Fresa' }], referenciaQueProducir: { totalLitros: '23.75', totalPorSabor: [{ saborId: 1, sabor: 'Nuez', totalLitros: '23.75' }] } };
 const flush = async () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
 beforeEach(() => {
@@ -49,7 +49,9 @@ describe('YogurtBasePage', () => {
     await flush();
     expect(container.textContent).toContain('YogurtBase es distinto del sabor Natural');
     expect(container.textContent).toContain('Alertas y reglas pendientes');
-    expect(container.textContent).toContain('Necesidades confirmadas de sucursales');
+    expect(container.textContent).toContain('Qué producir este día · solo referencia');
+    expect(container.textContent).toContain('Total: 23.75 L');
+    expect(container.querySelector('a[href^="/produccion/que-producir?fecha="]')).toBeTruthy();
     const form = container.querySelector('form')!;
     const inputs = [...form.querySelectorAll('input')];
     for (const [input, value] of [[inputs[1], '2'], [inputs[2], '1'], [inputs[3], '0'], [inputs[4], '23']] as const) {

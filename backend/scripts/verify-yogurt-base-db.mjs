@@ -2,6 +2,9 @@ import { PrismaClient } from '@prisma/client';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { YogurtBaseService } from '../dist/modules/yogurt-base/yogurt-base.service.js';
+import { QueProducirService } from '../dist/modules/que-producir/que-producir.service.js';
+import { ProduccionService } from '../dist/modules/produccion/produccion.service.js';
+import { AbastecimientoSucursalesService } from '../dist/modules/abastecimiento-sucursales/abastecimiento-sucursales.service.js';
 
 /* global process, URL, console */
 
@@ -21,7 +24,7 @@ try {
   await prisma.$connect();
   const sabor = await prisma.sabor.create({ data: { nombre: `DB ${suffix}` } });
   saborId = sabor.id;
-  const service = new YogurtBaseService(prisma, { get: () => 'America/Mexico_City' });
+  const service = new YogurtBaseService(prisma, { get: () => 'America/Mexico_City' }, new QueProducirService(prisma, new ProduccionService(prisma, { get: () => 'America/Mexico_City' }), new AbastecimientoSucursalesService(prisma, { get: () => 'America/Mexico_City' }), { get: () => 'America/Mexico_City' }));
   const lot = await prisma.loteYogurtBase.create({ data: { fechaElaboracion: new Date('2100-01-01'), cubetas10L: 1, cubetas6L: 1, cubetas4L: 1, litrosReales: '20.000' } });
   lotId = lot.id;
 

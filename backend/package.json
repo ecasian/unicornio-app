@@ -27,6 +27,7 @@
     "verify:sucursales-db": "prisma generate && npm run build && node scripts/verify-sucursales-db.mjs",
     "verify:stock-objetivo-sucursales-db": "prisma generate && npm run build && node scripts/verify-stock-objetivo-sucursales-db.mjs",
     "verify:tablero-db": "prisma generate && npm run build && node scripts/verify-tablero-db.mjs",
+    "verify:que-producir-db": "prisma generate && npm run build && node scripts/verify-que-producir-db.mjs",
     "verify:propuesta-abastecimiento-db": "prisma generate && npm run build && node scripts/verify-propuesta-abastecimiento-db.mjs",
     "verify:abastecimiento-sucursales-db": "prisma generate && npm run build && node scripts/verify-abastecimiento-sucursales-db.mjs",
     "verify:traspasos-db": "prisma generate && npm run build && node scripts/verify-traspasos-db.mjs",

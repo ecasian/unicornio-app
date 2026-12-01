@@ -104,7 +104,7 @@ try {
   // 3) Traspaso recibido en la tablet: a la sucursal solo se le acredita lo recibido.
   await produccion.registrarConteo({ detalles: [{ saborId: fresa.id, litros: '100' }, { saborId: nuez.id, litros: '100' }] }, admin);
   const traspaso = await traspasos.enviar({ sucursalId: sucursal.id, detalles: [{ saborId: fresa.id, formato: 'CUBETA_10', cantidad: 1 }, { saborId: nuez.id, formato: 'LITRO', cantidad: 3 }] }, admin);
-  await traspasos.recibir(traspaso.id, { detalles: [{ saborId: fresa.id, formato: 'CUBETA_10', cantidadRecibida: 1 }, { saborId: nuez.id, formato: 'LITRO', cantidadRecibida: 2 }] }, cajera, sucursal.id);
+  await traspasos.recibir(traspaso.id, { nota: 'Falta un litro de nuez', detalles: [{ saborId: fresa.id, formato: 'CUBETA_10', cantidadRecibida: 1 }, { saborId: nuez.id, formato: 'LITRO', cantidadRecibida: 2 }] }, cajera, sucursal.id);
   assert.deepEqual((await movs({ traspasoId: traspaso.id })).map((m) => [m.saborId, m.litros.toFixed(3)]), [[fresa.id, '10.000'], [nuez.id, '2.000']]);
 
   // 4) Ventas con internet: descuentan en la misma transacción; el cereal no descuenta yogurt.

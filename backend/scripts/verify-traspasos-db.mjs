@@ -140,14 +140,18 @@ try {
 
   // Pérdida: la diferencia queda registrada sin regresar a producción.
   const perdido = await traspasos.enviar({ ubicacion: enProduccion, sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidad: 2 }] }, operador);
-  await traspasos.recibir(perdido.id, { detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada, colibri.id);
+  // Con diferencia la nota es obligatoria (3 a 500 caracteres) y sin ella no se recibe nada.
+  await expectReject(traspasos.recibir(perdido.id, { detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada, colibri.id), /explica la diferencia/, 'Diferencia sin nota');
+  await expectReject(traspasos.recibir(perdido.id, { nota: '  ok ', detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada, colibri.id), /explica la diferencia/, 'Diferencia con nota muy corta');
+  assert.equal((await prisma.traspasoSucursal.findUniqueOrThrow({ where: { id: perdido.id } })).estado, 'ENVIADO', 'Sin nota el traspaso sigue en camino');
+  await traspasos.recibir(perdido.id, { nota: 'Falta un litro', detalles: [{ saborId: fresa.id, formato: 'LITRO', cantidadRecibida: 1 }] }, empleada, colibri.id);
   await traspasos.resolver(perdido.id, { resolucion: 'PERDIDA', nota: 'Se derramó en el camino' }, admin);
   assert.equal(await saldo(fresa.id), '20');
   assert.equal(await prisma.movimientoInventarioProduccion.count({ where: { traspasoId: perdido.id, tipo: 'AJUSTE_TRASPASO' } }), 0);
 
   // Recibido de más con ajuste: se descuenta de producción lo que salió de más.
   const demas = await traspasos.enviar({ ubicacion: enProduccion, sucursalId: colibri.id, detalles: [{ saborId: fresa.id, formato: 'CUBETA_4', cantidad: 1 }] }, operador);
-  await traspasos.recibir(demas.id, { detalles: [{ saborId: fresa.id, formato: 'CUBETA_4', cantidadRecibida: 2 }] }, empleada, colibri.id);
+  await traspasos.recibir(demas.id, { nota: 'Llegaron dos cubetas', detalles: [{ saborId: fresa.id, formato: 'CUBETA_4', cantidadRecibida: 2 }] }, empleada, colibri.id);
   await traspasos.resolver(demas.id, { resolucion: 'AJUSTAR_PRODUCCION', nota: 'Se cargó una cubeta extra' }, admin);
   assert.equal(await saldo(fresa.id), '12');
 
@@ -188,6 +192,25 @@ try {
   const final = await prisma.traspasoSucursal.findUniqueOrThrow({ where: { id: disputado.id } });
   assert.equal(await saldo(fresa.id), final.estado === 'CANCELADO' ? '2' : '1');
 
+  // Historial de la tablet: solo la sucursal de la terminal, todos los estados, turno de recepción por horario.
+  await prisma.horarioTurnoSucursal.createMany({ data: [
+    { sucursalId: colibri.id, turno: 'MATUTINO', inicioMinutos: 0, finMinutos: 1 },
+    { sucursalId: colibri.id, turno: 'VESPERTINO', inicioMinutos: 1, finMinutos: 1440 },
+  ] });
+  const historial = await traspasos.historialDeSucursal(colibri.id);
+  const todosDeColibri = await prisma.traspasoSucursal.findMany({ where: { sucursalId: colibri.id }, select: { id: true } });
+  assert.deepEqual(new Set(historial.traspasos.map(({ id }) => id)), new Set(todosDeColibri.map(({ id }) => id)), 'El historial trae todos los traspasos de la sucursal de hoy');
+  assert.ok(historial.traspasos.some(({ estado }) => estado === 'CANCELADO') && historial.traspasos.some(({ estado }) => estado === 'RESUELTO'), 'Incluye cancelados y resueltos');
+  const recibidoHoy = historial.traspasos.find(({ id }) => id === perdido.id);
+  assert.deepEqual(recibidoHoy.recepcion, { fecha: historial.hasta, turno: 'VESPERTINO' }, 'Turno de recepción según el horario de la sucursal');
+  assert.equal(recibidoHoy.notaRecepcion, 'Falta un litro');
+  assert.equal(historial.traspasos.find(({ estado }) => estado === 'CANCELADO').recepcion, null, 'Sin recepción no hay turno');
+  assert.equal(JSON.stringify(historial).includes('saldo'), false, 'El historial no expone saldos de inventario');
+  assert.equal((await traspasos.historialDeSucursal(colibri.id + 100000).catch((error) => error)).status, 404, 'Otra sucursal inexistente');
+  await expectReject(traspasos.historialDeSucursal(colibri.id, '2026-01-01', '2026-03-01'), /máximo 31 días/, 'Rango de más de 31 días');
+  await expectReject(traspasos.historialDeSucursal(colibri.id, '2026-03-02', '2026-03-01'), /anterior o igual/, 'Rango invertido');
+  assert.deepEqual((await traspasos.historialDeSucursal(colibri.id, '2000-01-01', '2000-01-31')).traspasos, [], 'Rango sin traspasos');
+
   // Restricciones de PostgreSQL.
   await expectReject(prisma.traspasoSucursal.update({ where: { id: exacto.id }, data: { estado: 'RESUELTO' } }), /Transición de traspaso no permitida/, 'Recibido a resuelto');
   await expectReject(prisma.traspasoSucursal.update({ where: { id: exacto.id }, data: { estado: 'ENVIADO', recibidoPorId: null, recibidoAt: null } }), /Transición de traspaso no permitida/, 'Reabrir recibido');
@@ -206,6 +229,7 @@ try {
   await prisma.conteoProduccion.deleteMany({ where: { actorUsuarioId: { in: created.usuarios } } });
   await prisma.detalleTraspaso.deleteMany({ where: { traspasoId: { in: traspasoIds } } });
   await prisma.traspasoSucursal.deleteMany({ where: { id: { in: traspasoIds } } });
+  await prisma.horarioTurnoSucursal.deleteMany({ where: { sucursalId: { in: created.sucursales } } });
   await prisma.acondicionamientoYogurtBase.deleteMany({ where: { loteId: { in: created.lotes } } });
   await prisma.loteYogurtBase.deleteMany({ where: { id: { in: created.lotes } } });
   await prisma.sucursal.deleteMany({ where: { id: { in: created.sucursales } } });

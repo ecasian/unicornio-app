@@ -13,7 +13,7 @@ import { PosPedidosService } from './pos-pedidos.service.js';
 import { PosTerminalGuard } from './pos-terminal.guard.js';
 import type { PosRequest } from './pos-terminal.guard.js';
 import { TraspasosService } from '../traspasos/traspasos.service.js';
-import { RecibirTraspasoDto } from '../traspasos/dto.js';
+import { HistorialTraspasosQuery, RecibirTraspasoDto } from '../traspasos/dto.js';
 
 /**
  * API de la tablet de caja. Se autentica con `Authorization: Bearer <token de terminal>`
@@ -98,6 +98,13 @@ export class PosTerminalController {
   @ApiOperation({ summary: 'Traspasos de producción en camino a la sucursal de la terminal' })
   traspasosPendientes(@Req() request: PosRequest) {
     return this.traspasos.pendientesDeSucursal(request.posTerminal!.sucursal.id);
+  }
+
+  @Get('traspasos/historial')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Historial de traspasos de la sucursal de la terminal, con fecha y turno de recepción (sin saldos)' })
+  historialTraspasos(@Query() query: HistorialTraspasosQuery, @Req() request: PosRequest) {
+    return this.traspasos.historialDeSucursal(request.posTerminal!.sucursal.id, query.desde, query.hasta);
   }
 
   @Post('traspasos/:id/recepcion')

@@ -88,8 +88,18 @@ describe('Inventario de producción y traspasos UX', () => {
     await act(async () => setValue(container.querySelector('select[aria-label="Sabor de la línea 2"]') as HTMLSelectElement, '2'));
     await act(async () => setValue(container.querySelector('select[aria-label="Formato de la línea 2"]') as HTMLSelectElement, 'LITRO'));
     expect(container.textContent).toContain('Total: 21 L');
+    // La nota es opcional: su campo solo aparece al marcar la casilla, y al desmarcarla se descarta.
+    expect(container.querySelector('input[maxlength="500"]')).toBeNull();
+    const casilla = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.parentElement?.textContent?.includes('Agregar nota para la sucursal'))!;
+    await act(async () => casilla.click());
+    await act(async () => setValue(container.querySelector('input[maxlength="500"]') as HTMLInputElement, 'Va la fresa del martes'));
+    await act(async () => casilla.click());
+    expect(container.querySelector('input[maxlength="500"]')).toBeNull();
+    await act(async () => casilla.click());
+    expect((container.querySelector('input[maxlength="500"]') as HTMLInputElement).value).toBe('');
+    await act(async () => setValue(container.querySelector('input[maxlength="500"]') as HTMLInputElement, 'Va la fresa del martes'));
     await act(async () => button('Enviar traspaso')!.click()); await flush();
-    expect(body('/traspasos')).toEqual({ sucursalId: 4, ubicacion: UBICACION_PRUEBA, detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidad: 2 }, { saborId: 2, formato: 'LITRO', cantidad: 1 }] });
+    expect(body('/traspasos')).toEqual({ sucursalId: 4, nota: 'Va la fresa del martes', ubicacion: UBICACION_PRUEBA, detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidad: 2 }, { saborId: 2, formato: 'LITRO', cantidad: 1 }] });
     expect(container.textContent).toContain('Traspaso #9 enviado a Rincón del Colibrí');
     expect(button('Resolver diferencia')).toBeUndefined();
   });

@@ -283,10 +283,17 @@ entidades porque su resultado se calcula y no se persiste.
   fija el punto de partida.
 - `TraspasoSucursal` se arma por sabor y formato (`CUBETA_10`, `CUBETA_6`,
   `CUBETA_4`, `LITRO`). Al enviarlo se descuentan sus litros de producción; no
-  se envía más del saldo de cada sabor. La empleada lo recibe en
-  `/recepcion/:sucursalId` (QR de la hoja de la sucursal) registrando la
+  se envía más del saldo de cada sabor. La empleada lo recibe en la tablet de
+  la sucursal (`POST /api/pos/terminal/traspasos/:id/recepcion`) registrando la
   cantidad recibida de cada línea, incluso cero. Si todo coincide queda
-  `RECIBIDO`; si no, `CON_DIFERENCIA`.
+  `RECIBIDO`; si no, `CON_DIFERENCIA` y la nota de recepción es obligatoria
+  (3 a 500 caracteres).
+- La tablet consulta el historial de su sucursal
+  (`GET /api/pos/terminal/traspasos/historial?desde=&hasta=`, días locales,
+  máximo 31, por defecto los últimos 7): traspasos enviados o recibidos en el
+  rango, en todos los estados, con `recepcion: { fecha, turno }`. El turno se
+  deduce del horario vigente de la sucursal (antes del inicio del vespertino es
+  matutino); sin horario completo, `turno` es nulo. No incluye saldos.
 - Solo `ADMIN_GENERAL` (`traspasos:resolve`) resuelve una diferencia, con nota
   obligatoria: `AJUSTAR_PRODUCCION` regresa a producción lo no recibido (o
   descuenta lo recibido de más) y `PERDIDA` deja la diferencia registrada sin

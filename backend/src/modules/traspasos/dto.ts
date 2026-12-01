@@ -1,7 +1,7 @@
 import { Type } from 'class-transformer';
 import { EstadoTraspaso, FormatoTraspaso, ResolucionTraspaso } from '@prisma/client';
 import { UbicacionDto } from '../presencia/presencia.js';
-import { ArrayMaxSize, IsArray, IsEnum, IsInt, IsOptional, IsPositive, IsString, Length, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEnum, IsInt, IsOptional, IsPositive, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
 
 export class DetalleEnvioTraspasoDto {
   @Type(() => Number) @IsInt() @IsPositive() saborId!: number;
@@ -24,6 +24,12 @@ export class DetalleRecepcionTraspasoDto {
   @Type(() => Number) @IsInt() @IsPositive() saborId!: number;
   @IsEnum(FormatoTraspaso) formato!: FormatoTraspaso;
   @Type(() => Number) @IsInt() @Min(0) @Max(999) cantidadRecibida!: number;
+}
+
+/** Rango de días locales del historial de traspasos en la tablet (máximo 31; por defecto los últimos 7). */
+export class HistorialTraspasosQuery {
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) desde?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) hasta?: string;
 }
 
 export class RecibirTraspasoDto {

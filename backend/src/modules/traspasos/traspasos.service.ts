@@ -1,11 +1,13 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { EstadoTraspaso, FormatoTraspaso, Prisma, ResolucionTraspaso, TipoMovimientoProduccion } from '@prisma/client';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { EstadoTraspaso, FormatoTraspaso, Prisma, ResolucionTraspaso, TipoMovimientoProduccion, TurnoInventarioSucursal } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { LITROS_POR_FORMATO, NOMBRE_FORMATO, litrosDeLinea, lockInventarioProduccion, saldosProduccion } from '../inventario-produccion/inventario-produccion.ledger.js';
 import { registrarTraspasoRecibido } from '../inventario-sucursales/inventario-vivo.ledger.js';
 import { verificarPresencia } from '../presencia/presencia.js';
+import { DEFAULT_BUSINESS_TIMEZONE, businessCalendarDaysBetween, resolveBusinessDate } from '../produccion/business-date.js';
 import { CancelarTraspasoDto, EnviarTraspasoDto, RecibirTraspasoDto, ResolverTraspasoDto, TraspasosQueryDto } from './dto.js';
 
 const persona = { select: { id: true, nombre: true } } as const;
@@ -25,10 +27,31 @@ type TraspasoCompleto = Prisma.TraspasoSucursalGetPayload<{ include: typeof tras
 
 const clave = (saborId: number, formato: FormatoTraspaso) => `${saborId}:${formato}`;
 const notaLimpia = (nota?: string) => (nota?.trim() ? nota.trim() : null);
+const DIAS_MAXIMOS_HISTORIAL = 31;
+const sumarDias = (fecha: string, dias: number) => {
+  const [y, m, d] = fecha.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + dias)).toISOString().slice(0, 10);
+};
+
+/**
+ * Turno de sucursal en que se recibió un traspaso, según el horario vigente de la sucursal: antes del inicio
+ * del vespertino es matutino; desde ahí, vespertino. Sin horario configurado no hay turno.
+ */
+export function turnoDeRecepcion(horarios: { turno: TurnoInventarioSucursal; inicioMinutos: number }[], recibidoAt: Date, timezone: string) {
+  const dia = resolveBusinessDate(undefined, timezone, recibidoAt, 'today');
+  const vespertino = horarios.find((h) => h.turno === TurnoInventarioSucursal.VESPERTINO);
+  if (!vespertino || !horarios.some((h) => h.turno === TurnoInventarioSucursal.MATUTINO)) return { fecha: dia.fecha, turno: null };
+  const minuto = (recibidoAt.getTime() - dia.start.getTime()) / 60_000;
+  return { fecha: dia.fecha, turno: minuto < vespertino.inicioMinutos ? TurnoInventarioSucursal.MATUTINO : TurnoInventarioSucursal.VESPERTINO };
+}
 
 @Injectable()
 export class TraspasosService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly timezone: string;
+
+  constructor(private readonly prisma: PrismaService, @Optional() config?: ConfigService) {
+    this.timezone = config?.get<string>('BUSINESS_TIMEZONE')?.trim() || DEFAULT_BUSINESS_TIMEZONE;
+  }
 
   async listar(query: TraspasosQueryDto) {
     const traspasos = await this.prisma.traspasoSucursal.findMany({
@@ -46,6 +69,37 @@ export class TraspasosService {
       where: { sucursalId, estado: EstadoTraspaso.ENVIADO }, include: traspasoInclude, orderBy: { id: 'asc' },
     });
     return { sucursal: { id: sucursal.id, nombre: sucursal.nombre }, traspasos: traspasos.map((item) => this.serialize(item)) };
+  }
+
+  /**
+   * Historial de traspasos de una sucursal para su tablet (todos los estados), con la fecha y el turno en que
+   * se recibió cada uno. Sin saldos de inventario. Rango por días locales, máximo 31; por defecto, los últimos 7.
+   */
+  async historialDeSucursal(sucursalId: number, desde?: string, hasta?: string) {
+    let fin;
+    let inicio;
+    try {
+      fin = resolveBusinessDate(hasta, this.timezone, new Date(), 'today');
+      inicio = resolveBusinessDate(desde ?? sumarDias(fin.fecha, -6), this.timezone);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : 'Fecha inválida');
+    }
+    const dias = businessCalendarDaysBetween(inicio.fecha, fin.fecha);
+    if (dias < 0) throw new BadRequestException('La fecha inicial debe ser anterior o igual a la final');
+    if (dias >= DIAS_MAXIMOS_HISTORIAL) throw new BadRequestException(`Consulta como máximo ${DIAS_MAXIMOS_HISTORIAL} días`);
+    const sucursal = await this.prisma.sucursal.findUnique({ where: { id: sucursalId }, select: { id: true, nombre: true, activo: true } });
+    if (!sucursal?.activo) throw new NotFoundException('Sucursal activa no encontrada');
+    const ventana = { gte: inicio.start, lt: fin.end };
+    const [traspasos, horarios] = await Promise.all([
+      this.prisma.traspasoSucursal.findMany({
+        where: { sucursalId, OR: [{ enviadoAt: ventana }, { recibidoAt: ventana }] }, include: traspasoInclude, orderBy: { enviadoAt: 'desc' },
+      }),
+      this.prisma.horarioTurnoSucursal.findMany({ where: { sucursalId }, select: { turno: true, inicioMinutos: true } }),
+    ]);
+    return {
+      sucursal: { id: sucursal.id, nombre: sucursal.nombre }, desde: inicio.fecha, hasta: fin.fecha, timezone: this.timezone,
+      traspasos: traspasos.map((item) => ({ ...this.serialize(item), recepcion: item.recibidoAt ? turnoDeRecepcion(horarios, item.recibidoAt, this.timezone) : null })),
+    };
   }
 
   /** Envía un traspaso: descuenta de producción los litros de cada sabor; no permite enviar más del saldo. */
@@ -114,11 +168,15 @@ export class TraspasosService {
         || traspaso.detalles.some((linea) => !recibidas.has(clave(linea.saborId, linea.formato)))) {
         throw new BadRequestException('Registra la cantidad recibida de cada línea del traspaso, incluso cero');
       }
-      let conDiferencia = false;
+      const conDiferencia = traspaso.detalles.some((linea) => recibidas.get(clave(linea.saborId, linea.formato)) !== linea.cantidadEnviada);
+      // Si no coincide con lo enviado, la nota es obligatoria: es lo que necesita el administrador para resolver.
+      const notaRecepcion = notaLimpia(data.nota);
+      if (conDiferencia && (notaRecepcion?.length ?? 0) < 3) {
+        throw new BadRequestException('Lo recibido no coincide con lo enviado: explica la diferencia en la nota (3 a 500 caracteres)');
+      }
       const litrosRecibidos = new Map<number, Prisma.Decimal>();
       for (const linea of traspaso.detalles) {
         const cantidadRecibida = recibidas.get(clave(linea.saborId, linea.formato))!;
-        if (cantidadRecibida !== linea.cantidadEnviada) conDiferencia = true;
         litrosRecibidos.set(linea.saborId, (litrosRecibidos.get(linea.saborId) ?? new Prisma.Decimal(0)).plus(litrosDeLinea(linea.formato, cantidadRecibida)));
         await tx.detalleTraspaso.update({
           where: { traspasoId_saborId_formato: { traspasoId: id, saborId: linea.saborId, formato: linea.formato } }, data: { cantidadRecibida },
@@ -127,7 +185,7 @@ export class TraspasosService {
       const recibidoAt = new Date();
       await tx.traspasoSucursal.update({ where: { id }, data: {
         estado: conDiferencia ? EstadoTraspaso.CON_DIFERENCIA : EstadoTraspaso.RECIBIDO,
-        recibidoPorId: actor.id, recibidoAt, notaRecepcion: notaLimpia(data.nota),
+        recibidoPorId: actor.id, recibidoAt, notaRecepcion,
       } });
       // Los pedidos que viajaban en el traspaso quedan en la sucursal para entregarse (salvo los que el cliente canceló).
       await tx.pedidoAnticipado.updateMany({ where: { traspasoId: id, estado: 'EN_CAMINO' }, data: { estado: 'EN_SUCURSAL' } });

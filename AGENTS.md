@@ -90,7 +90,8 @@ Unicornio tiene cinco sucursales propias.
 Los dueños autorizaron el módulo de sucursales: catálogo, stock objetivo,
 horarios de turno, conteos de inventario de apertura y cierre en la tablet de la
 sucursal (fase 6 del POS), propuestas de abastecimiento, traspasos de producción a
-sucursal recibidos en la tablet, inventario de yogurt en tiempo real (fase 5 del
+sucursal recibidos en la tablet, historial de traspasos de la sucursal en la tablet (sin saldos de
+inventario), inventario de yogurt en tiempo real (fase 5 del
 POS) y pedidos anticipados (fase 7 del POS). Cualquier funcionalidad nueva de sucursal fuera de esa lista requiere
 autorización explícita.
 
@@ -111,7 +112,14 @@ se descuenta de producción; no se envía más de lo que hay. La empleada de tur
 lo recibe en la tablet de la sucursal con su PIN y registra la cantidad realmente
 recibida (requiere internet), cuando quiera; mientras haya traspasos en camino la
 tablet muestra "Tienes un traspaso por aceptar" (sin bloquear la caja); a la
-sucursal solo se le acredita lo recibido. Si difiere de lo enviado, el traspaso
+sucursal solo se le acredita lo recibido. La nota es opcional (en el ERP y en la
+tablet aparece al marcar «Agregar nota»), salvo que lo recibido difiera de lo enviado:
+entonces el servidor exige una nota de 3 a 500 caracteres. La tablet consulta el
+historial de traspasos de su sucursal (`GET /api/pos/terminal/traspasos/historial`,
+máximo 31 días, 7 por defecto) en todos sus estados, con quién envió y recibió, la
+fecha y el turno de recepción (según el horario vigente de la sucursal) y un filtro
+«solo los míos»; nunca muestra saldos ni conteos esperados, para no romper el conteo a
+ciegas. Si difiere de lo enviado, el traspaso
 queda con diferencia pendiente y solo `ADMIN_GENERAL` lo resuelve con una nota:
 ajustando producción a lo recibido o registrando la diferencia como pérdida.
 Un traspaso solo se cancela mientras está en camino (no recibido), con motivo

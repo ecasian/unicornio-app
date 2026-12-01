@@ -28,6 +28,8 @@ export function TraspasosPage() {
   const [sucursalId, setSucursalId] = useState<number | ''>('');
   const [lineas, setLineas] = useState<Linea[]>([lineaNueva()]);
   const [nota, setNota] = useState('');
+  // La nota es opcional: el campo solo aparece al marcar la casilla.
+  const [conNota, setConNota] = useState(false);
   const [notice, setNotice] = useState('');
   const [pedidoIds, setPedidoIds] = useState<number[]>([]);
   const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
@@ -57,7 +59,7 @@ export function TraspasosPage() {
     }),
     onSuccess: (traspaso) => {
       setNotice(`Traspaso #${traspaso.id} enviado a ${traspaso.sucursal.nombre}: ${traspaso.litrosEnviados} L. Se descontó de producción y queda en camino hasta que la sucursal lo reciba.`);
-      setLineas([lineaNueva()]); setNota(''); setPedidoIds([]);
+      setLineas([lineaNueva()]); setNota(''); setConNota(false); setPedidoIds([]);
       void client.invalidateQueries({ queryKey: ['pedidos-anticipados'] });
       void client.invalidateQueries({ queryKey: ['traspasos'] });
       void client.invalidateQueries({ queryKey: ['inventario-produccion'] });
@@ -109,9 +111,13 @@ export function TraspasosPage() {
           #{p.id} · entrega {p.fechaEntrega} · {p.clienteNombre} · {p.detalles.map((d) => `${d.cantidad} × ${d.producto}${d.sabor ? ` ${d.sabor}` : ''}`).join(', ')}
         </label>)}
       </fieldset>}
-      <label className="grid gap-1 text-sm">Nota para la sucursal (opcional)
-        <input value={nota} maxLength={500} onChange={(event) => setNota(event.currentTarget.value)} className="min-h-11 rounded border px-3" />
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" className="size-5" checked={conNota} onChange={(event) => { const marcado = event.currentTarget.checked; setConNota(marcado); if (!marcado) setNota(''); }} />
+        Agregar nota para la sucursal
       </label>
+      {conNota && <label className="grid gap-1 text-sm">Nota para la sucursal
+        <input value={nota} maxLength={500} autoFocus onChange={(event) => setNota(event.currentTarget.value)} className="min-h-11 rounded border px-3" />
+      </label>}
       {duplicadas && <p className="text-sm text-amber-900">Hay dos líneas con el mismo sabor y formato; súmalas en una sola.</p>}
       {excedidos.length > 0 && <p className="text-sm text-red-800">No alcanza el inventario de producción para: {excedidos.map(([saborId, litros]) => `${sabores.find((item) => item.saborId === saborId)?.sabor} (se envían ${litros} L, hay ${saldo(saborId)} L)`).join('; ')}.</p>}
       <div className="flex flex-wrap items-center gap-3">

@@ -30,8 +30,15 @@ try {
   const carranza = await prisma.sucursal.create({ data: { nombre: 'Carranza' } });
   const sinCaja = await prisma.sucursal.create({ data: { nombre: 'Sin caja' } });
   await prisma.sucursal.create({ data: { nombre: 'Inactiva', activo: false } });
-  const tColibri = await prisma.terminalPos.create({ data: { sucursalId: colibri.id, nombre: 'Caja Colibrí' } });
-  const tCarranza = await prisma.terminalPos.create({ data: { sucursalId: carranza.id, nombre: 'Caja Carranza' } });
+  // Caja vigente = emparejada (con token) y no revocada.
+  const caja = (sucursalId, nombre, extra = {}) => prisma.terminalPos.create({ data: { sucursalId, nombre, tokenHash: randomUUID(), emparejadaAt: new Date(), ...extra } });
+  const tColibri = await caja(colibri.id, 'Caja Colibrí');
+  const tCarranza = await caja(carranza.id, 'Caja Carranza');
+  // Sucursales sin caja vigente: no compiten por «menos venta» aunque tengan un registro de terminal.
+  const revocada = await prisma.sucursal.create({ data: { nombre: 'Con caja revocada' } });
+  await caja(revocada.id, 'Caja revocada', { revocadaAt: new Date(), tokenHash: null, emparejadaAt: null }); // revocar borra el token
+  const sinEmparejar = await prisma.sucursal.create({ data: { nombre: 'Con caja sin emparejar' } });
+  await caja(sinEmparejar.id, 'Caja sin emparejar', { tokenHash: null, emparejadaAt: null, codigoHash: randomUUID(), codigoVenceAt: new Date(Date.now() + 900_000) });
   const usuario = (nombre) => prisma.usuarioInterno.create({ data: { nombre, username: `tablero-${randomUUID().slice(0, 8)}`, passwordHash: 'x' } });
   const [ana, rosa, duena] = [await usuario('Ana'), await usuario('Rosa'), await usuario('Dueña')];
   const litro = await prisma.productoPos.create({ data: { nombre: 'Litro', categoria: 'LITRO', requiereSabor: true, precioBase: 100, litrosYogurt: '1' } });
@@ -88,7 +95,9 @@ try {
   assert.equal(r.ventaTotal, '400.00'); assert.equal(r.ventas, 2);
   assert.deepEqual(r.sucursalMasVenta, { id: colibri.id, nombre: 'Colibrí', valor: '300.00' });
   assert.deepEqual(r.sucursalMenosVenta, { id: carranza.id, nombre: 'Carranza', valor: '100.00' });
-  assert.equal([r.sucursalMasVenta, r.sucursalMenosVenta].some((s) => s.id === sinCaja.id), false, 'Una sucursal sin caja no compite');
+  for (const excluida of [sinCaja, revocada, sinEmparejar]) {
+    assert.equal([r.sucursalMasVenta, r.sucursalMenosVenta].some((s) => s.id === excluida.id), false, `${excluida.nombre} no compite`);
+  }
   assert.deepEqual(r.cajeraMasVenta, { id: ana.id, nombre: 'Ana', valor: '300.00' });
   // Nuez 2 L; Fresa 0.5 (mitad) + 0.58 (2 vasos) = 1.08 L; Ciruela 0.5 L (la cancelada no cuenta).
   assert.deepEqual(r.saborMasVendido, { id: nuez.id, nombre: 'Nuez', valor: '2.0' });

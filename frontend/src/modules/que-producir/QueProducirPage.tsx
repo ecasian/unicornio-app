@@ -30,7 +30,7 @@ export function QueProducirPage() {
   return <section className="mx-auto max-w-6xl space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-semibold">Qué producir</h1>
+        <h1 className="text-2xl font-semibold">¿Qué producir?</h1>
         {datos && <p className="mt-1 text-slate-600 first-letter:uppercase">{fechaLarga(datos.fecha)}</p>}
       </div>
       <label className="grid gap-1 text-sm font-medium">Día de producción

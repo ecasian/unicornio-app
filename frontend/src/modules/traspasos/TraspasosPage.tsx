@@ -86,19 +86,19 @@ export function TraspasosPage() {
       </label>
       <ul className="space-y-3">
         {lineas.map((linea, index) => <li key={linea.key} className="grid gap-2 rounded border p-3 sm:grid-cols-[minmax(0,1fr)_10rem_6rem_auto] sm:items-end">
-          <label className="grid gap-1 text-sm">Sabor
-            <select aria-label={`Sabor de la línea ${index + 1}`} value={linea.saborId} onChange={(event) => update(linea.key, { saborId: event.currentTarget.value ? Number(event.currentTarget.value) : '' })} className="min-h-11 rounded border px-3">
+          <label className="grid min-w-0 gap-1 text-sm">Sabor
+            <select aria-label={`Sabor de la línea ${index + 1}`} value={linea.saborId} onChange={(event) => update(linea.key, { saborId: event.currentTarget.value ? Number(event.currentTarget.value) : '' })} className="min-h-11 w-full min-w-0 rounded border px-3">
               <option value="">Seleccionar sabor</option>
               {sabores.map((item) => <option key={item.saborId} value={item.saborId}>{item.sabor} · hay {item.litros} L</option>)}
             </select>
           </label>
-          <label className="grid gap-1 text-sm">Formato
-            <select aria-label={`Formato de la línea ${index + 1}`} value={linea.formato} onChange={(event) => update(linea.key, { formato: event.currentTarget.value as FormatoTraspaso })} className="min-h-11 rounded border px-3">
+          <label className="grid min-w-0 gap-1 text-sm">Formato
+            <select aria-label={`Formato de la línea ${index + 1}`} value={linea.formato} onChange={(event) => update(linea.key, { formato: event.currentTarget.value as FormatoTraspaso })} className="min-h-11 w-full min-w-0 rounded border px-3">
               {FORMATOS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </label>
-          <label className="grid gap-1 text-sm">Cantidad
-            <input aria-label={`Cantidad de la línea ${index + 1}`} inputMode="numeric" value={linea.cantidad} onChange={(event) => update(linea.key, { cantidad: event.currentTarget.value.trim() })} className="min-h-11 rounded border px-3" />
+          <label className="grid min-w-0 gap-1 text-sm">Cantidad
+            <input aria-label={`Cantidad de la línea ${index + 1}`} inputMode="numeric" value={linea.cantidad} onChange={(event) => update(linea.key, { cantidad: event.currentTarget.value.trim() })} className="min-h-11 w-full min-w-0 rounded border px-3" />
           </label>
           {(lineas.length > 1 || pedidoIds.length > 0) && <button type="button" onClick={() => setLineas((current) => current.filter((item) => item.key !== linea.key))} className="min-h-11 rounded px-3 text-red-800 underline">Quitar</button>}
         </li>)}

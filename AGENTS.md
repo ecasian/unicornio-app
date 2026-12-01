@@ -355,6 +355,19 @@ derivan de los mismos pedidos y usan `cantidadSolicitada`. La vista no edita,
 crea ni envía pedidos. Esta vista no incluye producción vespertina ni
 sucursales.
 
+`/produccion/que-producir` (`GET /api/produccion/que-producir`, permiso
+`produccion:read`) es la consulta de solo lectura del día de producción P (hoy por
+defecto): pedidos vigentes de tiendas visitadas el día P − 1 (la misma consulta de
+`/produccion`), abastecimiento aprobado de sucursales con fecha P y pedidos
+anticipados confirmados que se entregan el día P + 1. El total por sabor suma
+tiendas (envases de 1 L y ½ L por separado y en litros equivalentes) y sucursales;
+los pedidos anticipados van aparte, por producto, sin sumarse. Cada sección solo se
+incluye si la cuenta tiene su permiso de lectura (`abastecimiento:read`,
+`pedidos-anticipados:read`) y la vista avisa lo omitido. YogurtBase toma como
+referencia el total por sabor de ese día; no descuenta nada. El concentrado manual
+de necesidades de sucursal se retiró (sin pantalla ni rutas; sus tablas e historial
+se conservan).
+
 ## Historial administrativo de visitas
 
 `/admin/visitas` es una consulta de solo lectura basada exclusivamente en

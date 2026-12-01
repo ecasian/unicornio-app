@@ -6,7 +6,7 @@ import { ApiError } from '../shared/api/request';
 import { authApi, type AuthUser } from '../shared/api/auth';
 import { inicioApi, type Pendiente } from '../shared/api/inicio';
 import { pedidosAnticipadosApi } from '../shared/api/pedidos-anticipados';
-import { itemActual, pestanasDe, seccionesVisibles, tieneInicio, type SeccionId } from './navigation';
+import { itemActual, pestanaDe, pestanasDe, seccionesVisibles, tieneInicio, type SeccionId } from './navigation';
 import { TableroIndicadores } from './TableroIndicadores';
 
 const roleLabels: Record<string, string> = {
@@ -53,7 +53,7 @@ export function AuthenticatedLayout() {
 
 function routePermission(path: string): string | undefined {
   if (path === '/repartidor') return 'reparto:operate';
-  if (path === '/produccion' || path === '/produccion/base') return 'produccion:read';
+  if (path === '/produccion' || path === '/produccion/base' || path === '/produccion/que-producir') return 'produccion:read';
   if (path === '/produccion/abastecimiento-sucursales') return 'abastecimiento:read';
   if (path === '/produccion/inventario') return 'inventario-produccion:read';
   if (path === '/produccion/traspasos') return 'traspasos:read';
@@ -168,7 +168,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
         <div ref={barraPestanas} className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-2 sm:px-4">
           {actual?.seccion === 'configuracion' && <Link to="/configuracion" className={`shrink-0 whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm text-slate-300 hover:text-white ${focoClaro}`}>Configuración ›</Link>}
           {pestanas.map((item) => {
-            const isCurrent = actual?.to === item.to;
+            const isCurrent = actual ? pestanaDe(actual) === item.to : false;
             return <Link key={item.to} to={item.to} aria-current={isCurrent ? 'page' : undefined} className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm ${focoClaro} ${isCurrent ? 'border-fuchsia-400 font-semibold text-white' : 'border-transparent text-slate-300 hover:text-white'}`}>
               {item.label}{item.to === '/produccion/pedidos-anticipados' && <Contador valor={pedidosPendientes} />}
             </Link>;

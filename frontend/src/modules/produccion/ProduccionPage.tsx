@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { produccionApi } from '../../shared/api/produccion';
 
 const queryKey = (fecha?: string) => ['produccion', fecha ?? 'ayer'] as const;
@@ -14,7 +15,9 @@ function formatArrival(value: string, timezone: string) {
 }
 
 export function ProduccionPage() {
-  const [fecha, setFecha] = useState<string | undefined>();
+  // «Qué producir» enlaza aquí con ?fecha= (el día de visita de las tiendas).
+  const [searchParams] = useSearchParams();
+  const [fecha, setFecha] = useState<string | undefined>(() => searchParams.get('fecha') ?? undefined);
   const query = useQuery({ queryKey: queryKey(fecha), queryFn: () => produccionApi.get(fecha), retry: false, staleTime: 0, refetchOnMount: 'always' });
   const data = query.data;
   const yesterday = () => {

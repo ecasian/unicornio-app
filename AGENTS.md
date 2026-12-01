@@ -355,6 +355,19 @@ derivan de los mismos pedidos y usan `cantidadSolicitada`. La vista no edita,
 crea ni envía pedidos. Esta vista no incluye producción vespertina ni
 sucursales.
 
+`/produccion/que-producir` (`GET /api/produccion/que-producir`, permiso
+`produccion:read`) es la consulta de solo lectura del día de producción P (hoy por
+defecto): pedidos vigentes de tiendas visitadas el día P − 1 (la misma consulta de
+`/produccion`), abastecimiento aprobado de sucursales con fecha P y pedidos
+anticipados confirmados que se entregan el día P + 1. El total por sabor suma
+tiendas (envases de 1 L y ½ L por separado y en litros equivalentes) y sucursales;
+los pedidos anticipados van aparte, por producto, sin sumarse. Cada sección solo se
+incluye si la cuenta tiene su permiso de lectura (`abastecimiento:read`,
+`pedidos-anticipados:read`) y la vista avisa lo omitido. YogurtBase toma como
+referencia el total por sabor de ese día; no descuenta nada. El concentrado manual
+de necesidades de sucursal se retiró (sin pantalla ni rutas; sus tablas e historial
+se conservan).
+
 ## Historial administrativo de visitas
 
 `/admin/visitas` es una consulta de solo lectura basada exclusivamente en
@@ -455,11 +468,27 @@ asignado al Frontend para que Caddy escuche. No se deben adivinar dominios ni
 puertos internos. Railway no se considera validado hasta probar proxy, cookies
 Secure, CSRF, sesiones y permisos en ese environment.
 
+## Inicio y tablero
+
+Los dueños autorizaron el inicio del ERP web con pendientes y un tablero de
+indicadores. Los pendientes (`GET /api/inicio/pendientes`) muestran a cada cuenta
+solo lo que puede resolver: pedidos anticipados por confirmar, traspasos con
+diferencia, propuestas de abastecimiento en borrador y cortes de ayer y hoy con
+diferencia; no crean estados nuevos. El tablero (`GET /api/tablero`, permiso
+`tablero:read`, solo `ADMIN_GENERAL`) es de solo lectura y usa los periodos hoy
+(por defecto), 7 días, mes en curso y año en curso, en `BUSINESS_TIMEZONE`: venta de
+sucursales en pesos sin ventas canceladas (incluye las sin internet ya subidas),
+sucursal con más y con menos venta (sucursales activas con caja), cajera con más
+venta, sabor más vendido en litros (mitad y mitad reparte la mitad), tienda con más
+y con menos reposición en litros equivalentes de pedidos vigentes (tiendas activas
+visitadas en el periodo) y pedidos anticipados por entregar. En escritorio,
+pendientes y tablero van lado a lado sin scroll; en el celular se alternan.
+Cualquier indicador nuevo requiere autorización explícita.
+
 ## Fuera del alcance autorizado
 
 No implementar todavía:
 
-- dashboard
 - modelo predictivo
 - rutas
 - funcionalidad de sucursal no listada en «Sucursales»

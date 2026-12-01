@@ -1,6 +1,7 @@
 // Mapa de navegación del ERP: cuatro secciones de trabajo con sus pestañas en orden de uso
 // y la configuración (catálogos y ajustes poco frecuentes) detrás de su propia entrada.
 // Las rutas de cada pantalla no cambian; solo se agrupan.
+import { PERMISOS_PENDIENTES } from '../shared/api/inicio';
 
 export type SeccionId = 'produccion' | 'sucursales' | 'reparto' | 'configuracion';
 
@@ -11,6 +12,8 @@ export type NavItem = {
   label: string;
   to: string;
   permission: string;
+  /** Pantalla de detalle sin pestaña propia: al abrirla se marca la pestaña indicada. */
+  detalleDe?: string;
 };
 
 export const secciones: { id: SeccionId; label: string }[] = [
@@ -21,9 +24,10 @@ export const secciones: { id: SeccionId; label: string }[] = [
 ];
 
 export const navItems: NavItem[] = [
-  // Producción: qué producir → elaborar → contar → enviar.
-  { seccion: 'produccion', label: 'Pedidos de tiendas', to: '/produccion', permission: 'produccion:read' },
-  { seccion: 'produccion', label: 'Abastecimiento aprobado', to: '/produccion/abastecimiento-sucursales', permission: 'abastecimiento:read' },
+  // Producción: qué producir → confirmar pedidos anticipados → elaborar → contar → enviar.
+  { seccion: 'produccion', label: 'Qué producir', to: '/produccion/que-producir', permission: 'produccion:read' },
+  { seccion: 'produccion', label: 'Pedidos de tiendas', to: '/produccion', permission: 'produccion:read', detalleDe: '/produccion/que-producir' },
+  { seccion: 'produccion', label: 'Abastecimiento aprobado', to: '/produccion/abastecimiento-sucursales', permission: 'abastecimiento:read', detalleDe: '/produccion/que-producir' },
   { seccion: 'produccion', label: 'Pedidos anticipados', to: '/produccion/pedidos-anticipados', permission: 'pedidos-anticipados:read' },
   { seccion: 'produccion', label: 'YogurtBase', to: '/produccion/base', permission: 'produccion:read' },
   { seccion: 'produccion', label: 'Inventario', to: '/produccion/inventario', permission: 'inventario-produccion:read' },
@@ -56,6 +60,11 @@ export function itemsPermitidos(permissions: string[]) {
   return navItems.filter((item) => permissions.includes(item.permission));
 }
 
+/** Ruta de la pestaña que se marca para un elemento (la propia o la de la que es detalle). */
+export const pestanaDe = (item: NavItem) => item.detalleDe ?? item.to;
+
+const conPestana = (permissions: string[]) => itemsPermitidos(permissions).filter((item) => !item.detalleDe);
+
 /** Pestaña de la ruta actual: la de prefijo más largo entre las permitidas. */
 export function itemActual(pathname: string, permissions: string[]) {
   return itemsPermitidos(permissions)
@@ -65,7 +74,7 @@ export function itemActual(pathname: string, permissions: string[]) {
 
 /** Secciones visibles para la cuenta, cada una con la ruta de su primera pestaña permitida. */
 export function seccionesVisibles(permissions: string[]) {
-  const permitidos = itemsPermitidos(permissions);
+  const permitidos = conPestana(permissions);
   return secciones.flatMap((seccion) => {
     const items = permitidos.filter((item) => item.seccion === seccion.id);
     if (!items.length) return [];
@@ -79,5 +88,10 @@ export function pestanasDe(pathname: string, permissions: string[]) {
   if (pathname === '/configuracion') return [];
   const actual = itemActual(pathname, permissions);
   if (!actual) return [];
-  return itemsPermitidos(permissions).filter((item) => item.seccion === actual.seccion && item.grupo === actual.grupo);
+  return conPestana(permissions).filter((item) => item.seccion === actual.seccion && item.grupo === actual.grupo);
+}
+
+/** El inicio muestra pendientes y tablero; solo lo tienen las cuentas que pueden ver alguno. */
+export function tieneInicio(permissions: string[]) {
+  return permissions.includes('tablero:read') || PERMISOS_PENDIENTES.some((permiso) => permissions.includes(permiso));
 }

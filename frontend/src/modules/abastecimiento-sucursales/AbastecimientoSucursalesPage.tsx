@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { abastecimientoSucursalesApi, type AbastecimientoSucursalesResumen, type EstadoAbastecimientoSucursal } from '../../shared/api/abastecimiento-sucursales';
 
 const queryKey = (fecha?: string) => ['abastecimiento-sucursales', fecha ?? 'fecha-inicial-backend'] as const;
@@ -60,7 +60,9 @@ function DailySummary({ data }: { data: AbastecimientoSucursalesResumen }) {
 }
 
 export function AbastecimientoSucursalesPage() {
-  const [fecha, setFecha] = useState<string | undefined>();
+  // «Qué producir» enlaza aquí con ?fecha= (la fecha de abastecimiento).
+  const [searchParams] = useSearchParams();
+  const [fecha, setFecha] = useState<string | undefined>(() => searchParams.get('fecha') ?? undefined);
   const query = useQuery({ queryKey: queryKey(fecha), queryFn: () => abastecimientoSucursalesApi.resumen(fecha), retry: false, staleTime: 0, refetchOnMount: 'always' });
   const data = query.data;
 

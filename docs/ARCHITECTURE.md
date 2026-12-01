@@ -63,9 +63,10 @@ snapshot. `/produccion` no escribe datos.
 
 El módulo de sucursales conserva separados el concentrado de necesidades en
 cubetas, los inventarios físicos por turno y el objetivo base en litros.
-La pantalla del concentrado de necesidades se retiró del ERP web antes de
-operar (la propuesta de abastecimiento la sustituye); sus tablas y su endpoint
-se conservan mientras YogurtBase los lea como referencia.
+El concentrado de necesidades se retiró antes de operar (la propuesta de
+abastecimiento lo sustituye): no tiene pantalla ni rutas (`/concentrado-sucursales`
+y `/sucursales/:id/necesidades` ya no existen); sus tablas e historial se conservan.
+El catálogo de sucursales vive en `/configuracion/sucursales`.
 
 ## Navegación del ERP web
 
@@ -73,8 +74,10 @@ El ERP agrupa sus pantallas en cuatro secciones de trabajo, cada una con
 pestañas en orden de uso, y una entrada de Configuración
 (`frontend/src/app/navigation.ts` es la única fuente del mapa):
 
-- Producción: pedidos de tiendas, abastecimiento aprobado, pedidos anticipados,
-  YogurtBase, inventario y traspasos.
+- Producción: qué producir, pedidos anticipados, YogurtBase, inventario y
+  traspasos. El detalle por tienda (`/produccion`) y por sucursal
+  (`/produccion/abastecimiento-sucursales`) se abren desde «Qué producir» y
+  marcan esa pestaña.
 - Sucursales: inventario en vivo, inventario por turno, propuestas y cortes de caja.
 - Reparto: captura y visitas.
 - Configuración (`/configuracion`): catálogos (sabores, productos y precios,
@@ -86,6 +89,41 @@ Las rutas de cada pantalla no cambian; solo se agrupan. Las secciones y
 pestañas sin permiso no se muestran y la autorización sigue en el backend.
 En el celular las secciones van en una barra inferior y las pestañas se
 deslizan de lado.
+
+El inicio (`/`) lista los pendientes que la cuenta puede resolver
+(`GET /api/inicio/pendientes`, permiso `auth:session`; el backend filtra cada tipo
+por el permiso que lo resuelve y omite los que están en cero):
+
+- pedidos anticipados por confirmar (`pedidos-anticipados:manage`);
+- traspasos con diferencia por resolver (`traspasos:resolve`);
+- propuestas de abastecimiento de hoy en adelante cuya versión más reciente sigue
+  en borrador, en sucursales activas (`abastecimiento:manage`);
+- cortes de ayer y de hoy (turnos abiertos ese día local) con diferencia de
+  efectivo o con ventas con diferencias de catálogo (`pos:manage`).
+
+Solo cuenta estados que ya existen en cada módulo; no agrega estados de revisión.
+Las cuentas sin ninguno de esos permisos (ni `tablero:read`) no tienen inicio:
+entran directo a su primera sección.
+
+El tablero (`GET /api/tablero?periodo=HOY|SIETE_DIAS|MES|ANIO`, permiso
+`tablero:read`, solo `ADMIN_GENERAL`) acompaña a los pendientes. Todos los periodos
+terminan hoy: 7 días incluye hoy y los seis anteriores; mes y año son el mes y el
+año en curso. Reglas:
+
+- Ventas: `VentaPos` sin `CancelacionVentaPos`, por `vendidaAt` (hora de la tablet).
+  Los cobros de pedidos anticipados no son ventas del POS y no suman.
+- Sucursal con menos venta: entre sucursales activas con alguna terminal, aunque
+  vendan cero. «Menos» solo aparece con dos o más candidatas.
+- Sabor más vendido: litros con `ProductoPos.litrosYogurt` vigente y la misma regla
+  de mitad y mitad que el inventario de sucursal.
+- Reposición de tiendas: `cantidadSolicitada × Presentacion.litrosEquivalentes` de
+  pedidos `VIGENTE` cuya visita (`VisitaCliente.llegadaAt`) cae en el periodo; la de
+  menos reposición se elige entre tiendas activas visitadas, aunque no pidieran nada.
+- Pedidos por entregar: pedidos anticipados `CONFIRMADO`, `EN_CAMINO` o
+  `EN_SUCURSAL`, sin importar el periodo; `paraHoy` cuenta los que se entregan hoy.
+
+El verificador `npm run verify:tablero-db` exige la base local aislada y vacía
+`tablero_indicadores_test`.
 «Registro de ventas» en los mockups se interpreta como Bitácora/Historial de
 movimientos, sin ventas contables.
 

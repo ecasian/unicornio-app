@@ -8,6 +8,10 @@ import type { AuthUser } from '../shared/api/auth';
 
 const api = vi.hoisted(() => ({ session: vi.fn(), logout: vi.fn(), login: vi.fn() }));
 vi.mock('../shared/api/auth', () => ({ authApi: api }));
+const inicio = vi.hoisted(() => ({ pendientes: vi.fn() }));
+vi.mock('../shared/api/inicio', async (original) => ({ ...(await original<typeof import('../shared/api/inicio')>()), inicioApi: inicio }));
+const tablero = vi.hoisted(() => ({ indicadores: vi.fn() }));
+vi.mock('../shared/api/tablero', () => ({ tableroApi: tablero }));
 vi.mock('../shared/api/pedidos-anticipados', () => ({ pedidosAnticipadosApi: { pendientes: vi.fn().mockResolvedValue({ pendientesDeConfirmar: 2 }) } }));
 import { AuthenticatedLayout, HomePage, LoginPage } from './AuthPages';
 import { ConfiguracionPage } from './ConfiguracionPage';
@@ -23,6 +27,7 @@ const user: AuthUser = {
   roles: ['OPERADOR_PRODUCCION'],
   permissions: ['auth:session', 'inventario-sucursales:manage', 'inventario-sucursales:read', 'sucursales:manage'],
 };
+const admin: AuthUser = { ...user, roles: ['ADMIN_GENERAL'], permissions: [...user.permissions, 'produccion:read', 'abastecimiento:read', 'pedidos-anticipados:read', 'pedidos-anticipados:manage', 'inventario-produccion:read', 'traspasos:read', 'reparto:operate', 'usuarios:manage'] };
 const flush = async () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
 async function renderRoute(path: string) {
@@ -31,6 +36,7 @@ async function renderRoute(path: string) {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<AuthenticatedLayout />}>
+      <Route path="/inventario-sucursales/vivo" element={<p>En vivo disponible</p>} />
       <Route path="/inventario-sucursales/consulta" element={<p>Consulta disponible</p>} />
       <Route path="/sucursales/stock-objetivo" element={<p>Objetivos disponible</p>} />
       <Route path="/admin/usuarios" element={<p>Usuarios disponible</p>} />
@@ -61,14 +67,14 @@ describe('rutas autenticadas', () => {
     await renderRoute('/inventario-sucursales/consulta');
     expect(container.textContent).toContain('Consulta disponible');
     const secciones = container.querySelector('nav[aria-label="Secciones"]')!;
-    expect([...secciones.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Inicio', 'Sucursales']);
+    expect([...secciones.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Sucursales']);
     expect(secciones.querySelector('a[href="/inventario-sucursales/vivo"]')?.getAttribute('aria-current')).toBe('location');
     expect(container.querySelector('a[href="/configuracion"]')?.textContent).toContain('Configuración');
     const pestanas = container.querySelector('nav[aria-label="Pestañas de Sucursales"]')!;
     expect([...pestanas.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Inventario en vivo', 'Inventario por turno']);
     expect(pestanas.querySelector('a[href="/inventario-sucursales/consulta"]')?.getAttribute('aria-current')).toBe('page');
     const movil = container.querySelector('nav[aria-label="Secciones en el celular"]')!;
-    expect([...movil.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Inicio', 'Sucursales', 'Ajustes']);
+    expect([...movil.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Sucursales', 'Ajustes']);
     // Sin permiso, no aparecen; el cierre por QR, la captura web y el Concentrado ya no existen.
     for (const href of ['/sucursales/propuesta-abastecimiento', '/admin/usuarios', '/produccion', '/inventario-sucursales', '/admin/qr-sucursales', '/sucursales']) {
       expect(container.querySelector(`a[href="${href}"]`)).toBeNull();
@@ -85,21 +91,105 @@ describe('rutas autenticadas', () => {
   });
 
   it('ordena producción por uso y avisa de pedidos anticipados por confirmar', async () => {
-    api.session.mockResolvedValue({ ...user, roles: ['ADMIN_GENERAL'], permissions: [...user.permissions, 'produccion:read', 'abastecimiento:read', 'pedidos-anticipados:read', 'inventario-produccion:read', 'traspasos:read', 'reparto:operate', 'usuarios:manage'] });
+    api.session.mockResolvedValue(admin);
     await renderRoute('/produccion');
     expect([...container.querySelectorAll('nav[aria-label="Secciones"] a')].map((link) => link.textContent)).toEqual(['Inicio', 'Producción2', 'Sucursales', 'Reparto']);
     const pestanas = container.querySelector('nav[aria-label="Pestañas de Producción"]')!;
-    expect([...pestanas.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Pedidos de tiendas', 'Abastecimiento aprobado', 'Pedidos anticipados2', 'YogurtBase', 'Inventario', 'Traspasos']);
+    expect([...pestanas.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Qué producir', 'Pedidos anticipados2', 'YogurtBase', 'Inventario', 'Traspasos']);
+    // El detalle por tienda ya no es pestaña: al abrirlo se marca «Qué producir».
+    expect(pestanas.querySelector('a[href="/produccion/que-producir"]')?.getAttribute('aria-current')).toBe('page');
+    expect(container.querySelector('nav[aria-label="Secciones"] a[href="/produccion/que-producir"]')?.textContent).toBe('Producción2');
     expect(container.querySelector('nav[aria-label="Secciones en el celular"] [aria-label="2 por confirmar"]')).toBeTruthy();
   });
 
-  it('muestra un inicio sin tarjetas con las secciones disponibles', async () => {
+  it('lleva directo a su primera sección a quien no tiene pendientes que resolver', async () => {
+    await renderRoute('/');
+    expect(container.textContent).toContain('En vivo disponible');
+    expect(inicio.pendientes).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('Recorridos guiados');
+  });
+
+  it('muestra los pendientes con su destino y fecha', async () => {
+    api.session.mockResolvedValue(admin);
+    inicio.pendientes.mockResolvedValue({ fecha: '2026-11-30', timezone: 'America/Mexico_City', pendientes: [
+      { tipo: 'PEDIDOS_POR_CONFIRMAR', cantidad: 3 },
+      { tipo: 'TRASPASOS_CON_DIFERENCIA', cantidad: 1 },
+      { tipo: 'PROPUESTAS_EN_BORRADOR', cantidad: 1, fecha: '2026-12-01' },
+      { tipo: 'CORTES_CON_DIFERENCIA', cantidad: 2, fecha: '2026-11-29' },
+    ] });
     await renderRoute('/');
     expect(container.textContent).toContain('Hola, Fer');
-    const lista = container.querySelector('ul[aria-label="Secciones disponibles"]')!;
-    expect([...lista.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(['/inventario-sucursales/vivo', '/configuracion']);
-    expect(container.textContent).not.toContain('Recorridos guiados');
-    expect(container.textContent).not.toContain('Abrir proceso');
+    const filas = [...container.querySelectorAll('section[aria-labelledby="pendientes-titulo"] li a')];
+    expect(filas.map((fila) => [fila.textContent, fila.getAttribute('href')])).toEqual([
+      ['3 pedidos anticipados por confirmarRevisar →', '/produccion/pedidos-anticipados'],
+      ['1 traspaso con diferencia por resolverResolver →', '/produccion/traspasos'],
+      ['1 propuesta de abastecimiento en borradorAbrir →', '/sucursales/propuesta-abastecimiento?fecha=2026-12-01'],
+      ['2 cortes de ayer con diferenciaVer cortes →', '/admin/pos/cortes?fecha=2026-11-29'],
+    ]);
+    expect(container.querySelector('nav[aria-label="Secciones"] a[href="/"]')?.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('dice que todo está al día cuando no hay pendientes', async () => {
+    api.session.mockResolvedValue(admin);
+    inicio.pendientes.mockResolvedValue({ fecha: '2026-11-30', timezone: 'America/Mexico_City', pendientes: [] });
+    await renderRoute('/');
+    expect(container.textContent).toContain('Todo al día. No hay procesos esperando tu decisión.');
+  });
+
+  it('muestra el tablero junto a los pendientes solo con tablero:read y cambia de periodo', async () => {
+    api.session.mockResolvedValue({ ...admin, permissions: [...admin.permissions, 'tablero:read'] });
+    inicio.pendientes.mockResolvedValue({ fecha: '2026-11-30', timezone: 'America/Mexico_City', pendientes: [] });
+    tablero.indicadores.mockImplementation(async (periodo: string) => ({
+      periodo, desde: periodo === 'HOY' ? '2026-11-30' : '2026-11-24', hasta: '2026-11-30', timezone: 'America/Mexico_City',
+      ventaTotal: '1234.50', ventas: 3,
+      sucursalMasVenta: { id: 1, nombre: 'Colibrí', valor: '900.00' }, sucursalMenosVenta: null,
+      cajeraMasVenta: { id: 2, nombre: 'Ana', valor: '900.00' }, saborMasVendido: { id: 3, nombre: 'Nuez', valor: '2.5' },
+      tiendaMasReposicion: { id: 4, nombre: 'Abarrotes Luz', valor: '5.5' }, tiendaMenosReposicion: { id: 5, nombre: 'Tienda Mar', valor: '0.0' },
+      pedidosPorEntregar: { total: 2, paraHoy: 1 },
+    }));
+    await renderRoute('/');
+    const panel = container.querySelector('section[aria-labelledby="tablero-titulo"]')!;
+    expect(tablero.indicadores).toHaveBeenCalledWith('HOY');
+    expect(panel.querySelector('button[aria-pressed="true"]')?.textContent).toBe('Hoy');
+    for (const texto of ['$1,234.50', '3 ventas', 'Colibrí', 'Se necesitan dos sucursales con caja', 'Ana', 'Nuez2.5 L', 'Abarrotes Luz5.5 L', 'Tienda Mar0.0 L', '1 para hoy']) {
+      expect(panel.textContent).toContain(texto);
+    }
+    expect(panel.textContent).toContain('hora de la Ciudad de México');
+    expect(container.querySelector('section[aria-labelledby="pendientes-titulo"]')?.textContent).toContain('Todo al día');
+    const semana = [...panel.querySelectorAll('button')].find((boton) => boton.textContent === '7 días')!;
+    await act(async () => semana.click());
+    for (let index = 0; index < 3; index++) await flush();
+    expect(tablero.indicadores).toHaveBeenLastCalledWith('SIETE_DIAS');
+    expect(semana.getAttribute('aria-pressed')).toBe('true');
+    // En el celular las dos vistas se alternan; la del tablero se oculta hasta elegirla.
+    const vistas = container.querySelector('[aria-label="Vista del inicio"]')!;
+    expect(panel.parentElement?.className).toContain('hidden lg:block');
+    await act(async () => (vistas.querySelectorAll('button')[1] as HTMLButtonElement).click());
+    expect(panel.parentElement?.className).not.toContain('hidden');
+    expect(container.querySelector('section[aria-labelledby="pendientes-titulo"]')?.className).toContain('hidden lg:block');
+  });
+
+  it('etiqueta las fechas con la zona horaria que devuelve el backend', async () => {
+    api.session.mockResolvedValue({ ...admin, permissions: [...admin.permissions, 'tablero:read'] });
+    inicio.pendientes.mockResolvedValue({ fecha: '2026-11-30', timezone: 'America/Tijuana', pendientes: [] });
+    tablero.indicadores.mockResolvedValue({
+      periodo: 'HOY', desde: '2026-11-30', hasta: '2026-11-30', timezone: 'America/Tijuana', ventaTotal: '0.00', ventas: 0,
+      sucursalMasVenta: null, sucursalMenosVenta: null, cajeraMasVenta: null, saborMasVendido: null, tiendaMasReposicion: null, tiendaMenosReposicion: null,
+      pedidosPorEntregar: { total: 0, paraHoy: 0 },
+    });
+    await renderRoute('/');
+    const panel = container.querySelector('section[aria-labelledby="tablero-titulo"]')!;
+    expect(panel.textContent).toContain('hora de Tijuana (America/Tijuana)');
+    expect(panel.textContent).not.toContain('Ciudad de México');
+  });
+
+  it('no muestra el tablero sin tablero:read', async () => {
+    api.session.mockResolvedValue(admin);
+    inicio.pendientes.mockResolvedValue({ fecha: '2026-11-30', timezone: 'America/Mexico_City', pendientes: [] });
+    await renderRoute('/');
+    expect(container.querySelector('section[aria-labelledby="tablero-titulo"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Vista del inicio"]')).toBeNull();
+    expect(tablero.indicadores).not.toHaveBeenCalled();
   });
 
   it('muestra en configuración solo los ajustes permitidos', async () => {

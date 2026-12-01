@@ -22,6 +22,7 @@ import { InventarioProduccionPage } from '../modules/traspasos/InventarioProducc
 import { TraspasosPage } from '../modules/traspasos/TraspasosPage';
 import { PedidosAnticipadosPage } from '../modules/pedidos-anticipados/PedidosAnticipadosPage';
 import { UbicacionesPage } from '../modules/ubicaciones/UbicacionesPage';
+import { QueProducirPage } from '../modules/que-producir/QueProducirPage';
 import { CortesPosPage } from '../modules/pos/CortesPosPage';
 import { ProductosPosPage } from '../modules/pos/ProductosPosPage';
 import { TerminalesPosPage } from '../modules/pos/TerminalesPosPage';
@@ -34,6 +35,7 @@ export function AppRouter() {
       <Route path="/" element={<HomePage />} />
       <Route path="/repartidor" element={<RepartidorInicioPage />} />
       <Route path="/produccion" element={<ProduccionPage />} />
+      <Route path="/produccion/que-producir" element={<QueProducirPage />} />
       <Route path="/produccion/abastecimiento-sucursales" element={<AbastecimientoSucursalesPage />} />
       <Route path="/produccion/base" element={<YogurtBasePage />} />
       <Route path="/produccion/inventario" element={<InventarioProduccionPage />} />

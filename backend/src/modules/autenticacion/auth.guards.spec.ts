@@ -18,6 +18,8 @@ describe('permission matrix', () => {
   it.each([
     ['GET', '/api/auth/session', 'auth:session'],
     ['POST', '/api/auth/logout', 'auth:session'],
+    ['GET', '/api/inicio/pendientes', 'auth:session'],
+    ['GET', '/api/tablero', 'tablero:read'],
     ['GET', '/api/auth/users', 'usuarios:manage'],
     ['POST', '/api/auth/users', 'usuarios:manage'],
     ['PATCH', '/api/auth/users/3/active', 'usuarios:manage'],
@@ -49,6 +51,7 @@ describe('permission matrix', () => {
     ['POST', '/api/repartidores', 'repartidores:manage'],
     ['PATCH', '/api/repartidores/3', 'repartidores:manage'],
     ['GET', '/api/produccion', 'produccion:read'],
+    ['GET', '/api/produccion/que-producir', 'produccion:read'],
     ['GET', '/api/yogurt-base', 'produccion:read'],
     ['POST', '/api/yogurt-base/lotes', 'produccion:manage'],
     ['POST', '/api/yogurt-base/acondicionamientos', 'produccion:manage'],
@@ -60,9 +63,6 @@ describe('permission matrix', () => {
     ['GET', '/api/sucursales/3/stock-objetivo/comparacion', 'sucursales:read'],
     ['GET', '/api/sucursales/3/stock-objetivo', 'sucursales:read'],
     ['PUT', '/api/sucursales/3/stock-objetivo', 'sucursales:manage'],
-    ['GET', '/api/concentrado-sucursales', 'sucursales:read'],
-    ['PUT', '/api/sucursales/3/necesidades', 'sucursales:manage'],
-    ['POST', '/api/sucursales/3/necesidades/confirmacion', 'sucursales:manage'],
     ['GET', '/api/inventario-sucursales', 'inventario-sucursales:read'],
     ['POST', '/api/inventario-sucursales/reportes/4/correcciones', 'inventario-sucursales:correct'],
     ['GET', '/api/propuestas-abastecimiento', 'abastecimiento:read'],
@@ -113,6 +113,8 @@ describe('permission matrix', () => {
       ['GET', '/api/inventario-sucursales/captura'], ['POST', '/api/inventario-sucursales/cierre/abrir'], ['PUT', '/api/inventario-sucursales/reportes'],
       ['POST', '/api/inventario-sucursales/reportes/4/confirmacion'], ['GET', '/api/traspasos/recepcion/3'], ['POST', '/api/traspasos/7/recepcion'],
       ['PUT', '/api/ubicaciones/sucursales/3'],
+      // El concentrado de necesidades se retiró: lo sustituye la propuesta de abastecimiento.
+      ['GET', '/api/concentrado-sucursales'], ['PUT', '/api/sucursales/3/necesidades'], ['POST', '/api/sucursales/3/necesidades/confirmacion'],
     ]) expect(resolveRequiredPermission(method, path)).toBeUndefined();
     const prisma = { eventoAuditoria: { create: vi.fn().mockResolvedValue({}) } } as unknown as PrismaService;
     const guard = new PermissionsGuard(new Reflector(), prisma);

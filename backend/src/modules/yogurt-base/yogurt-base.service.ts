@@ -6,6 +6,7 @@ import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { lockInventarioProduccion } from '../inventario-produccion/inventario-produccion.ledger.js';
 import { businessCalendarDaysBetween, DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
+import { QueProducirService, TODAS_LAS_SECCIONES } from '../que-producir/que-producir.service.js';
 import { AcondicionarDto, CrearLoteDto } from './dto.js';
 
 const loteInclude = { acondicionamientos: { include: { sabor: { select: { id: true, nombre: true } } }, orderBy: { createdAt: 'asc' as const } } };
@@ -23,7 +24,7 @@ export function clasificarEstadoTemporalLote(ageDays: number, litrosRestantes: n
 @Injectable()
 export class YogurtBaseService {
   private readonly timezone: string;
-  constructor(private readonly prisma: PrismaService, config: ConfigService) {
+  constructor(private readonly prisma: PrismaService, config: ConfigService, private readonly queProducir: QueProducirService) {
     this.timezone = config.get<string>('BUSINESS_TIMEZONE')?.trim() || DEFAULT_BUSINESS_TIMEZONE;
   }
 
@@ -58,10 +59,11 @@ export class YogurtBaseService {
     });
     const [sabores, referencia] = await Promise.all([
       this.prisma.sabor.findMany({ where: { activo: true }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } }).then((items) => items.filter((item) => item.nombre.trim().toLocaleLowerCase('es') !== 'natural')),
-      this.prisma.concentradoSucursales.findUnique({ where: { fecha: new Date(`${window.fecha}T00:00:00.000Z`) }, include: { necesidades: { where: { estado: 'CONFIRMADO' }, include: { detalles: { include: { sabor: { select: { id: true, nombre: true } } } } } } } }),
+      // Referencia: el total por sabor de «Qué producir» de ese día (tiendas + sucursales); no descuenta nada.
+      this.queProducir.calcular(window.fecha, TODAS_LAS_SECCIONES),
     ]);
-    const necesidadesReferencia = (referencia?.necesidades ?? []).flatMap((n) => n.detalles.map((d) => ({ saborId: d.saborId, sabor: d.sabor.nombre, capacidadLitros: d.capacidadLitros, cantidad: d.cantidad, litrosReferencia: d.cantidad * d.capacidadLitros })));
-    return { fecha: window.fecha, timezone: window.timezone, reglasPendientes: ['El rendimiento esperado y la precisión del instrumento de medición requieren confirmación; se conservan litros con precisión de 0.001 L y no se aplica merma automática.'], lotes, resumen: { litrosBaseDisponibles: Number(lotes.reduce((sum, lot) => sum + lot.litrosRestantes, 0).toFixed(3)), litrosBaseProcesados: Number(lotes.reduce((sum, lot) => sum + lot.litrosConsumidos, 0).toFixed(3)), litrosAcondicionadosObtenidos: Number(lotes.reduce((sum, lot) => sum + lot.litrosObtenidos, 0).toFixed(3)) }, saboresDestino: sabores, necesidadesSucursalReferencia: necesidadesReferencia };
+    const referenciaQueProducir = { totalLitros: referencia.totalLitros, totalPorSabor: referencia.totalPorSabor.map(({ saborId, sabor, totalLitros }) => ({ saborId, sabor, totalLitros })) };
+    return { fecha: window.fecha, timezone: window.timezone, reglasPendientes: ['El rendimiento esperado y la precisión del instrumento de medición requieren confirmación; se conservan litros con precisión de 0.001 L y no se aplica merma automática.'], lotes, resumen: { litrosBaseDisponibles: Number(lotes.reduce((sum, lot) => sum + lot.litrosRestantes, 0).toFixed(3)), litrosBaseProcesados: Number(lotes.reduce((sum, lot) => sum + lot.litrosConsumidos, 0).toFixed(3)), litrosAcondicionadosObtenidos: Number(lotes.reduce((sum, lot) => sum + lot.litrosObtenidos, 0).toFixed(3)) }, saboresDestino: sabores, referenciaQueProducir };
   }
 
   async createLot(data: CrearLoteDto) {

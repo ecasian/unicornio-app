@@ -404,13 +404,13 @@ export class PosCajaService {
     if (!turno) return { ventas: [] };
     const ventas = await this.prisma.ventaPos.findMany({
       where: { turnoId: turno.id },
-      select: { id: true, consecutivo: true, total: true, vendidaAt: true, pagos: { select: { metodo: true, monto: true } }, cancelacion: { select: { motivo: true, createdAt: true } }, _count: { select: { detalles: true } } },
+      select: { id: true, consecutivo: true, total: true, descuento: true, vendidaAt: true, pagos: { select: { metodo: true, monto: true } }, cancelacion: { select: { motivo: true, createdAt: true } }, _count: { select: { detalles: true } } },
       orderBy: { consecutivo: 'desc' },
       take: 200,
     });
     return {
       ventas: ventas.map((venta) => ({
-        id: venta.id, folio: formatoFolio(terminal.id, venta.consecutivo), total: venta.total.toFixed(2), vendidaAt: venta.vendidaAt, renglones: venta._count.detalles,
+        id: venta.id, folio: formatoFolio(terminal.id, venta.consecutivo), total: venta.total.toFixed(2), descuento: venta.descuento.toFixed(2), vendidaAt: venta.vendidaAt, renglones: venta._count.detalles,
         pagos: venta.pagos.map((pago) => ({ metodo: pago.metodo, monto: pago.monto.toFixed(2) })), cancelada: Boolean(venta.cancelacion),
       })),
     };

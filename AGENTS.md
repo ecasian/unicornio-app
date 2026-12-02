@@ -173,7 +173,13 @@ y solo se registra el método y el monto. No se registran toppings. Promoción
 autorizada: por cada 2 unidades de productos con `cuentaParaRegalo` (litro en envase)
 se regala 1 `regaloPredeterminado` (bolsita de trigo) en $0; puede cambiarse por un
 producto `canjeableComoRegalo` pagando $2 (nunca coco tostado); la tablet la aplica
-sola y el servidor rechaza regalos de más. Ticket ESC/POS de 80 mm impreso por red
+sola y el servidor rechaza regalos de más. Promoción 2x1 en hielitos (autorizada): todos
+los días y en todas las sucursales, de cada dos productos de categoría `HIELITO` del ticket,
+de cualquier sabor, uno sale gratis (los más baratos si los precios difieren); se cobra como
+descuento sobre el ticket (`VentaPos.descuento`, total = importes − descuento) y los renglones
+conservan su precio. La tablet envía el descuento y el servidor lo compara con la regla: si no
+coincide responde conflicto, y en la cola sin internet lo registra tal como se cobró con la
+diferencia `PROMOCION`. El ticket muestra el renglón «Promoción 2x1 hielitos». Ticket ESC/POS de 80 mm impreso por red
 (IP y puerto por terminal) con dirección y teléfono por sucursal y un mensaje común;
 el cajón se abre con el pulso de la impresora al cobrar con efectivo. La lista de
 cajeras se ordena por uso de esa caja en los últimos 30 días, sin configuración.

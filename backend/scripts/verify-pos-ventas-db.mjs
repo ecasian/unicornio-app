@@ -1,5 +1,5 @@
 // Verificador PostgreSQL del POS (fase 2): registro de ventas con precios por sucursal,
-// sabores del surtido, promoción de regalo, pagos mixtos, idempotencia, folios,
+// sabores del surtido, promoción de regalo, 2x1 en hielitos, pagos mixtos, idempotencia, folios,
 // inmutabilidad, orden de cajeras por uso y datos del ticket. Exige la base local
 // aislada pos_terminales_test y limpia lo que crea.
 import assert from 'node:assert/strict';
@@ -43,11 +43,11 @@ try {
   regaloPrevio = await prisma.productoPos.findFirst({ where: { regaloPredeterminado: true }, select: { id: true } });
   if (regaloPrevio) await prisma.productoPos.update({ where: { id: regaloPrevio.id }, data: { regaloPredeterminado: false } });
 
-  const [fresa, apagado] = await Promise.all(['Fresa', 'Apagado'].map((nombre) => prisma.sabor.create({ data: { nombre: `Venta ${s} ${nombre}` } })));
-  created.sabores.push(fresa.id, apagado.id);
+  const [fresa, apagado, mango] = await Promise.all(['Fresa', 'Apagado', 'Mango'].map((nombre) => prisma.sabor.create({ data: { nombre: `Venta ${s} ${nombre}` } })));
+  created.sabores.push(fresa.id, apagado.id, mango.id);
   const sucursal = await prisma.sucursal.create({ data: { nombre: `Venta ${s} Colibrí` } });
   created.sucursales.push(sucursal.id);
-  await prisma.stockObjetivoSucursal.createMany({ data: [fresa, apagado].map(({ id }) => ({ sucursalId: sucursal.id, saborId: id, litros: 10 })) });
+  await prisma.stockObjetivoSucursal.createMany({ data: [fresa, apagado, mango].map(({ id }) => ({ sucursalId: sucursal.id, saborId: id, litros: 10 })) });
   await prisma.sabor.update({ where: { id: apagado.id }, data: { activo: false } });
 
   const rolEmpleada = await prisma.rol.findUniqueOrThrow({ where: { codigo: 'CAPTURISTA_SUCURSAL' } });
@@ -63,6 +63,8 @@ try {
   const coco = await crear({ nombre: 'Coco 100 g', categoria: 'CEREAL', requiereSabor: false, precioBase: '20' });
   const vaso = await crear({ nombre: 'Vaso chico', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 2, precioBase: '41' });
   await catalogo.reemplazarPreciosSucursal(vaso.id, [{ sucursalId: sucursal.id, precio: '52' }]);
+  const hielito = await crear({ nombre: 'Hielito', categoria: 'HIELITO', requiereSabor: true, precioBase: '15' });
+  const hielitoChico = await crear({ nombre: 'Hielito chico', categoria: 'HIELITO', requiereSabor: true, precioBase: '12' });
 
   // Banderas de la promoción.
   await expectReject(crear({ nombre: 'Otro regalo', categoria: 'CEREAL', requiereSabor: false, precioBase: '1', regaloPredeterminado: true }), /otro producto marcado como regalo/, 'Dos regalos predeterminados');
@@ -83,7 +85,7 @@ try {
   const cat = await catalogo.catalogoTerminal(terminal);
   assert.deepEqual(cat.impresora, { host: '192.168.1.50', puerto: 9100 });
   assert.deepEqual(cat.ticket, { direccion: 'Av. Colibrí 123', telefono: null, mensaje: '¡Gracias, vuelve pronto!' });
-  assert.deepEqual(cat.promocion, { regaloCada: 2, cargoCambio: '2.00' });
+  assert.deepEqual(cat.promocion, { regaloCada: 2, cargoCambio: '2.00', dosPorUnoCategoria: 'HIELITO' });
   assert.equal(cat.productos.find(({ id }) => id === litro.id).cuentaParaRegalo, true);
 
   const base = () => ({ uuid: randomUUID(), vendidaAt: new Date().toISOString(), versionCatalogo: cat.version });
@@ -126,6 +128,22 @@ try {
   const canje = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 2, renglones: [L(4), R(), R(rikiroz, '2.00')], pagos: [{ metodo: 'TRANSFERENCIA', monto: '262' }] });
   assert.equal(canje.total, '262.00');
 
+  // 2x1 en hielitos: de cada dos, de cualquier sabor, sale gratis el más barato; se guarda como descuento.
+  const H = (producto, cantidad, precio, sabor = fresa) => ({ productoId: producto.id, saborId: sabor.id, cantidad, precioUnitario: precio, esRegalo: false });
+  const dosPorUno = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 3, renglones: [H(hielito, 1, '15.00'), H(hielito, 1, '15.00', mango), H(hielitoChico, 1, '12.00')], descuento: '12.00', pagos: pago('30') });
+  assert.deepEqual([dosPorUno.total, dosPorUno.descuento], ['30.00', '12.00'], 'Tres hielitos: sale gratis el más barato');
+  const cuatro = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 4, renglones: [H(hielito, 2, '15.00'), H(hielitoChico, 2, '12.00'), V], descuento: '24.00', pagos: pago('82') });
+  assert.deepEqual([cuatro.total, cuatro.descuento], ['82.00', '24.00'], 'Cuatro hielitos y un vaso: los dos más baratos gratis');
+  const guardada2x1 = await prisma.ventaPos.findUniqueOrThrow({ where: { id: cuatro.id }, include: { detalles: true } });
+  assert.equal(guardada2x1.descuento.toFixed(2), '24.00');
+  assert.deepEqual(guardada2x1.detalles.map((d) => d.importe.toFixed(2)).sort(), ['24.00', '30.00', '52.00'], 'Los renglones conservan su precio');
+  assert.equal(venta.descuento, '0.00', 'Sin hielitos no hay descuento');
+  await expectReject(ventas.registrar(terminal, cajera, { ...base(), consecutivo: 5, renglones: [H(hielito, 2, '15.00')], pagos: pago('30') }), /2x1 en hielitos no coincide/, 'Dos hielitos sin descuento');
+  await expectReject(ventas.registrar(terminal, cajera, { ...base(), consecutivo: 5, renglones: [H(hielito, 1, '15.00')], descuento: '15.00', pagos: pago('0.01') }), /2x1 en hielitos no coincide/, 'Descuento con un solo hielito');
+  // Sin internet (tolerante) se registra tal como se cobró y queda la diferencia para revisión.
+  const sinRed = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 5, renglones: [H(hielito, 2, '15.00')], pagos: pago('30') }, undefined, { tolerante: true, sinConexion: true });
+  assert.deepEqual([sinRed.total, sinRed.descuento, sinRed.diferencias.map((d) => d.tipo)], ['30.00', '0.00', ['PROMOCION']]);
+
   // Inmutabilidad en PostgreSQL.
   await expectReject(prisma.ventaPos.update({ where: { id: venta.id }, data: { total: 1 } }), /no se modifican/, 'Modificar venta');
   await expectReject(prisma.detalleVentaPos.update({ where: { ventaId_renglon: { ventaId: venta.id, renglon: 1 } }, data: { cantidad: 9 } }), /no se modifican/, 'Modificar renglón');
@@ -140,9 +158,9 @@ try {
   assert.deepEqual(lista.map(({ id, frecuente }) => [id, frecuente]), [[rosa.id, true], [ana.id, false], [beto.id, false]], 'Frecuentes primero; el resto por nombre');
 
   const auditoria = await prisma.eventoAuditoria.count({ where: { accion: 'POS_SALE_CREATED', metadata: { path: ['terminalId'], equals: alta.id } } });
-  assert.equal(auditoria, 2);
+  assert.equal(auditoria, 5);
 
-  console.log('PASS: venta con precio por sucursal, sabores del surtido, promoción con regalo y canje, pago mixto con cambio, idempotencia por uuid, folio único por caja, validaciones de catálogo y pagos, inmutabilidad, orden de cajeras por uso, ticket e impresora en el catálogo');
+  console.log('PASS: venta con precio por sucursal, sabores del surtido, promoción con regalo y canje, 2x1 en hielitos, pago mixto con cambio, idempotencia por uuid, folio único por caja, validaciones de catálogo y pagos, inmutabilidad, orden de cajeras por uso, ticket e impresora en el catálogo');
 } finally {
   const ventaIds = (await prisma.ventaPos.findMany({ where: { terminalId: { in: created.terminales } }, select: { id: true } })).map(({ id }) => id);
   await prisma.cancelacionVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });

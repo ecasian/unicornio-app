@@ -8,7 +8,7 @@ import { recordMutationSucceededInTransaction } from '../autenticacion/audit-tra
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import type { RegistrarVentaDto } from './dto.js';
 import type { TerminalAutenticada } from './pos-terminales.service.js';
-import { CARGO_CAMBIO_REGALO, regalosGanados } from './promocion.js';
+import { CARGO_CAMBIO_REGALO, CATEGORIA_2X1, descuento2x1, regalosGanados } from './promocion.js';
 
 const D = (valor: string | number) => new Prisma.Decimal(valor);
 const MARGEN_FUTURO_MS = 5 * 60 * 1000;
@@ -16,7 +16,7 @@ const ANTIGUEDAD_MAXIMA_MS = 24 * 60 * 60 * 1000;
 /** Ventas hechas sin internet: se aceptan hasta 7 días después. */
 const ANTIGUEDAD_DIFERIDA_MS = 7 * 24 * 60 * 60 * 1000;
 
-export type Diferencia = { tipo: 'PRECIO' | 'PRODUCTO_INACTIVO' | 'SABOR' | 'REGALO' | 'FOLIO'; detalle: string };
+export type Diferencia = { tipo: 'PRECIO' | 'PRODUCTO_INACTIVO' | 'SABOR' | 'REGALO' | 'PROMOCION' | 'FOLIO'; detalle: string };
 
 /**
  * `tolerante`: la venta ya ocurrió (vino de la cola de la tablet), así que no se
@@ -32,16 +32,16 @@ export type OpcionesVenta = { tolerante?: boolean; turnoUuid?: string; sinConexi
 
 export { formatoFolio };
 
-type VentaGuardada = Prisma.VentaPosGetPayload<{ select: { id: true; uuid: true; terminalId: true; consecutivo: true; total: true; cambio: true; vendidaAt: true } }>;
+type VentaGuardada = Prisma.VentaPosGetPayload<{ select: { id: true; uuid: true; terminalId: true; consecutivo: true; total: true; descuento: true; cambio: true; vendidaAt: true } }>;
 
 function vista(venta: VentaGuardada, duplicada: boolean) {
   return {
     id: venta.id, uuid: venta.uuid, consecutivo: venta.consecutivo, folio: formatoFolio(venta.terminalId, venta.consecutivo),
-    total: venta.total.toFixed(2), cambio: venta.cambio.toFixed(2), vendidaAt: venta.vendidaAt, duplicada,
+    total: venta.total.toFixed(2), descuento: venta.descuento.toFixed(2), cambio: venta.cambio.toFixed(2), vendidaAt: venta.vendidaAt, duplicada,
   };
 }
 
-const selectVenta = { id: true, uuid: true, terminalId: true, consecutivo: true, total: true, cambio: true, vendidaAt: true } as const;
+const selectVenta = { id: true, uuid: true, terminalId: true, consecutivo: true, total: true, descuento: true, cambio: true, vendidaAt: true } as const;
 
 /**
  * Registro de ventas de la terminal. La tablet arma el ticket y el servidor lo
@@ -79,7 +79,7 @@ export class PosVentasService {
       this.prisma.productoPos.findMany({
         where: { id: { in: productoIds } },
         select: {
-          id: true, nombre: true, activo: true, ventaMostrador: true, requiereSabor: true, precioBase: true,
+          id: true, nombre: true, categoria: true, activo: true, ventaMostrador: true, requiereSabor: true, precioBase: true,
           cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true,
           preciosSucursal: { where: { sucursalId: terminal.sucursal.id }, select: { precio: true } },
         },
@@ -107,6 +107,7 @@ export class PosVentasService {
     let total = D(0);
     let unidadesQueCuentan = 0;
     let regalos = 0;
+    const precios2x1: Prisma.Decimal[] = [];
     const detalles: DetalleNuevo[] = data.renglones.map((renglon, index) => {
       const producto = productoPorId.get(renglon.productoId);
       if (!producto) throw new BadRequestException(`El producto ${renglon.productoId} no existe`);
@@ -147,6 +148,7 @@ export class PosVentasService {
           throw new BadRequestException(`${producto.nombre} no lleva sabor`);
         }
         if (producto.cuentaParaRegalo) unidadesQueCuentan += renglon.cantidad;
+        if (producto.categoria === CATEGORIA_2X1) for (let i = 0; i < renglon.cantidad; i += 1) precios2x1.push(precio);
       }
       const importe = precio.mul(renglon.cantidad);
       total = total.add(importe);
@@ -159,6 +161,14 @@ export class PosVentasService {
       if (!tolerante) throw new BadRequestException('El ticket tiene más regalos de los que corresponden a la promoción');
       diferencias.push({ tipo: 'REGALO', detalle: `${regalos} regalos para ${unidadesQueCuentan} unidades que suman` });
     }
+    // 2x1 en hielitos: la tablet envía lo que descontó y el servidor lo compara con la regla.
+    const descuento = D(data.descuento ?? '0');
+    const descuentoVigente = descuento2x1(precios2x1);
+    if (!descuento.equals(descuentoVigente)) {
+      anotar({ tipo: 'PROMOCION', detalle: `2x1 en hielitos: descontado ${descuento.toFixed(2)}, vigente ${descuentoVigente.toFixed(2)}` }, 'El descuento del 2x1 en hielitos no coincide. Actualiza el catálogo.');
+    }
+    if (descuento.gte(total)) throw new BadRequestException('El descuento no puede ser igual o mayor que el ticket');
+    total = total.sub(descuento);
     if (total.lte(0)) throw new BadRequestException('El total de la venta debe ser mayor a cero');
 
     const metodos = new Set<string>();
@@ -186,7 +196,7 @@ export class PosVentasService {
     for (let intento = 0; ; intento += 1) {
       try {
         return await this.guardar(terminal, cajera, data, requestId, opciones, {
-          consecutivo, vendidaAt, total, efectivoRecibido, cambio, detalles, diferencias,
+          consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias,
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -211,9 +221,9 @@ export class PosVentasService {
 
   private async guardar(
     terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: RegistrarVentaDto, requestId: string | undefined, opciones: OpcionesVenta,
-    calculado: { consecutivo: number; vendidaAt: Date; total: Prisma.Decimal; efectivoRecibido: Prisma.Decimal | null; cambio: Prisma.Decimal; detalles: DetalleNuevo[]; diferencias: Diferencia[] },
+    calculado: { consecutivo: number; vendidaAt: Date; total: Prisma.Decimal; descuento: Prisma.Decimal; efectivoRecibido: Prisma.Decimal | null; cambio: Prisma.Decimal; detalles: DetalleNuevo[]; diferencias: Diferencia[] },
   ) {
-    const { consecutivo, vendidaAt, total, efectivoRecibido, cambio, detalles, diferencias } = calculado;
+    const { consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias } = calculado;
     return this.prisma.$transaction(async (tx) => {
         const turno = opciones.turnoUuid
           ? await this.caja.turnoPorUuidBloqueado(tx, terminal.id, opciones.turnoUuid, cajera.id)
@@ -222,7 +232,7 @@ export class PosVentasService {
           data: {
             uuid: data.uuid, terminalId: terminal.id, sucursalId: terminal.sucursal.id, usuarioId: cajera.id, consecutivo, turnoId: turno.id,
             sinConexion: Boolean(opciones.sinConexion), diferencias: diferencias.length ? diferencias : Prisma.DbNull,
-            vendidaAt, total, efectivoRecibido, cambio, versionCatalogo: data.versionCatalogo,
+            vendidaAt, total, descuento, efectivoRecibido, cambio, versionCatalogo: data.versionCatalogo,
             detalles: { create: detalles },
             pagos: { create: data.pagos.map((pago) => ({ metodo: pago.metodo as MetodoPagoPos, monto: D(pago.monto) })) },
           },

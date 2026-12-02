@@ -6,7 +6,7 @@ import { aHora } from '../sucursales/horarios.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import type { ActualizarProductoDto, ConfigurarTicketDto, CrearProductoDto, PrecioSucursalDto } from './dto.js';
 import type { TerminalAutenticada } from './pos-terminales.service.js';
-import { CARGO_CAMBIO_REGALO, REGALO_CADA } from './promocion.js';
+import { CARGO_CAMBIO_REGALO, CATEGORIA_2X1, REGALO_CADA } from './promocion.js';
 
 const selectProducto = {
   id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true, activo: true,
@@ -219,7 +219,7 @@ export class PosCatalogoService {
         mensaje: config?.mensaje ?? '¡Gracias por tu compra!',
       },
       impresora: datos.impresoraHost ? { host: datos.impresoraHost, puerto: datos.impresoraPuerto } : null,
-      promocion: { regaloCada: REGALO_CADA, cargoCambio: CARGO_CAMBIO_REGALO },
+      promocion: { regaloCada: REGALO_CADA, cargoCambio: CARGO_CAMBIO_REGALO, dosPorUnoCategoria: CATEGORIA_2X1 },
       // Horario de turnos de la sucursal (fase 6): el corte se habilita a la hora de fin del turno.
       horarios: horarios.map((h) => ({ turno: h.turno, inicio: aHora(h.inicioMinutos), fin: aHora(h.finMinutos) })),
       sabores: objetivos.map(({ sabor }) => sabor).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),

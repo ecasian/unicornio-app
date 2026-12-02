@@ -195,6 +195,9 @@ export class RegistrarVentaDto {
 
   @ApiProperty({ type: [PagoVentaDto] }) @IsArray() @ArrayMaxSize(4) @ValidateNested({ each: true }) @Type(() => PagoVentaDto)
   pagos!: PagoVentaDto[];
+
+  @ApiPropertyOptional({ example: '15.00', description: 'Promoción 2x1 en hielitos: lo descontado del ticket (0 si no aplica)' }) @IsOptional() @IsString() @Matches(MONTO)
+  descuento?: string;
 }
 
 export class ConfigurarImpresoraDto {
@@ -374,6 +377,9 @@ export class VentaDiferidaDto {
 
   @IsArray() @ArrayMaxSize(4) @ValidateNested({ each: true }) @Type(() => PagoVentaDto)
   pagos!: PagoVentaDto[];
+
+  @IsOptional() @IsString() @Matches(MONTO)
+  descuento?: string;
 }
 
 export class CorteZDiferidoDto {

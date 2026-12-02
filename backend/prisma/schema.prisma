@@ -855,6 +855,8 @@ model VentaPos {
   consecutivo           Int
   vendidaAt             DateTime
   total                 Decimal                        @db.Decimal(10, 2)
+  /// Promoción 2x1 en hielitos: lo descontado; total = suma de importes − descuento.
+  descuento             Decimal                        @default(0) @db.Decimal(10, 2)
   efectivoRecibido      Decimal?                       @db.Decimal(10, 2)
   cambio                Decimal                        @default(0) @db.Decimal(10, 2)
   versionCatalogo       String

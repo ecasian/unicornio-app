@@ -77,6 +77,7 @@ const rules: PermissionRule[] = [
   // El inicio filtra cada pendiente por el permiso que lo resuelve.
   { method: 'GET', path: /^\/api\/inicio\/pendientes$/, permission: 'auth:session' },
   { method: 'GET', path: /^\/api\/tablero$/, permission: 'tablero:read' },
+  { method: 'GET', path: /^\/api\/reportes\/ventas(\/(opciones|tickets|tickets\/\d+|excel|pdf))?$/, permission: 'reportes-ventas:read' },
   { method: 'GET', path: /^\/api\/auth\/(users|roles)$/, permission: 'usuarios:manage' },
   { method: 'POST', path: /^\/api\/auth\/users$/, permission: 'usuarios:manage' },
   { method: 'PATCH', path: /^\/api\/auth\/users\/\d+\/active$/, permission: 'usuarios:manage' },

@@ -499,6 +499,24 @@ visitadas en el periodo) y pedidos anticipados por entregar. En escritorio,
 pendientes y tablero van lado a lado sin scroll; en el celular se alternan.
 Cualquier indicador nuevo requiere autorización explícita.
 
+## Reporte de ventas
+
+Los dueños autorizaron un reporte de ventas de las sucursales en el ERP
+(`/sucursales/reporte-ventas`, `GET /api/reportes/ventas`, permiso `reportes-ventas:read`,
+todos los `ADMIN_GENERAL`). Es de solo lectura. Filtros: periodo de hasta un año (atajos hoy,
+ayer, 7 y 15 días, mes en curso y anterior, bimestre, trimestre, semestre, año en curso y
+anterior, o desde/hasta), sucursales marcadas con casillas (al menos una), cajera y producto
+(tickets que lo incluyen). Los días son de `BUSINESS_TIMEZONE` y cuenta la hora de la tablet.
+La venta neta excluye las canceladas. Muestra resumen (venta neta, tickets, ticket promedio,
+descuentos 2x1), venta por sucursal, por día (por mes con más de 62 días), por producto, por
+sabor en litros (mitad y mitad reparte la mitad), por método de pago y por cajera; los tickets
+por página con su detalle (productos, sabores, precios, 2x1, pagos); las cancelaciones aparte
+(qué, cuánto, quién autorizó y el motivo) y los pedidos anticipados aparte (anticipos,
+liquidaciones y devoluciones cobrados en el periodo, sin sumarse a la venta de mostrador; el
+celular del cliente no aparece). Se descarga en Excel (una hoja por sección, montos como
+números y un renglón por producto vendido) y en PDF (el detalle de tickets solo hasta 300;
+con más, remite al Excel), generados en el backend con `exceljs` y `pdfkit`.
+
 ## Fuera del alcance autorizado
 
 No implementar todavía:

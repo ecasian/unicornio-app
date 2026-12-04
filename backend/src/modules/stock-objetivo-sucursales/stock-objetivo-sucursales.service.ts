@@ -27,7 +27,7 @@ export class StockObjetivoSucursalesService {
   async get(sucursalId: number) {
     const sucursal = await this.requireSucursal(sucursalId);
     const objetivos = await this.prisma.stockObjetivoSucursal.findMany({ where: { sucursalId }, include: includeSabor, orderBy: { saborId: 'asc' } });
-    return { sucursal, objetivos: objetivos.map(({ saborId, sabor, litros, createdAt, updatedAt }) => ({ saborId, sabor: sabor.nombre, saborActivo: sabor.activo, litros: litros.toString(), createdAt, updatedAt })) };
+    return { sucursal, objetivos: objetivos.map(({ saborId, sabor, litros, minimoLitros, createdAt, updatedAt }) => ({ saborId, sabor: sabor.nombre, saborActivo: sabor.activo, litros: litros.toString(), minimoLitros: minimoLitros?.toString() ?? null, createdAt, updatedAt })) };
   }
 
   async replace(sucursalId: number, data: ReemplazarStockObjetivoSucursalDto) {
@@ -37,6 +37,10 @@ export class StockObjetivoSucursalesService {
       if (!Number.isInteger(item.saborId) || item.saborId <= 0 || typeof item.litros !== 'string' || !litrosPattern.test(item.litros)) {
         throw new BadRequestException('Cada objetivo requiere un sabor y litros decimales no negativos de hasta tres posiciones y máximo 11 enteros');
       }
+      if (item.minimoLitros !== undefined && item.minimoLitros !== null && (typeof item.minimoLitros !== 'string' || !litrosPattern.test(item.minimoLitros))) {
+        throw new BadRequestException('El mínimo debe ser un decimal no negativo de hasta tres posiciones');
+      }
+      if (item.minimoLitros != null && new Prisma.Decimal(item.minimoLitros).greaterThan(item.litros)) throw new BadRequestException('El mínimo no puede ser mayor que el máximo');
       if (ids.has(item.saborId)) throw new BadRequestException('No repitas sabores en los objetivos');
       ids.add(item.saborId);
     }
@@ -60,7 +64,8 @@ export class StockObjetivoSucursalesService {
           const flavor = flavorById.get(previous.saborId);
           if (!flavor) throw new BadRequestException(`El sabor ${previous.saborId} asociado a un objetivo ya no existe`);
           const next = data.objetivos.find((item) => item.saborId === previous.saborId);
-          if (!flavor.activo && (!next || !previous.litros.equals(new Prisma.Decimal(next.litros)))) {
+          const minimoIgual = (previous.minimoLitros?.toString() ?? null) === (next?.minimoLitros != null ? new Prisma.Decimal(next.minimoLitros).toString() : null);
+          if (!flavor.activo && (!next || !previous.litros.equals(new Prisma.Decimal(next.litros)) || !minimoIgual)) {
             throw new BadRequestException(`Conserva sin cambios el objetivo existente del sabor inactivo ${previous.saborId}`);
           }
         }
@@ -78,12 +83,12 @@ export class StockObjetivoSucursalesService {
           if (previous && !flavorById.get(item.saborId)?.activo) continue;
           await tx.stockObjetivoSucursal.upsert({
             where: { sucursalId_saborId: { sucursalId, saborId: item.saborId } },
-            create: { sucursalId, saborId: item.saborId, litros: new Prisma.Decimal(item.litros) },
-            update: { litros: new Prisma.Decimal(item.litros) },
+            create: { sucursalId, saborId: item.saborId, litros: new Prisma.Decimal(item.litros), minimoLitros: item.minimoLitros != null ? new Prisma.Decimal(item.minimoLitros) : null },
+            update: { litros: new Prisma.Decimal(item.litros), minimoLitros: item.minimoLitros != null ? new Prisma.Decimal(item.minimoLitros) : null },
           });
         }
         const objetivos = await tx.stockObjetivoSucursal.findMany({ where: { sucursalId }, include: includeSabor, orderBy: { saborId: 'asc' } });
-        const result = { sucursal: { id: sucursal.id, nombre: sucursal.nombre, activo: sucursal.activo }, objetivos: objetivos.map(({ saborId, sabor, litros, createdAt, updatedAt }) => ({ saborId, sabor: sabor.nombre, saborActivo: sabor.activo, litros: litros.toString(), createdAt, updatedAt })) };
+        const result = { sucursal: { id: sucursal.id, nombre: sucursal.nombre, activo: sucursal.activo }, objetivos: objetivos.map(({ saborId, sabor, litros, minimoLitros, createdAt, updatedAt }) => ({ saborId, sabor: sabor.nombre, saborActivo: sabor.activo, litros: litros.toString(), minimoLitros: minimoLitros?.toString() ?? null, createdAt, updatedAt })) };
         await recordMutationSucceededInTransaction(tx);
         return result;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

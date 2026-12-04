@@ -92,7 +92,8 @@ horarios de turno, conteos de inventario de apertura y cierre en la tablet de la
 sucursal (fase 6 del POS), propuestas de abastecimiento, traspasos de producción a
 sucursal recibidos en la tablet, historial de traspasos de la sucursal en la tablet (sin saldos de
 inventario), inventario de yogurt en tiempo real (fase 5 del
-POS) y pedidos anticipados (fase 7 del POS). Cualquier funcionalidad nueva de sucursal fuera de esa lista requiere
+POS), pedidos anticipados (fase 7 del POS) y mínimo y máximo de yogurt e insumos por sucursal
+(ver «Insumos»). Cualquier funcionalidad nueva de sucursal fuera de esa lista requiere
 autorización explícita.
 
 El cierre por QR, las invitaciones y los equipos personales de las empleadas se
@@ -129,6 +130,33 @@ inicial; los saborizados previos no se acreditan por separado.
 Las entregas a tiendas externas todavía no descuentan del inventario de
 producción.
 
+## Insumos
+
+Los dueños autorizaron el control de insumos por fases. Fase A (autorizada): catálogo de
+insumos (`Insumo`: envases, vasos, tapas, cucharas, servilletas, etiquetas, cintas, bolsas…)
+que dan de alta los administradores; todo se cuenta en piezas y `piezasPorPaquete` es solo la
+presentación de entrega. No se borran: se desactivan. Producción lleva su inventario de
+insumos en piezas: libro append-only `MovimientoInsumoProduccion` (trigger; el saldo es la
+suma) que arranca con un conteo físico inicial; después, entradas del proveedor (solo cantidad
+y nota, requieren el conteo inicial) y conteos físicos que registran la diferencia contra el
+sistema. Entradas y conteos exigen estar en producción, también a `ADMIN_GENERAL`. Si el saldo
+de un insumo activo baja de `Insumo.minimoProduccion`, el inicio muestra el pendiente
+«insumos bajo el mínimo» a quien tiene `insumos:manage`. Cada sucursal tiene mínimo y máximo
+de piezas por insumo (`StockObjetivoInsumoSucursal`) y el stock objetivo de yogurt suma un
+mínimo en litros (`StockObjetivoSucursal.minimoLitros`, nulo = sin mínimo; el máximo es
+`litros`); los configura cualquier administrador. Permisos `insumos:read` e `insumos:manage`
+(solo `ADMIN_GENERAL`).
+
+Fases siguientes, ya decididas, cada una con su slice: B) recetas de insumos por producto que
+descuentan en tiempo real con la venta (las cancelaciones los regresan; los insumos libres como
+servilletas, cintas y bolsas de camiseta no van en receta), conteo de insumos en cada cierre de
+turno en la tablet, libro de insumos de la sucursal, traspasos que llevan insumos y propuesta de
+abastecimiento que sugiere surtir lo que está en el mínimo o debajo (hasta el máximo) y lo demás
+como opcional; los pedidos anticipados no descuentan insumos. C) requisiciones extraordinarias
+desde la tablet (varias abiertas; las cancela quien la hizo o un administrador en el ERP;
+producción las atiende con un traspaso, que puede surtir varias, y si manda menos queda
+atendida parcialmente con nota) y avisos por mínimo de las sucursales.
+
 ## Presencia física por ubicación
 
 Producción no tiene equipo fijo: enviar traspasos y registrar conteos exigen
@@ -138,7 +166,8 @@ El administrador fija el punto y el radio de producción (30 m por defecto, entr
 5 y 500 m, calibrable). Sin
 ubicación configurada, sin permiso de ubicación, con lectura imprecisa (peor
 que ± 50 m) o fuera del radio, la operación se bloquea. `ADMIN_GENERAL` opera
-desde cualquier lugar. La decisión se toma en el backend; solo se guardan la
+desde cualquier lugar, salvo en las entradas y conteos de insumos de producción, que también
+exigen su presencia. La decisión se toma en el backend; solo se guardan la
 distancia y la precisión, nunca las coordenadas de la persona.
 
 ## Punto de venta (POS)
@@ -218,7 +247,8 @@ identifica por el uuid del turno y es idempotente. Cancelaciones, corte X y cort
 de turnos ajenos siguen requiriendo internet.
 
 Fase 5 (autorizada): inventario de yogurt de cada sucursal en tiempo real, solo en
-litros por sabor (hielitos, cereales, extras e insumos quedan para otra fase). Libro
+litros por sabor (hielitos, cereales y extras quedan para otra fase; los insumos tienen su propia
+sección). Libro
 append-only `MovimientoInventarioSucursal` (trigger); el saldo es la suma. Arranca con el
 primer cierre por turno confirmado de la sucursal (`CONTEO_INICIAL`); lo ocurrido hasta
 ese momento no se registra. Después: `TRASPASO_RECIBIDO` (solo lo recibido), `VENTA`

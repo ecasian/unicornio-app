@@ -257,6 +257,8 @@ function describirPendiente(pendiente: Pendiente, hoy: string) {
       return { texto: `${n} ${plural('propuesta de abastecimiento en borrador', 'propuestas de abastecimiento en borrador')}`, accion: 'Abrir', to: `/sucursales/propuesta-abastecimiento?fecha=${pendiente.fecha}` };
     case 'CORTES_CON_DIFERENCIA':
       return { texto: `${n} ${plural('corte', 'cortes')} de ${pendiente.fecha === hoy ? 'hoy' : 'ayer'} con diferencia`, accion: 'Ver cortes', to: `/admin/pos/cortes?fecha=${pendiente.fecha}` };
+    case 'INSUMOS_BAJO_MINIMO':
+      return { texto: `${n} ${plural('insumo', 'insumos')} de producción bajo el mínimo`, accion: 'Ver insumos', to: '/produccion/insumos' };
   }
 }
 

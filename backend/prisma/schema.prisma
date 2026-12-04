@@ -38,6 +38,8 @@ model Repartidor {
 
 model UsuarioInterno {
   id                           Int                              @id @default(autoincrement())
+  conteosInsumos               ConteoInsumoProduccion[]
+  movimientosInsumos           MovimientoInsumoProduccion[]
   nombre                       String
   username                     String                           @unique @db.VarChar(40)
   email                        String?                          @unique
@@ -270,6 +272,7 @@ model Sucursal {
   cuentasInternas          UsuarioInterno[]
   equipos                  EquipoSucursal[]
   stockObjetivos           StockObjetivoSucursal[]
+  objetivosInsumos         StockObjetivoInsumoSucursal[]
   propuestasAbastecimiento PropuestaAbastecimiento[]
   traspasos                TraspasoSucursal[]
   terminalesPos            TerminalPos[]
@@ -285,13 +288,16 @@ model Sucursal {
 }
 
 model StockObjetivoSucursal {
-  sucursalId Int
-  saborId    Int
-  litros     Decimal  @db.Decimal(14, 3)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  sucursal   Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  sabor      Sabor    @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  sucursalId   Int
+  saborId      Int
+  /// Máximo: litros deseados tras abastecimiento.
+  litros       Decimal  @db.Decimal(14, 3)
+  /// Mínimo en litros (nulo = sin mínimo): al llegar a él la sucursal se debe surtir.
+  minimoLitros Decimal? @db.Decimal(14, 3)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  sucursal     Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  sabor        Sabor    @relation(fields: [saborId], references: [id], onDelete: Restrict)
 
   @@id([sucursalId, saborId])
   @@index([saborId])
@@ -1159,4 +1165,82 @@ model PagoPedidoAnticipado {
   @@unique([pedidoId, tipo, metodo])
   @@index([turnoCajaId])
   @@index([usuarioId])
+}
+
+/// Insumo que producción almacena y reparte a las sucursales (envases, vasos, tapas, cucharas…).
+/// Todo se cuenta en piezas; `piezasPorPaquete` es solo la presentación de entrega. No se borra: se desactiva.
+model Insumo {
+  id               Int                             @id @default(autoincrement())
+  nombre           String                          @unique
+  piezasPorPaquete Int?
+  /// Aviso en el inicio cuando el saldo de producción baja de este número de piezas (nulo = sin aviso).
+  minimoProduccion Int?
+  activo           Boolean                         @default(true)
+  createdAt        DateTime                        @default(now())
+  updatedAt        DateTime                        @updatedAt
+  conteos          DetalleConteoInsumoProduccion[]
+  movimientos      MovimientoInsumoProduccion[]
+  objetivos        StockObjetivoInsumoSucursal[]
+}
+
+/// Conteo físico de insumos en producción; el primero es el inventario inicial.
+model ConteoInsumoProduccion {
+  id             Int                             @id @default(autoincrement())
+  actorUsuarioId Int
+  distanciaM     Int?
+  precisionM     Int?
+  createdAt      DateTime                        @default(now())
+  actor          UsuarioInterno                  @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
+  detalles       DetalleConteoInsumoProduccion[]
+  movimientos    MovimientoInsumoProduccion[]
+}
+
+model DetalleConteoInsumoProduccion {
+  conteoId       Int
+  insumoId       Int
+  piezasSistema  Int
+  piezasContadas Int
+  conteo         ConteoInsumoProduccion @relation(fields: [conteoId], references: [id], onDelete: Restrict)
+  insumo         Insumo                 @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+
+  @@id([conteoId, insumoId])
+}
+
+enum TipoMovimientoInsumo {
+  CONTEO
+  ENTRADA
+}
+
+/// Libro append-only del inventario de insumos de producción en piezas; el saldo es la suma.
+model MovimientoInsumoProduccion {
+  id             Int                     @id @default(autoincrement())
+  insumoId       Int
+  tipo           TipoMovimientoInsumo
+  piezas         Int
+  nota           String?
+  conteoId       Int?
+  actorUsuarioId Int
+  distanciaM     Int?
+  precisionM     Int?
+  createdAt      DateTime                @default(now())
+  insumo         Insumo                  @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+  conteo         ConteoInsumoProduccion? @relation(fields: [conteoId], references: [id], onDelete: Restrict)
+  actor          UsuarioInterno          @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
+
+  @@index([insumoId, createdAt])
+}
+
+/// Mínimo y máximo de piezas de un insumo en una sucursal.
+model StockObjetivoInsumoSucursal {
+  sucursalId Int
+  insumoId   Int
+  minimo     Int
+  maximo     Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  sucursal   Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  insumo     Insumo   @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+
+  @@id([sucursalId, insumoId])
+  @@index([insumoId])
 }

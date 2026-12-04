@@ -32,7 +32,11 @@ const traspasoBase = { id: 9, sucursal: { id: 4, nombre: 'Rincón del Colibrí' 
   detalles: [
     { saborId: 1, sabor: 'Fresa', formato: 'CUBETA_10', formatoNombre: 'Cubeta 10 L', litrosPorUnidad: 10, cantidadEnviada: 2, cantidadRecibida: null },
     { saborId: 2, sabor: 'Nuez', formato: 'LITRO', formatoNombre: 'Litro suelto', litrosPorUnidad: 1, cantidadEnviada: 1, cantidadRecibida: null },
-  ] };
+  ],
+  insumos: [] as { insumoId: number; insumo: string; piezasEnviadas: number; piezasRecibidas: number | null }[] };
+const inventarioInsumos = { conteoInicialRegistrado: true, ultimoConteo: null, movimientos: [], saldos: [
+  { insumoId: 7, insumo: 'Envase de litro', activo: true, piezasPorPaquete: 30, minimoProduccion: null, piezas: 100, bajoMinimo: false },
+] };
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -41,6 +45,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', withCsrfMock(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });
     if (url.endsWith('/inventario-produccion')) return json(saldosOverride ?? saldos);
+    if (url.endsWith('/inventario-insumos')) return json(inventarioInsumos);
     if (url.endsWith('/inventario-produccion/conteos')) return json({ id: 2 }, 201);
     if (url.endsWith('/sucursales')) return json([{ id: 4, nombre: 'Rincón del Colibrí', activo: true }]);
     if (url.includes('/traspasos/recepcion/4')) return json({ sucursal: { id: 4, nombre: 'Rincón del Colibrí' }, traspasos: [{ ...traspasoBase, estado: 'ENVIADO' }] });
@@ -102,6 +107,30 @@ describe('Inventario de producción y traspasos UX', () => {
     expect(body('/traspasos')).toEqual({ sucursalId: 4, nota: 'Va la fresa del martes', ubicacion: UBICACION_PRUEBA, detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidad: 2 }, { saborId: 2, formato: 'LITRO', cantidad: 1 }] });
     expect(container.textContent).toContain('Traspaso #9 enviado a Rincón del Colibrí');
     expect(button('Resolver diferencia')).toBeUndefined();
+  });
+
+  it('envía solo insumos sumando paquetes y piezas sueltas, sin pasar del saldo de producción', async () => {
+    await render(<TraspasosPage />, ['traspasos:read', 'traspasos:manage', 'insumos:read']);
+    await act(async () => setValue(container.querySelector('select') as HTMLSelectElement, '4'));
+    await act(async () => button('Agregar insumo')!.click());
+    await act(async () => button('Quitar')!.click());
+    expect(container.querySelector('select[aria-label="Sabor de la línea 1"]')).toBeNull();
+    await act(async () => setValue(container.querySelector('select[aria-label="Insumo 1"]') as HTMLSelectElement, '7'));
+    await act(async () => setValue(container.querySelector('input[aria-label="Paquetes del insumo 1"]') as HTMLInputElement, '4'));
+    expect(container.textContent).toContain('No alcanzan los insumos de producción: Envase de litro (se envían 120, hay 100)');
+    expect(button('Enviar traspaso')!.disabled).toBe(true);
+    await act(async () => setValue(container.querySelector('input[aria-label="Paquetes del insumo 1"]') as HTMLInputElement, '2'));
+    await act(async () => setValue(container.querySelector('input[aria-label="Piezas sueltas del insumo 1"]') as HTMLInputElement, '5'));
+    expect(container.textContent).toContain('65 pzas');
+    await act(async () => button('Enviar traspaso')!.click()); await flush();
+    expect(body('/traspasos')).toEqual({ sucursalId: 4, ubicacion: UBICACION_PRUEBA, detalles: [], insumos: [{ insumoId: 7, piezas: 65 }] });
+  });
+
+  it('muestra los insumos enviados y recibidos de cada traspaso', async () => {
+    listaOverride = [{ ...traspasoBase, estado: 'CON_DIFERENCIA', recibidoPor: { id: 3, nombre: 'Ana' }, recibidoAt: '2026-11-21T10:00:00.000Z', litrosRecibidos: '21',
+      detalles: traspasoBase.detalles.map((linea) => ({ ...linea, cantidadRecibida: linea.cantidadEnviada })), insumos: [{ insumoId: 7, insumo: 'Envase de litro', piezasEnviadas: 30, piezasRecibidas: 28 }] }];
+    await render(<TraspasosPage />, ['traspasos:read']);
+    expect(container.querySelector('[aria-label="Insumos del traspaso 9"]')!.textContent).toContain('Enviado 30 pzas · recibido 28');
   });
 
   it('lets only the administrator resolve a difference with an explanation', async () => {

@@ -8,7 +8,7 @@ export type InventarioInsumos = {
   conteoInicialRegistrado: boolean;
   ultimoConteo: { id: number; fecha: string; actor: string } | null;
   saldos: { insumoId: number; insumo: string; activo: boolean; piezasPorPaquete: number | null; minimoProduccion: number | null; piezas: number; bajoMinimo: boolean }[];
-  movimientos: { id: number; tipo: 'CONTEO' | 'ENTRADA'; descripcion: string; insumo: string; piezas: number; nota: string | null; fecha: string; actor: string }[];
+  movimientos: { id: number; tipo: 'CONTEO' | 'ENTRADA' | 'TRASPASO_SALIDA' | 'AJUSTE_TRASPASO' | 'CANCELACION_TRASPASO'; descripcion: string; insumo: string; piezas: number; nota: string | null; fecha: string; actor: string; traspasoId: number | null }[];
 };
 
 export type ObjetivosInsumosSucursal = {

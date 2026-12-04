@@ -108,7 +108,8 @@ registra la diferencia contra el saldo del sistema. El saborizado
 (acondicionamiento de YogurtBase) suma automáticamente los litros obtenidos.
 
 Un traspaso de producción a sucursal se arma por sabor en cubetas de 10, 6 o
-4 L, o en litros sueltos para sabores que una sucursal vende poco. Al enviarlo
+4 L, o en litros sueltos para sabores que una sucursal vende poco; también puede
+llevar insumos en piezas (ver «Insumos»). Al enviarlo
 se descuenta de producción; no se envía más de lo que hay. La empleada de turno
 lo recibe en la tablet de la sucursal con su PIN y registra la cantidad realmente
 recibida (requiere internet), cuando quiera; mientras haya traspasos en camino la
@@ -162,8 +163,17 @@ permite saldo negativo; nunca se bloquea una venta. Los pedidos anticipados no d
 El ERP muestra los insumos de cada sucursal en el inventario en vivo (contado, vendido, cancelado,
 ajuste, saldo y si está en el mínimo).
 
-Fases siguientes, ya decididas, cada una con su slice: B2) traspasos que llevan insumos (descuentan
-del inventario de insumos de producción y se acreditan a la sucursal al recibirlos). B3) propuesta de
+Fase B2 (autorizada): un traspaso de producción a sucursal puede llevar insumos en piezas
+(`DetalleTraspasoInsumo`), solos o junto con yogurt y pedidos. Al enviarlo se descuentan del inventario
+de insumos de producción (`TRASPASO_SALIDA`; requiere el conteo inicial de insumos y no se envía más
+del saldo; un traspaso solo de insumos no exige el conteo inicial de yogurt). La tablet registra las
+piezas recibidas de cada insumo con las mismas reglas del yogurt: si difiere, nota obligatoria y queda
+con diferencia; a la sucursal solo se le acredita lo recibido (`TRASPASO_RECIBIDO` en su libro de
+insumos). Resolver ajustando producción regresa lo no recibido (`AJUSTE_TRASPASO`) y cancelar un
+traspaso en camino regresa todas las piezas (`CANCELACION_TRASPASO`). El historial de la tablet
+muestra los insumos sin saldos.
+
+Fase siguiente, ya decidida, con su slice: B3) propuesta de
 abastecimiento que sugiere surtir lo que está en el mínimo o debajo (hasta el máximo) y lo demás
 como opcional, para yogurt e insumos. C) requisiciones extraordinarias
 desde la tablet (varias abiertas; las cancela quien la hizo o un administrador en el ERP;

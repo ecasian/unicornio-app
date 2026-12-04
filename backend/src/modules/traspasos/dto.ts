@@ -9,6 +9,17 @@ export class DetalleEnvioTraspasoDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(999) cantidad!: number;
 }
 
+/** Fase B2 de insumos: piezas de un insumo que viajan en el traspaso. */
+export class InsumoEnvioTraspasoDto {
+  @Type(() => Number) @IsInt() @IsPositive() insumoId!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(9999999) piezas!: number;
+}
+
+export class InsumoRecepcionTraspasoDto {
+  @Type(() => Number) @IsInt() @IsPositive() insumoId!: number;
+  @Type(() => Number) @IsInt() @Min(0) @Max(9999999) piezasRecibidas!: number;
+}
+
 export class EnviarTraspasoDto {
   @Type(() => Number) @IsInt() @IsPositive() sucursalId!: number;
   @IsArray() @ValidateNested({ each: true }) @Type(() => DetalleEnvioTraspasoDto)
@@ -16,6 +27,8 @@ export class EnviarTraspasoDto {
   /** Fase 7: pedidos anticipados confirmados de la sucursal que viajan en este traspaso. */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @Type(() => Number) @IsInt({ each: true }) @IsPositive({ each: true })
   pedidoIds?: number[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => InsumoEnvioTraspasoDto)
+  insumos?: InsumoEnvioTraspasoDto[];
   @IsOptional() @IsString() @Length(0, 500) nota?: string;
   @IsOptional() @ValidateNested() @Type(() => UbicacionDto) ubicacion?: UbicacionDto;
 }
@@ -35,6 +48,8 @@ export class HistorialTraspasosQuery {
 export class RecibirTraspasoDto {
   @IsArray() @ValidateNested({ each: true }) @Type(() => DetalleRecepcionTraspasoDto)
   detalles!: DetalleRecepcionTraspasoDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => InsumoRecepcionTraspasoDto)
+  insumos?: InsumoRecepcionTraspasoDto[];
   @IsOptional() @IsString() @Length(0, 500) nota?: string;
 }
 

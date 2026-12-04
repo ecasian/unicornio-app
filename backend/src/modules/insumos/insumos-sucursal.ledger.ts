@@ -130,3 +130,15 @@ export async function registrarCancelacionInsumos(tx: Tx, cancelacion: { id: num
     sucursalId, insumoId: d.insumoId, tipo: TipoMovimientoInsumoSucursal.CANCELACION_VENTA, piezas: -d.piezas, ocurridoAt: cancelacion.createdAt, cancelacionId: cancelacion.id, ventaId: cancelacion.ventaId,
   })) });
 }
+
+/** Acredita a la sucursal las piezas realmente recibidas de un traspaso (fase B2). */
+export async function registrarTraspasoRecibidoInsumos(tx: Tx, traspaso: { id: number; sucursalId: number; recibidoAt: Date }, piezasPorInsumo: Map<number, number>): Promise<void> {
+  const recibidas = [...piezasPorInsumo].filter(([, piezas]) => piezas > 0);
+  if (!recibidas.length) return;
+  await lockInventarioSucursal(tx, traspaso.sucursalId);
+  const inicio = await inicioInsumos(tx, traspaso.sucursalId);
+  if (!inicio || traspaso.recibidoAt <= inicio) return;
+  await tx.movimientoInsumoSucursal.createMany({ data: recibidas.map(([insumoId, piezas]) => ({
+    sucursalId: traspaso.sucursalId, insumoId, tipo: TipoMovimientoInsumoSucursal.TRASPASO_RECIBIDO, piezas, ocurridoAt: traspaso.recibidoAt, traspasoId: traspaso.id,
+  })) });
+}

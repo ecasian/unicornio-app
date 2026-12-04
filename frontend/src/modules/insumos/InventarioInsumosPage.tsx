@@ -122,7 +122,7 @@ export function InventarioInsumosPage() {
       <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Últimos movimientos</h2>
       <ul className="mt-2 divide-y divide-slate-100 text-sm">
         {datos.movimientos.map((m) => <li key={m.id} className="flex flex-wrap justify-between gap-2 py-2">
-          <span>{fecha(m.fecha)} · {m.descripcion} · {m.insumo} · {m.actor}{m.nota ? ` · «${m.nota}»` : ''}</span>
+          <span>{fecha(m.fecha)} · {m.descripcion}{m.traspasoId ? ` #${m.traspasoId}` : ''} · {m.insumo} · {m.actor}{m.nota ? ` · «${m.nota}»` : ''}</span>
           <span className={`font-semibold tabular-nums ${m.piezas < 0 ? 'text-red-800' : 'text-emerald-800'}`}>{m.piezas > 0 ? '+' : ''}{m.piezas} pzas</span>
         </li>)}
       </ul>

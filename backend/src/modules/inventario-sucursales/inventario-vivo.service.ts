@@ -129,11 +129,11 @@ export class InventarioVivoService {
       this.prisma.stockObjetivoInsumoSucursal.findMany({ where: { sucursalId }, select: { insumoId: true, minimo: true, maximo: true, insumo: { select: { activo: true } } } }),
     ]);
     const inicio = movimientos.find((m) => m.tipo === TipoMovimientoInsumoSucursal.CONTEO_INICIAL)?.ocurridoAt ?? null;
-    type Fila = { saldo: number; contado: number | null; conteoAt: Date | null; vendido: number; cancelado: number; ajusteUltimoConteo: number };
+    type Fila = { saldo: number; contado: number | null; conteoAt: Date | null; recibido: number; vendido: number; cancelado: number; ajusteUltimoConteo: number };
     const porInsumo = new Map<number, Fila>();
     const fila = (id: number) => {
       let actual = porInsumo.get(id);
-      if (!actual) { actual = { saldo: 0, contado: null, conteoAt: null, vendido: 0, cancelado: 0, ajusteUltimoConteo: 0 }; porInsumo.set(id, actual); }
+      if (!actual) { actual = { saldo: 0, contado: null, conteoAt: null, recibido: 0, vendido: 0, cancelado: 0, ajusteUltimoConteo: 0 }; porInsumo.set(id, actual); }
       return actual;
     };
     for (const o of objetivos) if (o.insumo.activo) fila(o.insumoId);
@@ -142,10 +142,11 @@ export class InventarioVivoService {
       actual.saldo += mov.piezas;
       const esConteo = mov.tipo === TipoMovimientoInsumoSucursal.CONTEO_INICIAL || mov.tipo === TipoMovimientoInsumoSucursal.AJUSTE_CONTEO;
       if (esConteo && mov.ventaId === null) {
-        if (!actual.conteoAt || mov.ocurridoAt > actual.conteoAt) { actual.vendido = 0; actual.cancelado = 0; actual.ajusteUltimoConteo = 0; actual.conteoAt = mov.ocurridoAt; }
+        if (!actual.conteoAt || mov.ocurridoAt > actual.conteoAt) { actual.recibido = 0; actual.vendido = 0; actual.cancelado = 0; actual.ajusteUltimoConteo = 0; actual.conteoAt = mov.ocurridoAt; }
         if (mov.tipo === TipoMovimientoInsumoSucursal.AJUSTE_CONTEO) actual.ajusteUltimoConteo += mov.piezas;
         actual.contado = actual.saldo;
-      } else if (mov.tipo === TipoMovimientoInsumoSucursal.VENTA) actual.vendido -= mov.piezas;
+      } else if (mov.tipo === TipoMovimientoInsumoSucursal.TRASPASO_RECIBIDO) actual.recibido += mov.piezas;
+      else if (mov.tipo === TipoMovimientoInsumoSucursal.VENTA) actual.vendido -= mov.piezas;
       else if (mov.tipo === TipoMovimientoInsumoSucursal.CANCELACION_VENTA) actual.cancelado += mov.piezas;
       else if (mov.tipo === TipoMovimientoInsumoSucursal.AJUSTE_CONTEO && actual.conteoAt && mov.ocurridoAt.getTime() === actual.conteoAt.getTime()) {
         // Compensación de una venta sin internet que llegó después del último cierre.
@@ -161,7 +162,7 @@ export class InventarioVivoService {
         const o = objetivo.get(insumoId);
         return {
           insumoId, insumo: nombres.get(insumoId) ?? '', conteoAt: a.conteoAt, contado: a.contado, ajusteUltimoConteo: a.ajusteUltimoConteo,
-          vendido: a.vendido, cancelado: a.cancelado, saldo: a.saldo, negativo: a.saldo < 0,
+          recibido: a.recibido, vendido: a.vendido, cancelado: a.cancelado, saldo: a.saldo, negativo: a.saldo < 0,
           minimo: o?.minimo ?? null, maximo: o?.maximo ?? null, bajoMinimo: inicio !== null && o !== undefined && a.saldo <= o.minimo,
         };
       }).sort((x, y) => x.insumo.localeCompare(y.insumo, 'es')),

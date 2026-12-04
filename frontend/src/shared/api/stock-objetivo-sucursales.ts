@@ -6,6 +6,7 @@ export type ObjetivoSucursal = {
   sabor: string;
   saborActivo: boolean;
   litros: string;
+  minimoLitros: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -36,6 +37,6 @@ export type ComparacionStockSucursal = {
 
 export const stockObjetivoSucursalesApi = {
   get: (sucursalId: number) => request<StockObjetivoSucursalResponse>(`/sucursales/${sucursalId}/stock-objetivo`),
-  replace: (sucursalId: number, objetivos: { saborId: number; litros: string }[]) => request<StockObjetivoSucursalResponse>(`/sucursales/${sucursalId}/stock-objetivo`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ objetivos }) }),
+  replace: (sucursalId: number, objetivos: { saborId: number; litros: string; minimoLitros?: string | null }[]) => request<StockObjetivoSucursalResponse>(`/sucursales/${sucursalId}/stock-objetivo`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ objetivos }) }),
   compare: (sucursalId: number, fecha: string, turno: TurnoInventario) => request<ComparacionStockSucursal>(`/sucursales/${sucursalId}/stock-objetivo/comparacion?fecha=${encodeURIComponent(fecha)}&turno=${turno}`),
 };

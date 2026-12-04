@@ -3,6 +3,7 @@ import { useState } from 'react';
 import {
   CATEGORIAS_POS, ETIQUETA_CATEGORIA, PRECIO_VALIDO, litrosValidos, posApi, type CategoriaPos, type ProductoPos, type ProductoPosInput,
 } from '../../shared/api/pos';
+import { insumosApi } from '../../shared/api/insumos';
 import { sucursalesApi, type Sucursal } from '../../shared/api/sucursales';
 
 const VACIO: ProductoPosInput = {
@@ -133,6 +134,7 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
   const client = useQueryClient();
   const [editando, setEditando] = useState(false);
   const [editandoPrecios, setEditandoPrecios] = useState(false);
+  const [editandoReceta, setEditandoReceta] = useState(false);
   const activar = useMutation({
     mutationFn: () => posApi.actualizarProducto(producto.id, { activo: !producto.activo }),
     onSuccess: () => void client.invalidateQueries({ queryKey: ['pos', 'productos'] }),
@@ -155,15 +157,18 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
           {producto.cuentaParaRegalo ? 'Suma para el regalo' : producto.regaloPredeterminado ? 'Regalo de la promoción' : 'Se puede pedir a cambio del regalo (+$2)'}
         </p>}
         {producto.preciosSucursal.length > 0 && <p className="text-sm text-fuchsia-900">{producto.preciosSucursal.map((item) => `${item.sucursal}: ${pesos(item.precio)}`).join(' · ')}</p>}
+        {producto.receta.length > 0 && <p className="text-sm text-slate-600">Insumos: {producto.receta.map((r) => `${r.piezas} ${r.insumo}`).join(' · ')}</p>}
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => setEditando(true)} className="min-h-11 rounded border px-3 font-semibold">Editar</button>
         <button type="button" onClick={() => setEditandoPrecios((valor) => !valor)} className="min-h-11 rounded border border-fuchsia-800 px-3 font-semibold text-fuchsia-900">Precios por sucursal</button>
+        <button type="button" onClick={() => setEditandoReceta((valor) => !valor)} className="min-h-11 rounded border border-slate-400 px-3 font-semibold text-slate-800">Receta de insumos</button>
         <button type="button" disabled={activar.isPending} onClick={() => activar.mutate()} className="min-h-11 rounded border px-3 font-semibold disabled:opacity-50">{producto.activo ? 'Desactivar' : 'Activar'}</button>
       </div>
     </div>
     {activar.error && <p role="alert" className="text-sm text-red-800">{activar.error.message}</p>}
     {editandoPrecios && <PreciosSucursalForm producto={producto} sucursales={sucursales} onDone={() => setEditandoPrecios(false)} />}
+    {editandoReceta && <RecetaForm producto={producto} onDone={() => setEditandoReceta(false)} />}
   </article>;
 }
 
@@ -189,6 +194,41 @@ function PreciosSucursalForm({ producto, sucursales, onDone }: { producto: Produ
     {guardar.error && <p role="alert" className="text-sm text-red-800">{guardar.error.message}</p>}
     <div className="flex gap-3">
       <button type="submit" disabled={!todosValidos || guardar.isPending} className="min-h-11 rounded bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">{guardar.isPending ? 'Guardando…' : 'Guardar precios'}</button>
+      <button type="button" onClick={onDone} className="min-h-11 rounded border px-4 font-semibold">Cancelar</button>
+    </div>
+  </form>;
+}
+
+const PIEZAS = /^[1-9]\d{0,3}$/;
+
+/** Receta de insumos: piezas por unidad vendida; vacío = no lleva ese insumo. Los inactivos ya en la receta se conservan. */
+function RecetaForm({ producto, onDone }: { producto: ProductoPos; onDone: () => void }) {
+  const client = useQueryClient();
+  const insumos = useQuery({ queryKey: ['insumos'], queryFn: insumosApi.listar });
+  const [piezas, setPiezas] = useState<Record<number, string>>(() => Object.fromEntries(producto.receta.map((r) => [r.insumoId, String(r.piezas)])));
+  const capturados = Object.entries(piezas).filter(([, valor]) => valor.trim() !== '');
+  const validos = capturados.every(([, valor]) => PIEZAS.test(valor.trim()));
+  const guardar = useMutation({
+    mutationFn: () => posApi.reemplazarReceta(producto.id, capturados.map(([insumoId, valor]) => ({ insumoId: Number(insumoId), piezas: Number(valor) }))),
+    onSuccess: () => { void client.invalidateQueries({ queryKey: ['pos', 'productos'] }); onDone(); },
+  });
+  const enReceta = new Set(producto.receta.map((r) => r.insumoId));
+  const visibles = (insumos.data ?? []).filter((i) => i.activo || enReceta.has(i.id));
+  return <form aria-label={`Receta de ${producto.nombre}`} className="space-y-3 rounded-lg bg-slate-50 p-3" onSubmit={(event) => { event.preventDefault(); guardar.mutate(); }}>
+    <p className="text-sm text-slate-600">Piezas de cada insumo que descuenta una unidad vendida. Deja vacío lo que no lleva. Servilletas, cintas y bolsas de camiseta no van en la receta: se ven en el conteo del cierre.</p>
+    {insumos.isPending && <p role="status" className="text-sm text-slate-600">Cargando insumos…</p>}
+    {insumos.error && <p role="alert" className="text-sm text-red-800">{insumos.error.message}</p>}
+    {insumos.data && !visibles.length && <p className="text-sm text-slate-600">No hay insumos dados de alta. Agrégalos en Configuración → Insumos.</p>}
+    <div className="grid gap-3 sm:grid-cols-2">
+      {visibles.map((insumo) => <label key={insumo.id} className="grid gap-1 text-sm">{insumo.nombre}{!insumo.activo && ' (inactivo)'}
+        <input aria-label={`Piezas de ${insumo.nombre}`} inputMode="numeric" placeholder="No lleva" value={piezas[insumo.id] ?? ''}
+          onChange={(event) => { const valor = event.currentTarget.value; setPiezas((previo) => ({ ...previo, [insumo.id]: valor })); }} className="min-h-11 rounded border bg-white px-3" />
+      </label>)}
+    </div>
+    {!validos && <p className="text-sm text-red-800">Escribe piezas enteras de 1 a 9999.</p>}
+    {guardar.error && <p role="alert" className="text-sm text-red-800">{guardar.error.message}</p>}
+    <div className="flex gap-3">
+      <button type="submit" disabled={!validos || guardar.isPending || !insumos.data} className="min-h-11 rounded bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">{guardar.isPending ? 'Guardando…' : 'Guardar receta'}</button>
       <button type="button" onClick={onDone} className="min-h-11 rounded border px-4 font-semibold">Cancelar</button>
     </div>
   </form>;

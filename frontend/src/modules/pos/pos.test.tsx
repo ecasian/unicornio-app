@@ -46,6 +46,7 @@ const vaso = {
   id: 4, nombre: 'Vaso chico 290 ml', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 2, precioBase: '41.00', orden: 1, activo: true,
   cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: '0.290',
   preciosSucursal: [{ sucursalId: 2, sucursal: 'San Fernando', precio: '52.00' }],
+  receta: [{ insumoId: 7, insumo: 'Vaso chico', insumoActivo: true, piezas: 1 }],
 };
 
 beforeEach(() => {
@@ -69,6 +70,8 @@ beforeEach(() => {
     if (url.endsWith('/pos/productos') && method === 'POST') return json({ ...vaso, id: 5 }, 201);
     if (url.endsWith('/pos/productos')) return json(productos);
     if (url.endsWith('/pos/productos/4/precios-sucursal')) return json(vaso);
+    if (url.endsWith('/pos/productos/4/receta')) return json(vaso);
+    if (url.endsWith('/insumos')) return json([{ id: 7, nombre: 'Vaso chico', piezasPorPaquete: 50, minimoProduccion: null, activo: true, createdAt: '', updatedAt: '' }, { id: 8, nombre: 'Cuchara', piezasPorPaquete: null, minimoProduccion: null, activo: true, createdAt: '', updatedAt: '' }]);
     if (url.endsWith('/pos/productos/4')) return json({ ...vaso, activo: false });
     return json({});
   })));
@@ -232,5 +235,20 @@ describe('Cortes de caja', () => {
     await render(<MemoryRouter initialEntries={['/admin/pos/cortes?fecha=2026-11-29']}><CortesPosPage /></MemoryRouter>);
     expect(calls.some((call) => call.url.endsWith('/pos/cortes?fecha=2026-11-29'))).toBe(true);
     expect(calls.some((call) => call.url.endsWith('/pos/cortes'))).toBe(false);
+  });
+});
+
+
+describe('Receta de insumos', () => {
+  it('guarda las piezas por unidad vendida y deja fuera los vacíos', async () => {
+    await render(<ProductosPosPage />);
+    expect(container.textContent).toContain('Insumos: 1 Vaso chico');
+    await act(async () => button('Receta de insumos').click()); await flush();
+    expect(field<HTMLInputElement>('Piezas de Vaso chico').value).toBe('1');
+    await act(async () => type(field('Piezas de Cuchara'), '0'));
+    expect(container.textContent).toContain('Escribe piezas enteras');
+    await act(async () => type(field('Piezas de Cuchara'), '2'));
+    await act(async () => button('Guardar receta').click()); await flush();
+    expect(body('PUT', '/pos/productos/4/receta')).toEqual({ insumos: [{ insumoId: 7, piezas: 1 }, { insumoId: 8, piezas: 2 }] });
   });
 });

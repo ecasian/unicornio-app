@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable } from '@nestjs/comm
 import { MetodoPagoPos, Prisma } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import { litrosDeRenglones, registrarVenta } from '../inventario-sucursales/inventario-vivo.ledger.js';
+import { piezasDeRenglones, recetasDe, registrarVentaInsumos } from '../insumos/insumos-sucursal.ledger.js';
 import { formatoFolio } from './folio.js';
 import { PosCajaService } from './pos-caja.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
@@ -241,6 +242,9 @@ export class PosVentasService {
         const productos = await tx.productoPos.findMany({ where: { id: { in: [...new Set(detalles.map((d) => d.productoId))] } }, select: { id: true, litrosYogurt: true } });
         await registrarVenta(tx, { id: venta.id, sucursalId: terminal.sucursal.id, vendidaAt },
           litrosDeRenglones(detalles, new Map(productos.map((p) => [p.id, p.litrosYogurt]))));
+        // Insumos por la receta de cada producto (fase B); los regalos también llevan su receta.
+        await registrarVentaInsumos(tx, { id: venta.id, sucursalId: terminal.sucursal.id, vendidaAt },
+          piezasDeRenglones(detalles, await recetasDe(tx, [...new Set(detalles.map((d) => d.productoId))])));
         await tx.eventoAuditoria.create({ data: {
           actorUsuarioId: cajera.id, accion: 'POS_SALE_CREATED', ruta: '/api/pos/terminal/ventas', metodo: 'POST', resultado: 'SUCCESS', requestId,
           metadata: { ventaId: venta.id, terminalId: terminal.id, sucursalId: terminal.sucursal.id, ...(opciones.sinConexion ? { sinConexion: true } : {}), ...(diferencias.length ? { diferencias: diferencias.length } : {}) },

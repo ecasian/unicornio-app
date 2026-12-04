@@ -53,9 +53,40 @@ export function InventarioVivoPage() {
   </section>;
 }
 
+function Insumos({ data }: { data: InventarioVivoDetalle }) {
+  const { insumos } = data;
+  if (!insumos.lista.length) return null;
+  return <section aria-label="Insumos de la sucursal" className="rounded-xl bg-white p-5 shadow-sm">
+    <h2 className="text-lg font-bold">Insumos (piezas)</h2>
+    {!insumos.iniciado
+      ? <p className="mt-1 text-sm text-amber-900">Los insumos arrancan con el primer conteo de insumos de un cierre de turno en la tablet.</p>
+      : <p className="mt-1 text-sm text-slate-600">Cada venta descuenta la receta de sus productos; el conteo de cada cierre ajusta el saldo a lo contado.</p>}
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full min-w-[640px] text-sm">
+        <thead><tr className="border-b text-left text-slate-600">
+          <th className="py-2 pr-3 font-semibold">Insumo</th><th className="py-2 pr-3 text-right font-semibold">Último conteo</th><th className="py-2 pr-3 text-right font-semibold">Ajuste del conteo</th>
+          <th className="py-2 pr-3 text-right font-semibold">Vendido</th><th className="py-2 pr-3 text-right font-semibold">Cancelado</th><th className="py-2 pr-3 text-right font-semibold">Mín. – máx.</th><th className="py-2 text-right font-semibold">Saldo</th>
+        </tr></thead>
+        <tbody>{insumos.lista.map((i) => <tr key={i.insumoId} className={`border-b ${i.negativo ? 'bg-red-50' : i.bajoMinimo ? 'bg-amber-50' : ''}`}>
+          <td className="py-2 pr-3">{i.insumo}{i.bajoMinimo && <span className="ml-2 rounded bg-amber-100 px-2 text-xs font-semibold text-amber-900">En el mínimo</span>}{i.conteoAt && <span className="block text-xs text-slate-500">{fechaHora(i.conteoAt)}</span>}</td>
+          <td className="py-2 pr-3 text-right">{i.contado ?? '—'}</td>
+          <td className={`py-2 pr-3 text-right ${i.ajusteUltimoConteo < 0 ? 'text-red-800' : ''}`}>{i.ajusteUltimoConteo > 0 ? '+' : ''}{i.ajusteUltimoConteo}</td>
+          <td className="py-2 pr-3 text-right">{i.vendido}</td>
+          <td className="py-2 pr-3 text-right">{i.cancelado}</td>
+          <td className="py-2 pr-3 text-right">{i.minimo !== null ? `${i.minimo} – ${i.maximo}` : '—'}</td>
+          <td className={`py-2 text-right font-bold ${i.negativo ? 'text-red-800' : ''}`}>{i.saldo}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
 function Detalle({ data }: { data: InventarioVivoDetalle }) {
   if (!data.iniciado) {
-    return <p role="status" className="rounded bg-amber-50 p-4 text-amber-950">{data.sucursal.nombre} todavía no tiene inventario en vivo: arranca cuando se confirme su primer cierre por turno.</p>;
+    return <>
+      <p role="status" className="rounded bg-amber-50 p-4 text-amber-950">{data.sucursal.nombre} todavía no tiene inventario en vivo: arranca cuando se confirme su primer cierre por turno.</p>
+      <Insumos data={data} />
+    </>;
   }
   return <>
     <section className="rounded-xl bg-white p-5 shadow-sm">
@@ -79,6 +110,7 @@ function Detalle({ data }: { data: InventarioVivoDetalle }) {
         </table>
       </div>
     </section>
+    <Insumos data={data} />
     <section className="rounded-xl bg-white p-5 shadow-sm">
       <h2 className="text-lg font-bold">Movimientos recientes</h2>
       <ul className="mt-2 divide-y">{data.movimientos.map((mov) => <li key={mov.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">

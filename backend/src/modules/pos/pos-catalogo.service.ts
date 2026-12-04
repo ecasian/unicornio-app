@@ -7,12 +7,14 @@ import { recordMutationSucceededInTransaction } from '../autenticacion/audit-tra
 import type { ActualizarProductoDto, ConfigurarTicketDto, CrearProductoDto, PrecioSucursalDto } from './dto.js';
 import type { TerminalAutenticada } from './pos-terminales.service.js';
 import { CARGO_CAMBIO_REGALO, CATEGORIA_2X1, REGALO_CADA } from './promocion.js';
+import { surtidoInsumos } from '../insumos/insumos-sucursal.ledger.js';
 
 const selectProducto = {
   id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true, activo: true,
   cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true, litrosYogurt: true, createdAt: true, updatedAt: true,
   pedidoAnticipado: true, ventaMostrador: true, kgNatas: true, precioIgualA: { select: { id: true, nombre: true } },
   preciosSucursal: { select: { sucursalId: true, precio: true, sucursal: { select: { nombre: true } } }, orderBy: { sucursalId: 'asc' } },
+  recetaInsumos: { select: { insumoId: true, piezas: true, insumo: { select: { nombre: true, activo: true } } }, orderBy: { insumo: { nombre: 'asc' } } },
 } as const;
 
 type FilaProducto = Prisma.ProductoPosGetPayload<{ select: typeof selectProducto }>;
@@ -27,6 +29,7 @@ function vistaProducto(producto: FilaProducto) {
     precioIgualA: producto.precioIgualA,
     createdAt: producto.createdAt, updatedAt: producto.updatedAt,
     preciosSucursal: producto.preciosSucursal.map(({ sucursalId, precio, sucursal }) => ({ sucursalId, sucursal: sucursal.nombre, precio: precio.toFixed(2) })),
+    receta: producto.recetaInsumos.map(({ insumoId, piezas, insumo }) => ({ insumoId, insumo: insumo.nombre, insumoActivo: insumo.activo, piezas })),
   };
 }
 
@@ -156,6 +159,37 @@ export class PosCatalogoService {
     return vistaProducto(producto);
   }
 
+  /**
+   * Receta de insumos de un producto (fase B): piezas por unidad vendida. Reemplaza la lista completa; las ventas
+   * ya registradas conservan lo que descontaron.
+   */
+  async reemplazarReceta(id: number, insumos: Array<{ insumoId: number; piezas: number }>) {
+    const ids = new Set<number>();
+    for (const { insumoId } of insumos) {
+      if (ids.has(insumoId)) throw new BadRequestException('No repitas insumos en la receta');
+      ids.add(insumoId);
+    }
+    const producto = await this.prisma.$transaction(async (tx) => {
+      const filas = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM "ProductoPos" WHERE id = ${id} FOR UPDATE`;
+      if (!filas.length) throw new NotFoundException('Producto no encontrado');
+      const previos = new Set((await tx.recetaInsumoProducto.findMany({ where: { productoId: id }, select: { insumoId: true } })).map((r) => r.insumoId));
+      const existentes = ids.size ? await tx.insumo.findMany({ where: { id: { in: [...ids] } }, select: { id: true, activo: true } }) : [];
+      if (existentes.length !== ids.size) throw new BadRequestException('Algún insumo no existe');
+      // Un insumo inactivo solo puede quedarse si ya estaba en la receta.
+      if (existentes.some((i) => !i.activo && !previos.has(i.id))) throw new BadRequestException('No se puede agregar un insumo inactivo a la receta');
+      await tx.recetaInsumoProducto.deleteMany({ where: { productoId: id, insumoId: { notIn: [...ids] } } });
+      for (const { insumoId, piezas } of insumos) {
+        await tx.recetaInsumoProducto.upsert({
+          where: { productoId_insumoId: { productoId: id, insumoId } }, create: { productoId: id, insumoId, piezas }, update: { piezas },
+        });
+      }
+      const actualizado = await tx.productoPos.findUniqueOrThrow({ where: { id }, select: selectProducto });
+      await recordMutationSucceededInTransaction(tx);
+      return actualizado;
+    });
+    return vistaProducto(producto);
+  }
+
   /** Datos que se imprimen en el ticket: mensaje común y dirección/teléfono por sucursal. */
   async configuracionTicket() {
     const [config, sucursales] = await Promise.all([
@@ -191,7 +225,7 @@ export class PosCatalogoService {
    */
   async catalogoTerminal(terminal: TerminalAutenticada) {
     const { sucursal } = terminal;
-    const [productos, objetivos, datos, config, horarios] = await Promise.all([
+    const [productos, objetivos, datos, config, horarios, insumos] = await Promise.all([
       this.prisma.productoPos.findMany({
         where: { activo: true, ventaMostrador: true },
         select: {
@@ -211,6 +245,7 @@ export class PosCatalogoService {
       }),
       this.prisma.configuracionTicketPos.findUnique({ where: { id: 1 }, select: { mensaje: true } }),
       this.prisma.horarioTurnoSucursal.findMany({ where: { sucursalId: sucursal.id }, select: { turno: true, inicioMinutos: true, finMinutos: true }, orderBy: { inicioMinutos: 'asc' } }),
+      surtidoInsumos(this.prisma, sucursal.id),
     ]);
     const contenido = {
       sucursal,
@@ -223,6 +258,8 @@ export class PosCatalogoService {
       // Horario de turnos de la sucursal (fase 6): el corte se habilita a la hora de fin del turno.
       horarios: horarios.map((h) => ({ turno: h.turno, inicio: aHora(h.inicioMinutos), fin: aHora(h.finMinutos) })),
       sabores: objetivos.map(({ sabor }) => sabor).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+      // Insumos que la sucursal cuenta en cada cierre (fase B), en piezas.
+      insumos,
       productos: productos.map(({ preciosSucursal, precioBase, ...producto }) => ({
         ...producto, precio: (preciosSucursal[0]?.precio ?? precioBase).toFixed(2),
       })),

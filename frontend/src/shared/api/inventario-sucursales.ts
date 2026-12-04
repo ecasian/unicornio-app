@@ -47,6 +47,11 @@ export type InventarioVivoDetalle = {
   iniciado: boolean;
   inicioAt: string | null;
   sabores: { saborId: number; sabor: string; conteoAt: string | null; contado: string | null; ajusteUltimoConteo: string; recibido: string; vendido: string; cancelado: string; saldo: string; negativo: boolean }[];
+  /** Insumos en piezas (fase B): arrancan con el primer conteo de insumos de un cierre. */
+  insumos: {
+    iniciado: boolean; inicioAt: string | null;
+    lista: { insumoId: number; insumo: string; conteoAt: string | null; contado: number | null; ajusteUltimoConteo: number; vendido: number; cancelado: number; saldo: number; negativo: boolean; minimo: number | null; maximo: number | null; bajoMinimo: boolean }[];
+  };
   movimientos: {
     id: number; tipo: TipoMovimientoVivo; litros: string; ocurridoAt: string; registradoAt: string; sabor: { id: number; nombre: string };
     reporte: { id: number; fecha: string; turno: TurnoInventario | null } | null; traspasoId: number | null; venta: { id: number; folio: string; sinConexion: boolean } | null;

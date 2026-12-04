@@ -7,7 +7,7 @@ import { verificarPresencia } from '../presencia/presencia.js';
 import type { ActualizarInsumoDto, CrearInsumoDto, RegistrarConteoInsumosDto, RegistrarEntradaInsumoDto, ReemplazarObjetivosInsumosDto } from './dto.js';
 
 /** Serializa las escrituras que leen o cambian saldos de insumos de producción. */
-const INSUMOS_LOCK_NAMESPACE = 742_200;
+const INSUMOS_LOCK_NAMESPACE = 742_300;
 
 const NOMBRE_TIPO: Readonly<Record<TipoMovimientoInsumo, string>> = {
   CONTEO: 'Ajuste por conteo físico',

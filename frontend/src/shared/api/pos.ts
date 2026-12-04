@@ -42,6 +42,8 @@ export type ProductoPos = {
   /** Cobra lo mismo que este producto en cada sucursal. */
   precioIgualA: { id: number; nombre: string } | null;
   preciosSucursal: { sucursalId: number; sucursal: string; precio: string }[];
+  /** Receta de insumos: piezas que descuenta cada unidad vendida del inventario de la sucursal. */
+  receta: { insumoId: number; insumo: string; insumoActivo: boolean; piezas: number }[];
 };
 export type ProductoPosInput = Pick<ProductoPos, 'nombre' | 'categoria' | 'requiereSabor' | 'toppingsIncluidos' | 'precioBase' | 'orden'
   | 'cuentaParaRegalo' | 'regaloPredeterminado' | 'canjeableComoRegalo' | 'litrosYogurt' | 'pedidoAnticipado' | 'ventaMostrador' | 'kgNatas'> & { precioIgualAId: number | null };
@@ -112,6 +114,7 @@ export const posApi = {
   crearProducto: (data: ProductoPosInput) => request<ProductoPos>('/pos/productos', json('POST', data)),
   actualizarProducto: (id: number, data: Partial<ProductoPosInput & { activo: boolean }>) => request<ProductoPos>(`/pos/productos/${id}`, json('PATCH', data)),
   reemplazarPrecios: (id: number, precios: { sucursalId: number; precio: string }[]) => request<ProductoPos>(`/pos/productos/${id}/precios-sucursal`, json('PUT', { precios })),
+  reemplazarReceta: (id: number, insumos: { insumoId: number; piezas: number }[]) => request<ProductoPos>(`/pos/productos/${id}/receta`, json('PUT', { insumos })),
 };
 
 /** Muestra el código en dos bloques de cuatro para dictarlo o capturarlo sin errores. */

@@ -280,6 +280,27 @@ export class CorteXDto {
   autorizacion!: AutorizacionAdminDto;
 }
 
+export class RenglonConteoInsumoDto {
+  @ApiProperty() @IsInt() @Min(1)
+  insumoId!: number;
+
+  @ApiProperty({ example: 37 }) @IsInt() @Min(0) @Max(9999999)
+  piezas!: number;
+}
+
+export class InsumoRecetaDto {
+  @ApiProperty() @IsInt() @Min(1)
+  insumoId!: number;
+
+  @ApiProperty({ example: 1 }) @IsInt() @Min(1) @Max(1000)
+  piezas!: number;
+}
+
+export class ReemplazarRecetaDto {
+  @ApiProperty({ type: () => [InsumoRecetaDto] }) @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => InsumoRecetaDto)
+  insumos!: InsumoRecetaDto[];
+}
+
 export class CorteZDto {
   @ApiProperty({ example: '1840.50' }) @IsString() @Matches(MONTO)
   efectivoContado!: string;
@@ -298,6 +319,10 @@ export class CorteZDto {
   @ApiProperty({ type: () => [RenglonConteoDto], description: 'Conteo de inventario a ciegas: todos los sabores del surtido, incluso en cero' })
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RenglonConteoDto)
   conteo!: RenglonConteoDto[];
+
+  @ApiPropertyOptional({ type: () => [RenglonConteoInsumoDto], description: 'Conteo de insumos a ciegas en piezas: todos los insumos que lleva la sucursal' })
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => RenglonConteoInsumoDto)
+  conteoInsumos?: RenglonConteoInsumoDto[];
 }
 
 export class CancelarVentaDto {
@@ -394,6 +419,9 @@ export class CorteZDiferidoDto {
 
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RenglonConteoDto)
   conteo!: RenglonConteoDto[];
+
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => RenglonConteoInsumoDto)
+  conteoInsumos?: RenglonConteoInsumoDto[];
 }
 
 // ---- Fase 7: pedidos anticipados ------------------------------------------------

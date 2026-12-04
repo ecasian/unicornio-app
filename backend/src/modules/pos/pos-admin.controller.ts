@@ -4,7 +4,7 @@ import { IsInt, IsOptional, Matches, Min } from 'class-validator';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../autenticacion/auth.security.js';
 import type { AuthenticatedRequest, AuthenticatedUser } from '../autenticacion/auth.security.js';
-import { ActualizarProductoDto, ConfigurarImpresoraDto, ConfigurarTicketDto, CrearProductoDto, CrearTerminalDto, ReemplazarPreciosSucursalDto } from './dto.js';
+import { ActualizarProductoDto, ConfigurarImpresoraDto, ConfigurarTicketDto, CrearProductoDto, CrearTerminalDto, ReemplazarPreciosSucursalDto, ReemplazarRecetaDto } from './dto.js';
 import { PosCajaService } from './pos-caja.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
@@ -84,6 +84,12 @@ export class PosAdminController {
   @Patch('productos/:id')
   actualizarProducto(@Param('id', ParseIntPipe) id: number, @Body() data: ActualizarProductoDto) {
     return this.catalogo.actualizarProducto(id, data);
+  }
+
+  @Put('productos/:id/receta')
+  @ApiOperation({ summary: 'Reemplazar la receta de insumos del producto (piezas por unidad vendida)' })
+  reemplazarReceta(@Param('id', ParseIntPipe) id: number, @Body() data: ReemplazarRecetaDto) {
+    return this.catalogo.reemplazarReceta(id, data.insumos);
   }
 
   @Put('productos/:id/precios-sucursal')

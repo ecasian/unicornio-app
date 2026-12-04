@@ -4,6 +4,7 @@ import { MomentoConteoInventario, Prisma, TipoMovimientoCaja } from '@prisma/cli
 import { PrismaService } from '../../db/prisma.service.js';
 import { registrarCancelacion } from '../inventario-sucursales/inventario-vivo.ledger.js';
 import { registrarConteoCaja } from '../inventario-sucursales/conteo-caja.js';
+import { registrarCancelacionInsumos, registrarConteoInsumos, renglonesConteoInsumos, type RenglonConteoInsumo } from '../insumos/insumos-sucursal.ledger.js';
 import type { RenglonConteo } from '../inventario-sucursales/surtido.js';
 import { turnoParaApertura } from '../sucursales/horarios.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
@@ -289,7 +290,7 @@ export class PosCajaService {
    */
   async corteZ(
     terminal: TerminalAutenticada, cajera: AuthenticatedUser,
-    data: { efectivoContado: string; nota?: string; conteo: RenglonConteo[]; autorizacion?: AutorizacionAdminDto; motivoCierreAnticipado?: string }, requestId?: string,
+    data: { efectivoContado: string; nota?: string; conteo: RenglonConteo[]; conteoInsumos?: RenglonConteoInsumo[]; autorizacion?: AutorizacionAdminDto; motivoCierreAnticipado?: string }, requestId?: string,
   ) {
     const abierto = await this.turnoAbierto(terminal.id);
     if (!abierto) throw new NotFoundException('No hay turno abierto en esta caja');
@@ -300,7 +301,7 @@ export class PosCajaService {
     }
     const ajeno = abierto.usuarioId !== cajera.id;
     const admin = anticipado || ajeno ? await this.autorizar(terminal, data.autorizacion, anticipado ? 'corte-z-anticipado' : 'corte-z-ajeno', requestId) : null;
-    return this.cerrarTurno(terminal, cajera, abierto, D(data.efectivoContado), data.nota, admin, {}, requestId, data.conteo, anticipado ? motivo : null);
+    return this.cerrarTurno(terminal, cajera, abierto, D(data.efectivoContado), data.nota, admin, {}, requestId, data.conteo, anticipado ? motivo : null, { renglones: data.conteoInsumos, tolerante: false });
   }
 
   private hora(instante: Date): string {
@@ -312,7 +313,7 @@ export class PosCajaService {
    * identifica el turno por su uuid y es idempotente. Si el turno ya se cerró con
    * el mismo conteo, devuelve ese corte. Solo la dueña del turno lo puede cerrar así.
    */
-  async corteZDiferido(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { turnoUuid: string; efectivoContado: string; nota?: string; conteo: RenglonConteo[] }, requestId: string | undefined, opciones: OpcionesDiferidas) {
+  async corteZDiferido(terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: { turnoUuid: string; efectivoContado: string; nota?: string; conteo: RenglonConteo[]; conteoInsumos?: RenglonConteoInsumo[] }, requestId: string | undefined, opciones: OpcionesDiferidas) {
     const turno = await this.prisma.turnoCaja.findUnique({
       where: { uuid: data.turnoUuid },
       select: {
@@ -332,7 +333,7 @@ export class PosCajaService {
     if (turno.cierreProgramadoAt && cortadoAt < turno.cierreProgramadoAt) {
       throw new ConflictException(`El turno termina a las ${this.hora(turno.cierreProgramadoAt)}; cerrar antes requiere internet y la autorización de un administrador`);
     }
-    return this.cerrarTurno(terminal, cajera, turno, contado, data.nota, null, opciones, requestId, data.conteo, null);
+    return this.cerrarTurno(terminal, cajera, turno, contado, data.nota, null, opciones, requestId, data.conteo, null, { renglones: data.conteoInsumos, tolerante: true });
   }
 
   /** El conteo de cierre registrado (o el de los turnos sin conteo, vacío) coincide con el enviado. */
@@ -365,6 +366,7 @@ export class PosCajaService {
     abierto: { id: number; abiertoAt: Date; usuario: { id: number; nombre: string }; sucursalId: number; fecha: Date | null; turnoSucursal: TurnoSucursal | null },
     contado: Prisma.Decimal, nota: string | undefined, admin: AuthenticatedUser | null, opciones: OpcionesDiferidas, requestId: string | undefined,
     conteo: RenglonConteo[], motivoAnticipado: string | null,
+    insumos: { renglones: RenglonConteoInsumo[] | undefined; tolerante: boolean },
   ) {
     return this.prisma.$transaction(async (tx) => {
       const filas = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM "TurnoCaja" WHERE id = ${abierto.id} AND "estado" = 'ABIERTO' FOR UPDATE`;
@@ -376,6 +378,9 @@ export class PosCajaService {
       if (abierto.fecha && abierto.turnoSucursal) {
         await registrarConteoCaja(tx, { id: abierto.id, sucursalId: abierto.sucursalId, fecha: abierto.fecha, turnoSucursal: abierto.turnoSucursal }, MomentoConteoInventario.CIERRE, conteo,
           { at: cerradoAt, usuarioId: cajera.id, sinConexion: Boolean(opciones.sinConexion) });
+        // Después del yogurt, el conteo de insumos (fase B): todos los que lleva la sucursal; sin internet, lo contado.
+        const renglones = await renglonesConteoInsumos(tx, abierto.sucursalId, insumos.renglones, insumos.tolerante);
+        await registrarConteoInsumos(tx, { id: abierto.id, sucursalId: abierto.sucursalId }, renglones, { at: cerradoAt, usuarioId: cajera.id, sinConexion: Boolean(opciones.sinConexion) });
       }
       await tx.turnoCaja.update({
         where: { id: abierto.id },
@@ -434,6 +439,7 @@ export class PosCajaService {
         });
         // La cancelación regresa al inventario de la sucursal los litros que la venta había descontado.
         await registrarCancelacion(tx, cancelacion, terminal.sucursal.id);
+        await registrarCancelacionInsumos(tx, cancelacion, terminal.sucursal.id);
         await tx.eventoAuditoria.create({ data: {
           actorUsuarioId: cajera.id, accion: 'POS_SALE_CANCELLED', ruta: `/api/pos/terminal/ventas/${venta.id}/cancelacion`, metodo: 'POST', resultado: 'SUCCESS', requestId,
           metadata: { ventaId: venta.id, cancelacionId: cancelacion.id, autorizadoPorId: admin.id },

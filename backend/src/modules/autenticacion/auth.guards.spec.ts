@@ -22,6 +22,7 @@ describe('permission matrix', () => {
     ['GET', '/api/tablero', 'tablero:read'],
     ['GET', '/api/reportes/ventas', 'reportes-ventas:read'],
     ['GET', '/api/insumos', 'insumos:read'],
+    ['PUT', '/api/pos/productos/4/receta', 'pos:manage'],
     ['GET', '/api/inventario-insumos', 'insumos:read'],
     ['POST', '/api/insumos', 'insumos:manage'],
     ['PATCH', '/api/insumos/4', 'insumos:manage'],

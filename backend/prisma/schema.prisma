@@ -38,6 +38,7 @@ model Repartidor {
 
 model UsuarioInterno {
   id                           Int                              @id @default(autoincrement())
+  conteosInsumosSucursal       ConteoInsumoSucursal[]
   conteosInsumos               ConteoInsumoProduccion[]
   movimientosInsumos           MovimientoInsumoProduccion[]
   nombre                       String
@@ -260,6 +261,8 @@ enum EstadoConcentradoSucursal {
 
 model Sucursal {
   id                       Int                            @id @default(autoincrement())
+  movimientosInsumos       MovimientoInsumoSucursal[]
+  conteosInsumos           ConteoInsumoSucursal[]
   nombre                   String                         @unique
   activo                   Boolean                        @default(true)
   latitud                  Decimal?                       @db.Decimal(9, 6)
@@ -786,6 +789,7 @@ enum CategoriaProductoPos {
 /// salvo que exista un PrecioProductoPosSucursal. No se elimina: se desactiva.
 model ProductoPos {
   id                   Int                         @id @default(autoincrement())
+  recetaInsumos        RecetaInsumoProducto[]
   nombre               String                      @unique
   categoria            CategoriaProductoPos
   requiereSabor        Boolean
@@ -854,6 +858,7 @@ enum MetodoPagoPos {
 /// Es inmutable: las cancelaciones llegan en la fase de caja.
 model VentaPos {
   id                    Int                            @id @default(autoincrement())
+  movimientosInsumos    MovimientoInsumoSucursal[]
   uuid                  String                         @unique @db.Uuid
   terminalId            Int
   sucursalId            Int
@@ -933,6 +938,7 @@ enum EstadoTurnoCaja {
 /// Una sola caja abierta por terminal (índice parcial SQL).
 model TurnoCaja {
   id                     Int                         @id @default(autoincrement())
+  conteoInsumos          ConteoInsumoSucursal?
   uuid                   String                      @unique @db.Uuid
   terminalId             Int
   sucursalId             Int
@@ -1001,6 +1007,7 @@ model MovimientoCaja {
 /// La venta original no se modifica; el corte descuenta lo cancelado.
 model CancelacionVentaPos {
   id                    Int                            @id @default(autoincrement())
+  movimientosInsumos    MovimientoInsumoSucursal[]
   ventaId               Int                            @unique
   turnoId               Int
   solicitadaPorId       Int
@@ -1170,17 +1177,20 @@ model PagoPedidoAnticipado {
 /// Insumo que producción almacena y reparte a las sucursales (envases, vasos, tapas, cucharas…).
 /// Todo se cuenta en piezas; `piezasPorPaquete` es solo la presentación de entrega. No se borra: se desactiva.
 model Insumo {
-  id               Int                             @id @default(autoincrement())
-  nombre           String                          @unique
-  piezasPorPaquete Int?
+  id                  Int                             @id @default(autoincrement())
+  conteosSucursal     DetalleConteoInsumoSucursal[]
+  movimientosSucursal MovimientoInsumoSucursal[]
+  recetas             RecetaInsumoProducto[]
+  nombre              String                          @unique
+  piezasPorPaquete    Int?
   /// Aviso en el inicio cuando el saldo de producción baja de este número de piezas (nulo = sin aviso).
-  minimoProduccion Int?
-  activo           Boolean                         @default(true)
-  createdAt        DateTime                        @default(now())
-  updatedAt        DateTime                        @updatedAt
-  conteos          DetalleConteoInsumoProduccion[]
-  movimientos      MovimientoInsumoProduccion[]
-  objetivos        StockObjetivoInsumoSucursal[]
+  minimoProduccion    Int?
+  activo              Boolean                         @default(true)
+  createdAt           DateTime                        @default(now())
+  updatedAt           DateTime                        @updatedAt
+  conteos             DetalleConteoInsumoProduccion[]
+  movimientos         MovimientoInsumoProduccion[]
+  objetivos           StockObjetivoInsumoSucursal[]
 }
 
 /// Conteo físico de insumos en producción; el primero es el inventario inicial.
@@ -1243,4 +1253,73 @@ model StockObjetivoInsumoSucursal {
 
   @@id([sucursalId, insumoId])
   @@index([insumoId])
+}
+
+/// Receta de insumos de un producto del POS (fase B): piezas que descuenta cada unidad vendida.
+model RecetaInsumoProducto {
+  productoId Int
+  insumoId   Int
+  piezas     Int
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  producto   ProductoPos @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  insumo     Insumo      @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+
+  @@id([productoId, insumoId])
+  @@index([insumoId])
+}
+
+/// Conteo de insumos a ciegas en el cierre de un turno de caja (uno por turno), en piezas.
+model ConteoInsumoSucursal {
+  id          Int                           @id @default(autoincrement())
+  sucursalId  Int
+  turnoCajaId Int                           @unique
+  usuarioId   Int
+  contadoAt   DateTime
+  sinConexion Boolean                       @default(false)
+  createdAt   DateTime                      @default(now())
+  sucursal    Sucursal                      @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  turnoCaja   TurnoCaja                     @relation(fields: [turnoCajaId], references: [id], onDelete: Restrict)
+  usuario     UsuarioInterno                @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  detalles    DetalleConteoInsumoSucursal[]
+  movimientos MovimientoInsumoSucursal[]
+}
+
+model DetalleConteoInsumoSucursal {
+  conteoId Int
+  insumoId Int
+  piezas   Int
+  conteo   ConteoInsumoSucursal @relation(fields: [conteoId], references: [id], onDelete: Restrict)
+  insumo   Insumo               @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+
+  @@id([conteoId, insumoId])
+}
+
+enum TipoMovimientoInsumoSucursal {
+  CONTEO_INICIAL
+  AJUSTE_CONTEO
+  VENTA
+  CANCELACION_VENTA
+}
+
+/// Libro append-only de insumos de cada sucursal en piezas; el saldo es la suma.
+model MovimientoInsumoSucursal {
+  id            Int                          @id @default(autoincrement())
+  sucursalId    Int
+  insumoId      Int
+  tipo          TipoMovimientoInsumoSucursal
+  piezas        Int
+  ocurridoAt    DateTime
+  conteoId      Int?
+  ventaId       Int?
+  cancelacionId Int?
+  createdAt     DateTime                     @default(now())
+  sucursal      Sucursal                     @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  insumo        Insumo                       @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+  conteo        ConteoInsumoSucursal?        @relation(fields: [conteoId], references: [id], onDelete: Restrict)
+  venta         VentaPos?                    @relation(fields: [ventaId], references: [id], onDelete: Restrict)
+  cancelacion   CancelacionVentaPos?         @relation(fields: [cancelacionId], references: [id], onDelete: Restrict)
+
+  @@index([sucursalId, insumoId, ocurridoAt])
+  @@index([ventaId])
 }

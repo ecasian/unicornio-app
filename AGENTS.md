@@ -148,12 +148,24 @@ mínimo en litros (`StockObjetivoSucursal.minimoLitros`, nulo = sin mínimo; el 
 `litros`); los configura cualquier administrador. Permisos `insumos:read` e `insumos:manage`
 (solo `ADMIN_GENERAL`).
 
-Fases siguientes, ya decididas, cada una con su slice: B) recetas de insumos por producto que
-descuentan en tiempo real con la venta (las cancelaciones los regresan; los insumos libres como
-servilletas, cintas y bolsas de camiseta no van en receta), conteo de insumos en cada cierre de
-turno en la tablet, libro de insumos de la sucursal, traspasos que llevan insumos y propuesta de
+Fase B1 (autorizada): receta de insumos por producto del POS (`RecetaInsumoProducto`, piezas por
+unidad vendida, `pos:manage` la edita en Productos; los insumos libres como servilletas, cintas y
+bolsas de camiseta no van en receta). Cada sucursal lleva los insumos activos con mínimo y máximo
+configurados; la tablet los recibe en su catálogo y en cada cierre de turno, después del conteo de
+yogurt, los cuenta a ciegas en piezas (`ConteoInsumoSucursal`, uno por turno). En línea el corte
+exige todos; desde la cola sin internet se acepta lo que la tablet contó (sin inactivos ni
+faltantes). Libro append-only `MovimientoInsumoSucursal` (trigger), con las reglas del libro de
+yogurt: arranca con el primer conteo de insumos (`CONTEO_INICIAL`); `VENTA` descuenta la receta de
+cada renglón (regalos incluidos) con la hora de la tablet, `CANCELACION_VENTA` regresa lo
+descontado y cada cierre registra `AJUSTE_CONTEO` = contado − saldo teórico (también cero). Se
+permite saldo negativo; nunca se bloquea una venta. Los pedidos anticipados no descuentan insumos.
+El ERP muestra los insumos de cada sucursal en el inventario en vivo (contado, vendido, cancelado,
+ajuste, saldo y si está en el mínimo).
+
+Fases siguientes, ya decididas, cada una con su slice: B2) traspasos que llevan insumos (descuentan
+del inventario de insumos de producción y se acreditan a la sucursal al recibirlos). B3) propuesta de
 abastecimiento que sugiere surtir lo que está en el mínimo o debajo (hasta el máximo) y lo demás
-como opcional; los pedidos anticipados no descuentan insumos. C) requisiciones extraordinarias
+como opcional, para yogurt e insumos. C) requisiciones extraordinarias
 desde la tablet (varias abiertas; las cancela quien la hizo o un administrador en el ERP;
 producción las atiende con un traspaso, que puede surtir varias, y si manda menos queda
 atendida parcialmente con nota) y avisos por mínimo de las sucursales.
@@ -266,7 +278,8 @@ Fase 6 (autorizada): turnos de caja ligados al horario y conteos en la tablet.
 Cada sucursal tiene horario matutino y vespertino (`HorarioTurnoSucursal`, editable
 por `ADMIN_GENERAL`); cada `TurnoCaja` pertenece a uno de esos turnos de una fecha
 local. Abrir caja exige el conteo de inventario de apertura; cerrar exige, en este
-orden, conteo de inventario de cierre, conteo de efectivo y corte Z. El corte solo
+orden, conteo de inventario de cierre, conteo de insumos (si la sucursal lleva; ver «Insumos»),
+conteo de efectivo y corte Z. El corte solo
 se habilita a la hora de fin del turno; antes, únicamente con usuario y contraseña
 de un administrador y motivo (requiere internet). Se puede seguir vendiendo después
 de la hora mientras no se haga el corte. Quien dobla turno abre dos turnos de caja.

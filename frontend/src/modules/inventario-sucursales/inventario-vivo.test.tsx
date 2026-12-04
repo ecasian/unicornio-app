@@ -21,6 +21,10 @@ const resumen = { sucursales: [
 ] };
 const detalle = {
   sucursal: { id: 1, nombre: 'Colibrí', activo: true }, iniciado: true, inicioAt: '2026-11-30T15:00:00.000Z',
+  insumos: { iniciado: true, inicioAt: '2026-11-30T15:00:00.000Z', lista: [
+    { insumoId: 7, insumo: 'Vaso chico', conteoAt: '2026-11-30T15:00:00.000Z', contado: 50, ajusteUltimoConteo: -1, vendido: 4, cancelado: 0, saldo: 46, negativo: false, minimo: 10, maximo: 100, bajoMinimo: false },
+    { insumoId: 8, insumo: 'Tapa chica', conteoAt: '2026-11-30T15:00:00.000Z', contado: 12, ajusteUltimoConteo: 0, vendido: 4, cancelado: 0, saldo: 8, negativo: false, minimo: 10, maximo: 100, bajoMinimo: true },
+  ] },
   sabores: [
     { saborId: 3, sabor: 'Fresa', conteoAt: '2026-12-01T03:00:00.000Z', contado: '28.500', ajusteUltimoConteo: '-0.630', recibido: '0.000', vendido: '0.000', cancelado: '0.000', saldo: '28.500', negativo: false },
     { saborId: 4, sabor: 'Nuez', conteoAt: '2026-12-01T03:00:00.000Z', contado: '10.000', ajusteUltimoConteo: '0.000', recibido: '0.000', vendido: '11.000', cancelado: '0.000', saldo: '-1.000', negativo: true },
@@ -40,7 +44,7 @@ beforeEach(() => {
     const url = String(input);
     if (url.endsWith('/inventario-sucursales/vivo')) return json(resumen);
     if (url.endsWith('/inventario-sucursales/vivo/1')) return json(detalle);
-    if (url.endsWith('/inventario-sucursales/vivo/2')) return json({ sucursal: { id: 2, nombre: 'San Fernando', activo: true }, iniciado: false, inicioAt: null, sabores: [], movimientos: [] });
+    if (url.endsWith('/inventario-sucursales/vivo/2')) return json({ sucursal: { id: 2, nombre: 'San Fernando', activo: true }, iniciado: false, inicioAt: null, sabores: [], movimientos: [], insumos: { iniciado: false, inicioAt: null, lista: [] } });
     return json({ message: 'no encontrado' }, 404);
   })));
 });
@@ -71,6 +75,10 @@ describe('inventario en vivo', () => {
     expect(container.textContent).toContain('Folio 7-000007 · sin internet · llegó después del cierre');
     expect(container.textContent).toContain('Traspaso #12');
     expect(container.textContent).toContain('+10.000 L');
+    const insumos = [...container.querySelectorAll('[aria-label="Insumos de la sucursal"] tbody tr')].map((fila) => fila.textContent);
+    expect(insumos[0]).toContain('Vaso chico');
+    expect(insumos[0]).toContain('10 – 100');
+    expect(insumos[1]).toContain('En el mínimo');
   });
 
   it('explica que una sucursal sin cierre todavía no tiene inventario en vivo', async () => {

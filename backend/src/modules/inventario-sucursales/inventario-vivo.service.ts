@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, TipoMovimientoSucursal } from '@prisma/client';
+import { Prisma, TipoMovimientoInsumoSucursal, TipoMovimientoSucursal } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import { inicioInventario } from './inventario-vivo.ledger.js';
 import { formatoFolio } from '../pos/folio.js';
@@ -46,7 +46,8 @@ export class InventarioVivoService {
     const sucursal = await this.prisma.sucursal.findUnique({ where: { id: sucursalId }, select: { id: true, nombre: true, activo: true } });
     if (!sucursal) throw new NotFoundException('Sucursal no encontrada');
     const inicio = await inicioInventario(this.prisma, sucursalId);
-    if (!inicio) return { sucursal, iniciado: false, inicioAt: null, sabores: [], movimientos: [] };
+    const insumos = await this.insumos(sucursalId);
+    if (!inicio) return { sucursal, iniciado: false, inicioAt: null, sabores: [], movimientos: [], insumos };
 
     const movimientos = await this.prisma.movimientoInventarioSucursal.findMany({
       where: { sucursalId }, orderBy: [{ ocurridoAt: 'asc' }, { id: 'asc' }],
@@ -96,7 +97,7 @@ export class InventarioVivoService {
       },
     });
     return {
-      sucursal, iniciado: true, inicioAt: inicio.at,
+      sucursal, iniciado: true, inicioAt: inicio.at, insumos,
       sabores: [...porSabor.values()]
         .map((actual) => ({
           saborId: actual.saborId, sabor: nombreSabor.get(actual.saborId) ?? '', conteoAt: actual.conteoAt,
@@ -111,6 +112,59 @@ export class InventarioVivoService {
         traspasoId: mov.traspasoId,
         venta: mov.venta ? { id: mov.venta.id, folio: formatoFolio(mov.venta.terminalId, mov.venta.consecutivo), sinConexion: mov.venta.sinConexion } : null,
       })),
+    };
+  }
+
+  /**
+   * Insumos de la sucursal en piezas (fase B): por insumo, lo contado en su último cierre, lo vendido y regresado
+   * por cancelaciones después, el saldo y su mínimo y máximo. Incluye los que lleva la sucursal aunque no tengan
+   * movimientos.
+   */
+  private async insumos(sucursalId: number) {
+    const [movimientos, objetivos] = await Promise.all([
+      this.prisma.movimientoInsumoSucursal.findMany({
+        where: { sucursalId }, orderBy: [{ ocurridoAt: 'asc' }, { id: 'asc' }],
+        select: { insumoId: true, tipo: true, piezas: true, ocurridoAt: true, ventaId: true },
+      }),
+      this.prisma.stockObjetivoInsumoSucursal.findMany({ where: { sucursalId }, select: { insumoId: true, minimo: true, maximo: true, insumo: { select: { activo: true } } } }),
+    ]);
+    const inicio = movimientos.find((m) => m.tipo === TipoMovimientoInsumoSucursal.CONTEO_INICIAL)?.ocurridoAt ?? null;
+    type Fila = { saldo: number; contado: number | null; conteoAt: Date | null; vendido: number; cancelado: number; ajusteUltimoConteo: number };
+    const porInsumo = new Map<number, Fila>();
+    const fila = (id: number) => {
+      let actual = porInsumo.get(id);
+      if (!actual) { actual = { saldo: 0, contado: null, conteoAt: null, vendido: 0, cancelado: 0, ajusteUltimoConteo: 0 }; porInsumo.set(id, actual); }
+      return actual;
+    };
+    for (const o of objetivos) if (o.insumo.activo) fila(o.insumoId);
+    for (const mov of movimientos) {
+      const actual = fila(mov.insumoId);
+      actual.saldo += mov.piezas;
+      const esConteo = mov.tipo === TipoMovimientoInsumoSucursal.CONTEO_INICIAL || mov.tipo === TipoMovimientoInsumoSucursal.AJUSTE_CONTEO;
+      if (esConteo && mov.ventaId === null) {
+        if (!actual.conteoAt || mov.ocurridoAt > actual.conteoAt) { actual.vendido = 0; actual.cancelado = 0; actual.ajusteUltimoConteo = 0; actual.conteoAt = mov.ocurridoAt; }
+        if (mov.tipo === TipoMovimientoInsumoSucursal.AJUSTE_CONTEO) actual.ajusteUltimoConteo += mov.piezas;
+        actual.contado = actual.saldo;
+      } else if (mov.tipo === TipoMovimientoInsumoSucursal.VENTA) actual.vendido -= mov.piezas;
+      else if (mov.tipo === TipoMovimientoInsumoSucursal.CANCELACION_VENTA) actual.cancelado += mov.piezas;
+      else if (mov.tipo === TipoMovimientoInsumoSucursal.AJUSTE_CONTEO && actual.conteoAt && mov.ocurridoAt.getTime() === actual.conteoAt.getTime()) {
+        // Compensación de una venta sin internet que llegó después del último cierre.
+        actual.ajusteUltimoConteo += mov.piezas;
+        actual.contado = (actual.contado ?? 0) + mov.piezas;
+      }
+    }
+    const nombres = new Map((await this.prisma.insumo.findMany({ where: { id: { in: [...porInsumo.keys()] } }, select: { id: true, nombre: true } })).map((i) => [i.id, i.nombre]));
+    const objetivo = new Map(objetivos.map((o) => [o.insumoId, o]));
+    return {
+      iniciado: inicio !== null, inicioAt: inicio,
+      lista: [...porInsumo].map(([insumoId, a]) => {
+        const o = objetivo.get(insumoId);
+        return {
+          insumoId, insumo: nombres.get(insumoId) ?? '', conteoAt: a.conteoAt, contado: a.contado, ajusteUltimoConteo: a.ajusteUltimoConteo,
+          vendido: a.vendido, cancelado: a.cancelado, saldo: a.saldo, negativo: a.saldo < 0,
+          minimo: o?.minimo ?? null, maximo: o?.maximo ?? null, bajoMinimo: inicio !== null && o !== undefined && a.saldo <= o.minimo,
+        };
+      }).sort((x, y) => x.insumo.localeCompare(y.insumo, 'es')),
     };
   }
 }

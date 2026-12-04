@@ -145,7 +145,7 @@ try {
 
   // 8) Traspaso: solo pedidos confirmados de la sucursal destino; puede ir sin litros.
   await produccion.registrarConteo({ detalles: conteo([[fresa.id, '100'], [ciruela.id, '100']]) }, admin);
-  await assert.rejects(traspasos.enviar({ sucursalId: sucursal.id, detalles: [] }, admin), /al menos un sabor o un pedido/);
+  await assert.rejects(traspasos.enviar({ sucursalId: sucursal.id, detalles: [] }, admin), /al menos un sabor, un insumo o un pedido/);
   await assert.rejects(traspasos.enviar({ sucursalId: otra.id, detalles: [], pedidoIds: [a.id] }, admin), /confirmados de la sucursal destino/);
   await assert.rejects(traspasos.enviar({ sucursalId: sucursal.id, detalles: [], pedidoIds: [b.id] }, admin), /confirmados/);
   // Un traspaso cancelado regresa sus pedidos a confirmados.

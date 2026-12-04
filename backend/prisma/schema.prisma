@@ -669,37 +669,40 @@ model MovimientoInventarioProduccion {
 
 /// Traspaso de producción a sucursal: se descuenta al enviar y se acredita a la sucursal lo recibido.
 model TraspasoSucursal {
-  id                  Int                              @id @default(autoincrement())
-  sucursalId          Int
-  estado              EstadoTraspaso                   @default(ENVIADO)
-  enviadoPorId        Int
-  enviadoAt           DateTime                         @default(now())
-  notaEnvio           String?
-  recibidoPorId       Int?
-  recibidoAt          DateTime?
-  notaRecepcion       String?
-  resueltoPorId       Int?
-  resueltoAt          DateTime?
-  resolucion          ResolucionTraspaso?
-  notaResolucion      String?
-  canceladoPorId      Int?
-  canceladoAt         DateTime?
-  motivoCancelacion   String?
-  envioDistanciaM     Int?
-  envioPrecisionM     Int?
-  recepcionDistanciaM Int?
-  recepcionPrecisionM Int?
-  createdAt           DateTime                         @default(now())
-  updatedAt           DateTime                         @updatedAt
-  sucursal            Sucursal                         @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  enviadoPor          UsuarioInterno                   @relation("TraspasoEnviadoPor", fields: [enviadoPorId], references: [id], onDelete: Restrict)
-  recibidoPor         UsuarioInterno?                  @relation("TraspasoRecibidoPor", fields: [recibidoPorId], references: [id], onDelete: Restrict)
-  resueltoPor         UsuarioInterno?                  @relation("TraspasoResueltoPor", fields: [resueltoPorId], references: [id], onDelete: Restrict)
-  canceladoPor        UsuarioInterno?                  @relation("TraspasoCanceladoPor", fields: [canceladoPorId], references: [id], onDelete: Restrict)
-  detalles            DetalleTraspaso[]
-  movimientos         MovimientoInventarioProduccion[]
-  movimientosSucursal MovimientoInventarioSucursal[]
-  pedidosAnticipados  PedidoAnticipado[]
+  id                         Int                              @id @default(autoincrement())
+  movimientosInsumosSucursal MovimientoInsumoSucursal[]
+  movimientosInsumos         MovimientoInsumoProduccion[]
+  insumos                    DetalleTraspasoInsumo[]
+  sucursalId                 Int
+  estado                     EstadoTraspaso                   @default(ENVIADO)
+  enviadoPorId               Int
+  enviadoAt                  DateTime                         @default(now())
+  notaEnvio                  String?
+  recibidoPorId              Int?
+  recibidoAt                 DateTime?
+  notaRecepcion              String?
+  resueltoPorId              Int?
+  resueltoAt                 DateTime?
+  resolucion                 ResolucionTraspaso?
+  notaResolucion             String?
+  canceladoPorId             Int?
+  canceladoAt                DateTime?
+  motivoCancelacion          String?
+  envioDistanciaM            Int?
+  envioPrecisionM            Int?
+  recepcionDistanciaM        Int?
+  recepcionPrecisionM        Int?
+  createdAt                  DateTime                         @default(now())
+  updatedAt                  DateTime                         @updatedAt
+  sucursal                   Sucursal                         @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  enviadoPor                 UsuarioInterno                   @relation("TraspasoEnviadoPor", fields: [enviadoPorId], references: [id], onDelete: Restrict)
+  recibidoPor                UsuarioInterno?                  @relation("TraspasoRecibidoPor", fields: [recibidoPorId], references: [id], onDelete: Restrict)
+  resueltoPor                UsuarioInterno?                  @relation("TraspasoResueltoPor", fields: [resueltoPorId], references: [id], onDelete: Restrict)
+  canceladoPor               UsuarioInterno?                  @relation("TraspasoCanceladoPor", fields: [canceladoPorId], references: [id], onDelete: Restrict)
+  detalles                   DetalleTraspaso[]
+  movimientos                MovimientoInventarioProduccion[]
+  movimientosSucursal        MovimientoInventarioSucursal[]
+  pedidosAnticipados         PedidoAnticipado[]
 
   @@index([sucursalId, estado])
   @@index([estado, enviadoAt])
@@ -1178,6 +1181,7 @@ model PagoPedidoAnticipado {
 /// Todo se cuenta en piezas; `piezasPorPaquete` es solo la presentación de entrega. No se borra: se desactiva.
 model Insumo {
   id                  Int                             @id @default(autoincrement())
+  traspasos           DetalleTraspasoInsumo[]
   conteosSucursal     DetalleConteoInsumoSucursal[]
   movimientosSucursal MovimientoInsumoSucursal[]
   recetas             RecetaInsumoProducto[]
@@ -1219,6 +1223,9 @@ model DetalleConteoInsumoProduccion {
 enum TipoMovimientoInsumo {
   CONTEO
   ENTRADA
+  TRASPASO_SALIDA
+  AJUSTE_TRASPASO
+  CANCELACION_TRASPASO
 }
 
 /// Libro append-only del inventario de insumos de producción en piezas; el saldo es la suma.
@@ -1229,12 +1236,14 @@ model MovimientoInsumoProduccion {
   piezas         Int
   nota           String?
   conteoId       Int?
+  traspasoId     Int?
   actorUsuarioId Int
   distanciaM     Int?
   precisionM     Int?
   createdAt      DateTime                @default(now())
   insumo         Insumo                  @relation(fields: [insumoId], references: [id], onDelete: Restrict)
   conteo         ConteoInsumoProduccion? @relation(fields: [conteoId], references: [id], onDelete: Restrict)
+  traspaso       TraspasoSucursal?       @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
   actor          UsuarioInterno          @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
 
   @@index([insumoId, createdAt])
@@ -1300,6 +1309,7 @@ enum TipoMovimientoInsumoSucursal {
   AJUSTE_CONTEO
   VENTA
   CANCELACION_VENTA
+  TRASPASO_RECIBIDO
 }
 
 /// Libro append-only de insumos de cada sucursal en piezas; el saldo es la suma.
@@ -1313,13 +1323,28 @@ model MovimientoInsumoSucursal {
   conteoId      Int?
   ventaId       Int?
   cancelacionId Int?
+  traspasoId    Int?
   createdAt     DateTime                     @default(now())
   sucursal      Sucursal                     @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   insumo        Insumo                       @relation(fields: [insumoId], references: [id], onDelete: Restrict)
   conteo        ConteoInsumoSucursal?        @relation(fields: [conteoId], references: [id], onDelete: Restrict)
   venta         VentaPos?                    @relation(fields: [ventaId], references: [id], onDelete: Restrict)
   cancelacion   CancelacionVentaPos?         @relation(fields: [cancelacionId], references: [id], onDelete: Restrict)
+  traspaso      TraspasoSucursal?            @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
 
   @@index([sucursalId, insumoId, ocurridoAt])
   @@index([ventaId])
+}
+
+/// Insumos de un traspaso de producción a sucursal (fase B2), en piezas.
+model DetalleTraspasoInsumo {
+  traspasoId      Int
+  insumoId        Int
+  piezasEnviadas  Int
+  piezasRecibidas Int?
+  traspaso        TraspasoSucursal @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
+  insumo          Insumo           @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+
+  @@id([traspasoId, insumoId])
+  @@index([insumoId])
 }

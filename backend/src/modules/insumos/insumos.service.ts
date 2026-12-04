@@ -12,12 +12,15 @@ const INSUMOS_LOCK_NAMESPACE = 742_300;
 const NOMBRE_TIPO: Readonly<Record<TipoMovimientoInsumo, string>> = {
   CONTEO: 'Ajuste por conteo físico',
   ENTRADA: 'Entrada del proveedor',
+  TRASPASO_SALIDA: 'Salida por traspaso a sucursal',
+  AJUSTE_TRASPASO: 'Ajuste por resolución de traspaso',
+  CANCELACION_TRASPASO: 'Regresó por cancelación de traspaso',
 };
 
 const selectInsumo = { id: true, nombre: true, piezasPorPaquete: true, minimoProduccion: true, activo: true, createdAt: true, updatedAt: true } as const;
 type Tx = Prisma.TransactionClient;
 
-async function lockInsumos(tx: Tx) {
+export async function lockInsumos(tx: Tx) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${INSUMOS_LOCK_NAMESPACE}::integer, 0)`;
 }
 
@@ -92,7 +95,7 @@ export class InsumosService {
         tx.conteoInsumoProduccion.findFirst({ orderBy: { id: 'desc' }, select: { id: true, createdAt: true, actor: { select: { nombre: true } } } }),
         tx.movimientoInsumoProduccion.findMany({
           orderBy: { id: 'desc' }, take: 50,
-          select: { id: true, tipo: true, piezas: true, nota: true, createdAt: true, insumo: { select: { nombre: true } }, actor: { select: { nombre: true } } },
+          select: { id: true, tipo: true, piezas: true, nota: true, createdAt: true, traspasoId: true, insumo: { select: { nombre: true } }, actor: { select: { nombre: true } } },
         }),
       ]);
       const conteoInicialRegistrado = Boolean(ultimoConteo);
@@ -104,7 +107,7 @@ export class InsumosService {
           .map((insumo) => ({ insumoId: insumo.id, insumo: insumo.nombre, activo: insumo.activo, piezasPorPaquete: insumo.piezasPorPaquete, minimoProduccion: insumo.minimoProduccion, piezas: saldos.get(insumo.id) ?? 0 }))
           .filter((item) => item.activo || item.piezas !== 0)
           .map((item) => ({ ...item, bajoMinimo: conteoInicialRegistrado && item.activo && item.minimoProduccion !== null && item.piezas < item.minimoProduccion })),
-        movimientos: movimientos.map((m) => ({ id: m.id, tipo: m.tipo, descripcion: NOMBRE_TIPO[m.tipo], insumo: m.insumo.nombre, piezas: m.piezas, nota: m.nota, fecha: m.createdAt, actor: m.actor.nombre })),
+        movimientos: movimientos.map((m) => ({ id: m.id, tipo: m.tipo, descripcion: NOMBRE_TIPO[m.tipo], insumo: m.insumo.nombre, piezas: m.piezas, nota: m.nota, fecha: m.createdAt, actor: m.actor.nombre, traspasoId: m.traspasoId })),
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }

@@ -5,13 +5,17 @@ import type { AuthUser } from '../../shared/api/auth';
 import { sucursalesApi } from '../../shared/api/sucursales';
 import { ubicacionSiRequiere } from '../../shared/ubicacion';
 import { pedidosAnticipadosApi, sumarDias } from '../../shared/api/pedidos-anticipados';
+import { insumosApi } from '../../shared/api/insumos';
 import { ESTADO_TRASPASO, FORMATOS, inventarioProduccionApi, traspasosApi, type EstadoTraspaso, type FormatoTraspaso, type ResolucionTraspaso, type Traspaso } from '../../shared/api/traspasos';
 
 type Linea = { key: number; saborId: number | ''; formato: FormatoTraspaso; cantidad: string };
+type LineaInsumo = { key: number; insumoId: number | ''; paquetes: string; sueltas: string };
+const ENTERO = /^\d{1,7}$/;
 const fecha = (value: string | null) => (value ? new Date(value).toLocaleString('es-MX') : '');
 const litrosFormato = (formato: FormatoTraspaso) => FORMATOS.find((item) => item.value === formato)!.litros;
 let nextKey = 1;
 const lineaNueva = (): Linea => ({ key: nextKey++, saborId: '', formato: 'CUBETA_10', cantidad: '1' });
+const insumoNuevo = (): LineaInsumo => ({ key: nextKey++, insumoId: '', paquetes: '', sueltas: '' });
 
 export function TraspasosPage() {
   const user = useOutletContext<AuthUser | undefined>();
@@ -32,13 +36,28 @@ export function TraspasosPage() {
   const [conNota, setConNota] = useState(false);
   const [notice, setNotice] = useState('');
   const [pedidoIds, setPedidoIds] = useState<number[]>([]);
+  const [lineasInsumo, setLineasInsumo] = useState<LineaInsumo[]>([]);
+  // Insumos (fase B2): solo quien puede ver el inventario de insumos de producción los agrega.
+  const conInsumos = permisos.includes('insumos:read');
+  const inventarioInsumos = useQuery({ queryKey: ['inventario-insumos'], queryFn: insumosApi.inventario, enabled: puedeEnviar && conInsumos });
+  const insumosActivos = inventarioInsumos.data?.saldos.filter((i) => i.activo) ?? [];
+  const piezasDe = (linea: LineaInsumo) => {
+    const insumo = insumosActivos.find((i) => i.insumoId === linea.insumoId);
+    if (![linea.paquetes, linea.sueltas].every((v) => v === '' || ENTERO.test(v))) return null;
+    return Number(linea.paquetes || 0) * (insumo?.piezasPorPaquete ?? 0) + Number(linea.sueltas || 0);
+  };
+  const insumosCompletos = lineasInsumo.every((l) => l.insumoId && (piezasDe(l) ?? 0) > 0);
+  const insumosRepetidos = new Set(lineasInsumo.map((l) => l.insumoId)).size !== lineasInsumo.length;
+  const insumosExcedidos = lineasInsumo.filter((l) => l.insumoId && (piezasDe(l) ?? 0) > (insumosActivos.find((i) => i.insumoId === l.insumoId)?.piezas ?? 0));
+  const actualizarInsumo = (key: number, cambio: Partial<LineaInsumo>) => setLineasInsumo((actual) => actual.map((l) => (l.key === key ? { ...l, ...cambio } : l)));
   const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
   const confirmados = useQuery({
     queryKey: ['pedidos-anticipados', 'confirmados', hoy], enabled: puedeEnviar && permisos.includes('pedidos-anticipados:read'),
     queryFn: async () => (await pedidosAnticipadosApi.calendario(sumarDias(hoy, -14), sumarDias(hoy, 48))).pedidos.filter((p) => p.estado === 'CONFIRMADO'),
   });
   const pedidosSucursal = confirmados.data?.filter((p) => p.sucursal.id === sucursalId) ?? [];
-  const sinConteoInicial = inventario.data?.conteoInicialRegistrado === false;
+  // Sin conteo inicial de yogurt solo se bloquean los sabores; un traspaso solo de insumos sí se puede enviar.
+  const sinConteoInicial = inventario.data?.conteoInicialRegistrado === false && lineas.length > 0;
   const sabores = inventario.data?.saldos.filter((item) => item.activo) ?? [];
   const saldo = (saborId: number) => Number(sabores.find((item) => item.saborId === saborId)?.litros ?? 0);
   const litrosPorSabor = new Map<number, number>();
@@ -48,7 +67,7 @@ export function TraspasosPage() {
   const excedidos = [...litrosPorSabor].filter(([saborId, litros]) => litros > saldo(saborId));
   const claves = lineas.map((linea) => `${linea.saborId}:${linea.formato}`);
   const duplicadas = new Set(claves).size !== claves.length;
-  const completas = lineas.every((linea) => linea.saborId && /^[1-9]\d*$/.test(linea.cantidad)) && (lineas.length > 0 || pedidoIds.length > 0);
+  const completas = lineas.every((linea) => linea.saborId && /^[1-9]\d*$/.test(linea.cantidad)) && insumosCompletos && (lineas.length > 0 || pedidoIds.length > 0 || lineasInsumo.length > 0);
   const totalLitros = [...litrosPorSabor.values()].reduce((sum, litros) => sum + litros, 0);
   const update = (key: number, change: Partial<Linea>) => setLineas((current) => current.map((linea) => (linea.key === key ? { ...linea, ...change } : linea)));
 
@@ -56,16 +75,19 @@ export function TraspasosPage() {
     mutationFn: async () => traspasosApi.enviar({
       sucursalId: Number(sucursalId), nota: nota.trim() || undefined, ubicacion: await ubicacionSiRequiere(user), pedidoIds: pedidoIds.length ? pedidoIds : undefined,
       detalles: lineas.map((linea) => ({ saborId: Number(linea.saborId), formato: linea.formato, cantidad: Number(linea.cantidad) })),
+      ...(lineasInsumo.length ? { insumos: lineasInsumo.map((l) => ({ insumoId: Number(l.insumoId), piezas: piezasDe(l)! })) } : {}),
     }),
     onSuccess: (traspaso) => {
-      setNotice(`Traspaso #${traspaso.id} enviado a ${traspaso.sucursal.nombre}: ${traspaso.litrosEnviados} L. Se descontó de producción y queda en camino hasta que la sucursal lo reciba.`);
-      setLineas([lineaNueva()]); setNota(''); setConNota(false); setPedidoIds([]);
+      const piezas = (traspaso.insumos ?? []).reduce((suma, i) => suma + i.piezasEnviadas, 0);
+      setNotice(`Traspaso #${traspaso.id} enviado a ${traspaso.sucursal.nombre}: ${traspaso.litrosEnviados} L${piezas ? ` y ${piezas} piezas de insumos` : ''}. Se descontó de producción y queda en camino hasta que la sucursal lo reciba.`);
+      setLineas([lineaNueva()]); setLineasInsumo([]); setNota(''); setConNota(false); setPedidoIds([]);
+      void client.invalidateQueries({ queryKey: ['inventario-insumos'] });
       void client.invalidateQueries({ queryKey: ['pedidos-anticipados'] });
       void client.invalidateQueries({ queryKey: ['traspasos'] });
       void client.invalidateQueries({ queryKey: ['inventario-produccion'] });
     },
   });
-  const error = [lista.error, sucursales.error, inventario.error, enviar.error].find(Boolean) as Error | undefined;
+  const error = [lista.error, sucursales.error, inventario.error, inventarioInsumos.error, enviar.error].find(Boolean) as Error | undefined;
 
   return <section className="mx-auto max-w-5xl space-y-5 px-4 py-6">
     <header className="rounded-xl bg-white p-5 shadow-sm">
@@ -100,10 +122,37 @@ export function TraspasosPage() {
           <label className="grid min-w-0 gap-1 text-sm">Cantidad
             <input aria-label={`Cantidad de la línea ${index + 1}`} inputMode="numeric" value={linea.cantidad} onChange={(event) => update(linea.key, { cantidad: event.currentTarget.value.trim() })} className="min-h-11 w-full min-w-0 rounded border px-3" />
           </label>
-          {(lineas.length > 1 || pedidoIds.length > 0) && <button type="button" onClick={() => setLineas((current) => current.filter((item) => item.key !== linea.key))} className="min-h-11 rounded px-3 text-red-800 underline">Quitar</button>}
+          {(lineas.length > 1 || pedidoIds.length > 0 || lineasInsumo.length > 0) && <button type="button" onClick={() => setLineas((current) => current.filter((item) => item.key !== linea.key))} className="min-h-11 rounded px-3 text-red-800 underline">Quitar</button>}
         </li>)}
       </ul>
       <button type="button" onClick={() => setLineas((current) => [...current, lineaNueva()])} className="min-h-11 rounded border border-fuchsia-800 px-4 font-semibold text-fuchsia-900">Agregar sabor</button>
+      {conInsumos && <fieldset className="space-y-3 rounded border p-3">
+        <legend className="px-1 text-sm font-semibold">Insumos (piezas)</legend>
+        {inventarioInsumos.data && !inventarioInsumos.data.conteoInicialRegistrado && <p className="text-sm text-amber-900">Producción todavía no registra el conteo inicial de insumos; regístralo en Producción → Insumos para enviarlos.</p>}
+        {lineasInsumo.map((linea, index) => {
+          const insumo = insumosActivos.find((i) => i.insumoId === linea.insumoId);
+          const piezas = piezasDe(linea);
+          return <div key={linea.key} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_6rem_auto] sm:items-end">
+            <label className="grid min-w-0 gap-1 text-sm">Insumo
+              <select aria-label={`Insumo ${index + 1}`} value={linea.insumoId} onChange={(event) => actualizarInsumo(linea.key, { insumoId: event.currentTarget.value ? Number(event.currentTarget.value) : '', paquetes: '' })} className="min-h-11 w-full min-w-0 rounded border px-3">
+                <option value="">Seleccionar insumo</option>
+                {insumosActivos.map((i) => <option key={i.insumoId} value={i.insumoId}>{i.insumo} · hay {i.piezas}</option>)}
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-1 text-sm">Paquetes{insumo?.piezasPorPaquete ? ` de ${insumo.piezasPorPaquete}` : ''}
+              <input aria-label={`Paquetes del insumo ${index + 1}`} inputMode="numeric" disabled={!insumo?.piezasPorPaquete} value={linea.paquetes} onChange={(event) => actualizarInsumo(linea.key, { paquetes: event.currentTarget.value.trim() })} className="min-h-11 w-full min-w-0 rounded border px-3 disabled:bg-slate-100" />
+            </label>
+            <label className="grid min-w-0 gap-1 text-sm">Piezas sueltas
+              <input aria-label={`Piezas sueltas del insumo ${index + 1}`} inputMode="numeric" value={linea.sueltas} onChange={(event) => actualizarInsumo(linea.key, { sueltas: event.currentTarget.value.trim() })} className="min-h-11 w-full min-w-0 rounded border px-3" />
+            </label>
+            <span className="pb-3 text-sm font-semibold">{piezas ? `${piezas} pzas` : ''}</span>
+            <button type="button" onClick={() => setLineasInsumo((actual) => actual.filter((l) => l.key !== linea.key))} className="min-h-11 rounded px-3 text-red-800 underline">Quitar</button>
+          </div>;
+        })}
+        <button type="button" disabled={!inventarioInsumos.data?.conteoInicialRegistrado} onClick={() => setLineasInsumo((actual) => [...actual, insumoNuevo()])} className="min-h-11 rounded border border-slate-500 px-4 font-semibold text-slate-800 disabled:opacity-50">Agregar insumo</button>
+        {insumosRepetidos && <p className="text-sm text-amber-900">Hay dos líneas con el mismo insumo; súmalas en una sola.</p>}
+        {insumosExcedidos.length > 0 && <p className="text-sm text-red-800">No alcanzan los insumos de producción: {insumosExcedidos.map((l) => { const i = insumosActivos.find((x) => x.insumoId === l.insumoId)!; return `${i.insumo} (se envían ${piezasDe(l)}, hay ${i.piezas})`; }).join('; ')}.</p>}
+      </fieldset>}
       {pedidosSucursal.length > 0 && <fieldset className="space-y-1 rounded border p-3">
         <legend className="px-1 text-sm font-semibold">Pedidos anticipados confirmados de esta sucursal</legend>
         {pedidosSucursal.map((p) => <label key={p.id} className="flex min-h-11 items-center gap-2 text-sm">
@@ -121,7 +170,7 @@ export function TraspasosPage() {
       {duplicadas && <p className="text-sm text-amber-900">Hay dos líneas con el mismo sabor y formato; súmalas en una sola.</p>}
       {excedidos.length > 0 && <p className="text-sm text-red-800">No alcanza el inventario de producción para: {excedidos.map(([saborId, litros]) => `${sabores.find((item) => item.saborId === saborId)?.sabor} (se envían ${litros} L, hay ${saldo(saborId)} L)`).join('; ')}.</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" disabled={sinConteoInicial || !sucursalId || !completas || duplicadas || excedidos.length > 0 || enviar.isPending} onClick={() => enviar.mutate()} className="min-h-11 rounded bg-emerald-700 px-5 font-semibold text-white disabled:opacity-50">{enviar.isPending ? 'Enviando…' : 'Enviar traspaso'}</button>
+        <button type="button" disabled={sinConteoInicial || !sucursalId || !completas || duplicadas || excedidos.length > 0 || insumosRepetidos || insumosExcedidos.length > 0 || enviar.isPending} onClick={() => enviar.mutate()} className="min-h-11 rounded bg-emerald-700 px-5 font-semibold text-white disabled:opacity-50">{enviar.isPending ? 'Enviando…' : 'Enviar traspaso'}</button>
         <span className="text-sm text-slate-600">Total: {totalLitros} L</span>
       </div>
     </section>}
@@ -174,10 +223,19 @@ function TraspasoCard({ traspaso, puedeResolver, puedeCancelar }: { traspaso: Tr
         </li>;
       })}
     </ul>
+    {traspaso.insumos?.length > 0 && <ul aria-label={`Insumos del traspaso ${traspaso.id}`} className="divide-y rounded border bg-white text-sm">
+      {traspaso.insumos.map((linea) => {
+        const diferente = linea.piezasRecibidas !== null && linea.piezasRecibidas !== linea.piezasEnviadas;
+        return <li key={linea.insumoId} className={`flex flex-wrap justify-between gap-2 px-3 py-2 ${diferente ? 'font-semibold text-red-800' : ''}`}>
+          <span>{linea.insumo}</span>
+          <span>Enviado {linea.piezasEnviadas} pzas{linea.piezasRecibidas !== null ? ` · recibido ${linea.piezasRecibidas}` : ''}</span>
+        </li>;
+      })}
+    </ul>}
     {traspaso.pedidos && traspaso.pedidos.length > 0 && <ul className="rounded border bg-white text-sm">
       {traspaso.pedidos.map((p) => <li key={p.id} className="px-3 py-2">Pedido #{p.id} · {p.clienteNombre} · entrega {p.fechaEntrega}: {p.detalles.join(', ')}</li>)}
     </ul>}
-    {traspaso.estado === 'CANCELADO' && <p className="text-sm">Canceló {traspaso.canceladoPor?.nombre} · {fecha(traspaso.canceladoAt)} · “{traspaso.motivoCancelacion}”. Los litros regresaron a producción.</p>}
+    {traspaso.estado === 'CANCELADO' && <p className="text-sm">Canceló {traspaso.canceladoPor?.nombre} · {fecha(traspaso.canceladoAt)} · “{traspaso.motivoCancelacion}”. Los litros y las piezas regresaron a producción.</p>}
     {traspaso.estado === 'ENVIADO' && puedeCancelar && !cancelando && <button type="button" onClick={() => setCancelando(true)} className="min-h-11 rounded border border-red-700 px-4 font-semibold text-red-800">Cancelar traspaso</button>}
     {traspaso.estado === 'ENVIADO' && puedeCancelar && cancelando && <div className="space-y-2 rounded border bg-white p-3">
       <p className="text-sm font-semibold">Solo se cancela mientras va en camino. Los litros regresan completos a producción y la sucursal ya no podrá recibirlo.</p>

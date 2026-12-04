@@ -65,12 +65,13 @@ function Insumos({ data }: { data: InventarioVivoDetalle }) {
       <table className="w-full min-w-[640px] text-sm">
         <thead><tr className="border-b text-left text-slate-600">
           <th className="py-2 pr-3 font-semibold">Insumo</th><th className="py-2 pr-3 text-right font-semibold">Último conteo</th><th className="py-2 pr-3 text-right font-semibold">Ajuste del conteo</th>
-          <th className="py-2 pr-3 text-right font-semibold">Vendido</th><th className="py-2 pr-3 text-right font-semibold">Cancelado</th><th className="py-2 pr-3 text-right font-semibold">Mín. – máx.</th><th className="py-2 text-right font-semibold">Saldo</th>
+          <th className="py-2 pr-3 text-right font-semibold">Recibido</th><th className="py-2 pr-3 text-right font-semibold">Vendido</th><th className="py-2 pr-3 text-right font-semibold">Cancelado</th><th className="py-2 pr-3 text-right font-semibold">Mín. – máx.</th><th className="py-2 text-right font-semibold">Saldo</th>
         </tr></thead>
         <tbody>{insumos.lista.map((i) => <tr key={i.insumoId} className={`border-b ${i.negativo ? 'bg-red-50' : i.bajoMinimo ? 'bg-amber-50' : ''}`}>
           <td className="py-2 pr-3">{i.insumo}{i.bajoMinimo && <span className="ml-2 rounded bg-amber-100 px-2 text-xs font-semibold text-amber-900">En el mínimo</span>}{i.conteoAt && <span className="block text-xs text-slate-500">{fechaHora(i.conteoAt)}</span>}</td>
           <td className="py-2 pr-3 text-right">{i.contado ?? '—'}</td>
           <td className={`py-2 pr-3 text-right ${i.ajusteUltimoConteo < 0 ? 'text-red-800' : ''}`}>{i.ajusteUltimoConteo > 0 ? '+' : ''}{i.ajusteUltimoConteo}</td>
+          <td className="py-2 pr-3 text-right">{i.recibido}</td>
           <td className="py-2 pr-3 text-right">{i.vendido}</td>
           <td className="py-2 pr-3 text-right">{i.cancelado}</td>
           <td className="py-2 pr-3 text-right">{i.minimo !== null ? `${i.minimo} – ${i.maximo}` : '—'}</td>

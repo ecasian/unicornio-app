@@ -42,13 +42,10 @@ export async function puntoDeLugar(db: Db): Promise<{ nombre: string; punto: Pun
 
 /**
  * Exige que quien opera esté físicamente en el lugar. El administrador general opera desde cualquier lugar
- * (devuelve null), salvo con `incluirAdministradores` (insumos: los administradores los registran estando en
- * producción). La decisión siempre se toma aquí, en el servidor, con la ubicación configurada.
+ * (devuelve null). La decisión siempre se toma aquí, en el servidor, con la ubicación configurada.
  */
-export async function verificarPresencia(
-  db: Db, ubicacion: UbicacionDto | undefined, actor: AuthenticatedUser, opciones: { incluirAdministradores?: boolean } = {},
-): Promise<Presencia | null> {
-  if (actor.roles.includes('ADMIN_GENERAL') && !opciones.incluirAdministradores) return null;
+export async function verificarPresencia(db: Db, ubicacion: UbicacionDto | undefined, actor: AuthenticatedUser): Promise<Presencia | null> {
+  if (actor.roles.includes('ADMIN_GENERAL')) return null;
   const { nombre, punto } = await puntoDeLugar(db);
   if (!punto) throw new ForbiddenException(`La ubicación de ${nombre} todavía no está configurada. Pide al administrador que la registre.`);
   if (!ubicacion) throw new ForbiddenException(`Necesitamos tu ubicación para confirmar que estás en ${nombre}. Activa la ubicación y vuelve a intentarlo.`);

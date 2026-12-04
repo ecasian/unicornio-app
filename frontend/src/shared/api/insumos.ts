@@ -23,8 +23,8 @@ export const insumosApi = {
   crear: (datos: DatosInsumo & { nombre: string }) => request<Insumo>('/insumos', json('POST', datos)),
   actualizar: (id: number, datos: DatosInsumo) => request<Insumo>(`/insumos/${id}`, json('PATCH', datos)),
   inventario: () => request<InventarioInsumos>('/inventario-insumos'),
-  entrada: (datos: { insumoId: number; piezas: number; nota?: string }, ubicacion: Ubicacion) => request<{ saldo: number }>('/inventario-insumos/entradas', json('POST', { ...datos, ubicacion })),
-  conteo: (detalles: { insumoId: number; piezas: number }[], ubicacion: Ubicacion) => request<unknown>('/inventario-insumos/conteos', json('POST', { detalles, ubicacion })),
+  entrada: (datos: { insumoId: number; piezas: number; nota?: string }, ubicacion?: Ubicacion) => request<{ saldo: number }>('/inventario-insumos/entradas', json('POST', { ...datos, ubicacion })),
+  conteo: (detalles: { insumoId: number; piezas: number }[], ubicacion?: Ubicacion) => request<unknown>('/inventario-insumos/conteos', json('POST', { detalles, ubicacion })),
   objetivos: (sucursalId: number) => request<ObjetivosInsumosSucursal>(`/sucursales/${sucursalId}/insumos-objetivo`),
   reemplazarObjetivos: (sucursalId: number, objetivos: { insumoId: number; minimo: number; maximo: number }[]) => request<ObjetivosInsumosSucursal>(`/sucursales/${sucursalId}/insumos-objetivo`, json('PUT', { objetivos })),
 };

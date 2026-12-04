@@ -1,5 +1,5 @@
 // Verificador PostgreSQL de insumos, fase A: catálogo en piezas, inventario de insumos de producción (conteo
-// inicial, entradas del proveedor y conteos con presencia física también para administradores), aviso de
+// inicial, entradas del proveedor y conteos con presencia física en producción salvo ADMIN_GENERAL), aviso de
 // mínimo en los pendientes, historial inmutable, mínimo y máximo de insumos por sucursal y mínimo de yogurt.
 // Exige la base local aislada y vacía insumos_test.
 import assert from 'node:assert/strict';
@@ -29,6 +29,8 @@ try {
   const s = randomUUID().slice(0, 8);
   const admin = await prisma.usuarioInterno.create({ data: { nombre: 'Dueña', username: `insumos-admin-${s}`, passwordHash: 'x' } });
   const actor = { id: admin.id, username: admin.username, nombre: admin.nombre, repartidorId: null, roles: ['ADMIN_GENERAL'], permissions: ['insumos:read', 'insumos:manage'] };
+  // La presencia se comprueba con alguien que no es administrador general (la regla es la misma del yogurt).
+  const operador = { ...actor, roles: ['OPERADOR_PRODUCCION'] };
   // Producción en el Zócalo, radio 30 m. Dentro: a ~10 m. Fuera: a ~1 km.
   await prisma.ubicacionProduccion.upsert({ where: { id: 1 }, create: { id: 1, latitud: '19.432600', longitud: '-99.133200', radioMetros: 30 }, update: { latitud: '19.432600', longitud: '-99.133200', radioMetros: 30 } });
   const dentro = { latitud: 19.43269, longitud: -99.1332, precision: 8 };
@@ -45,13 +47,14 @@ try {
   await insumos.actualizar(viejo.id, { activo: false });
   assert.deepEqual((await insumos.listar()).map((i) => i.nombre), ['Envase de litro', 'Servilletas', 'Vaso grande', 'Tapa vieja'], 'Activos primero');
 
-  // Entradas y conteos exigen estar en producción, también al administrador; las entradas, el conteo inicial.
-  await rechaza(insumos.registrarConteo({ detalles: [{ insumoId: envase.id, piezas: 1 }] }, actor), /Necesitamos tu ubicación/, 'Administrador sin ubicación');
-  await rechaza(insumos.registrarConteo({ detalles: [{ insumoId: envase.id, piezas: 1 }], ubicacion: fuera }, actor), /Estás a \d+ m de producción/, 'Administrador fuera del radio');
-  await rechaza(insumos.registrarEntrada({ insumoId: envase.id, piezas: 30, ubicacion: dentro }, actor), /Primero registra el conteo inicial/, 'Entrada antes del conteo inicial');
+  // Entradas y conteos exigen estar en producción salvo al administrador general; las entradas, el conteo inicial.
+  await rechaza(insumos.registrarConteo({ detalles: [{ insumoId: envase.id, piezas: 1 }] }, operador), /Necesitamos tu ubicación/, 'Sin ubicación');
+  await rechaza(insumos.registrarConteo({ detalles: [{ insumoId: envase.id, piezas: 1 }], ubicacion: fuera }, operador), /Estás a \d+ m de producción/, 'Fuera del radio');
+  await rechaza(insumos.registrarEntrada({ insumoId: envase.id, piezas: 30 }, actor), /Primero registra el conteo inicial/, 'Entrada antes del conteo inicial');
   assert.deepEqual((await inicio.pendientes(actor)).pendientes, [], 'Sin conteo inicial no hay avisos de mínimo');
 
-  const inicial = await insumos.registrarConteo({ detalles: [{ insumoId: envase.id, piezas: 90 }, { insumoId: vaso.id, piezas: 200 }, { insumoId: servilleta.id, piezas: 0 }], ubicacion: dentro }, actor);
+  // El administrador general registra sin ubicación.
+  const inicial = await insumos.registrarConteo({ detalles: [{ insumoId: envase.id, piezas: 90 }, { insumoId: vaso.id, piezas: 200 }, { insumoId: servilleta.id, piezas: 0 }] }, actor);
   assert.deepEqual(inicial.detalles.map((d) => [d.piezasSistema, d.piezasContadas, d.diferencia]), [[0, 90, 90], [0, 200, 200], [0, 0, 0]]);
   await rechaza(insumos.registrarConteo({ detalles: [{ insumoId: viejo.id, piezas: 3 }], ubicacion: dentro }, actor), /deben existir y estar activos/, 'Insumo inactivo');
 
@@ -63,7 +66,7 @@ try {
   assert.deepEqual((await inicio.pendientes(sinPermiso)).pendientes, [], 'Solo lo ve quien administra insumos');
 
   // Entrada de 2 paquetes de 30: 150 piezas, ya no está bajo el mínimo.
-  const entrada = await insumos.registrarEntrada({ insumoId: envase.id, piezas: 60, nota: ' Factura 123 ', ubicacion: dentro }, actor);
+  const entrada = await insumos.registrarEntrada({ insumoId: envase.id, piezas: 60, nota: ' Factura 123 ', ubicacion: dentro }, operador);
   assert.deepEqual([entrada.piezas, entrada.nota, entrada.saldo], [60, 'Factura 123', 150]);
   await rechaza(insumos.registrarEntrada({ insumoId: viejo.id, piezas: 1, ubicacion: dentro }, actor), /inactivo/, 'Entrada de insumo inactivo');
   assert.deepEqual((await inicio.pendientes(actor)).pendientes, []);
@@ -76,6 +79,7 @@ try {
   assert.deepEqual(inv.movimientos.slice(0, 2).map((m) => [m.tipo, m.insumo, m.piezas, m.nota]), [['CONTEO', 'Vaso grande', -20, null], ['ENTRADA', 'Envase de litro', 60, 'Factura 123']]);
   const conPresencia = await prisma.movimientoInsumoProduccion.findFirstOrThrow({ where: { tipo: 'ENTRADA' } });
   assert.ok(conPresencia.distanciaM !== null && conPresencia.distanciaM <= 30, 'Se guarda la distancia, no las coordenadas');
+  assert.equal((await prisma.movimientoInsumoProduccion.findFirstOrThrow({ where: { tipo: 'CONTEO' }, orderBy: { id: 'asc' } })).distanciaM, null, 'El administrador general no registra distancia');
 
   // Historial inmutable.
   await rechaza(prisma.movimientoInsumoProduccion.update({ where: { id: conPresencia.id }, data: { piezas: 999 } }), /no se modifica/, 'Modificar movimiento');
@@ -109,7 +113,7 @@ try {
   const conservado = await objetivosYogurt.replace(colibri.id, { objetivos: [{ saborId: nuez.id, litros: '20', minimoLitros: '4.000' }, { saborId: fresa.id, litros: '10', minimoLitros: '2' }] });
   assert.deepEqual(conservado.objetivos.map((o) => [o.litros, o.minimoLitros]), [['20', '4'], ['10', '2']]);
 
-  console.log('Insumos fase A verificados en PostgreSQL: catálogo, conteo inicial, entradas, conteos con presencia del administrador, aviso de mínimo, historial inmutable, objetivos de insumos y mínimo de yogurt.');
+  console.log('Insumos fase A verificados en PostgreSQL: catálogo, conteo inicial, entradas, conteos con presencia (el administrador general opera desde cualquier lugar), aviso de mínimo, historial inmutable, objetivos de insumos y mínimo de yogurt.');
 } finally {
   await prisma.$disconnect();
 }

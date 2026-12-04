@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useOutletContext } from 'react-router';
 import type { AuthUser } from '../../shared/api/auth';
 import { insumosApi, type InventarioInsumos } from '../../shared/api/insumos';
-import { leerUbicacion } from '../../shared/ubicacion';
+import { requiereUbicacion, ubicacionSiRequiere } from '../../shared/ubicacion';
 
 const ENTERO = /^\d{1,7}$/;
 const fecha = (valor: string) => new Date(valor).toLocaleString('es-MX');
@@ -13,7 +13,7 @@ const enPaquetes = (piezas: number, porPaquete: number | null) =>
 type Saldo = InventarioInsumos['saldos'][number];
 
 /** Entrada del proveedor: paquetes y piezas sueltas se suman en piezas. */
-function Entrada({ activos, onListo }: { activos: Saldo[]; onListo: (texto: string) => void }) {
+function Entrada({ activos, user, onListo }: { activos: Saldo[]; user: AuthUser | undefined; onListo: (texto: string) => void }) {
   const client = useQueryClient();
   const [insumoId, setInsumoId] = useState('');
   const [paquetes, setPaquetes] = useState('');
@@ -24,7 +24,7 @@ function Entrada({ activos, onListo }: { activos: Saldo[]; onListo: (texto: stri
   const validos = [paquetes, sueltas].every((v) => v === '' || ENTERO.test(v));
   const total = validos ? (porPaquete ? Number(paquetes || 0) * porPaquete : 0) + Number(sueltas || 0) : 0;
   const guardar = useMutation({
-    mutationFn: async () => insumosApi.entrada({ insumoId: Number(insumoId), piezas: total, ...(nota.trim() ? { nota: nota.trim() } : {}) }, await leerUbicacion()),
+    mutationFn: async () => insumosApi.entrada({ insumoId: Number(insumoId), piezas: total, ...(nota.trim() ? { nota: nota.trim() } : {}) }, await ubicacionSiRequiere(user)),
     onSuccess: (r) => {
       onListo(`Entrada guardada: ${total} piezas de ${insumo?.insumo}. Ahora hay ${r.saldo}.`);
       void client.invalidateQueries({ queryKey: ['inventario-insumos'] });
@@ -49,7 +49,7 @@ function Entrada({ activos, onListo }: { activos: Saldo[]; onListo: (texto: stri
 
 /**
  * Inventario de insumos de producción en piezas: conteo inicial, entradas del proveedor y conteos físicos.
- * Registrar exige estar en producción, también a los administradores (se pide la ubicación del celular).
+ * Registrar exige estar en producción (se pide la ubicación del celular), salvo al administrador general.
  */
 export function InventarioInsumosPage() {
   const user = useOutletContext<AuthUser | undefined>();
@@ -64,7 +64,7 @@ export function InventarioInsumosPage() {
   const capturados = activos.filter((i) => (valores[i.insumoId] ?? '') !== '');
   const validos = capturados.every((i) => ENTERO.test(valores[i.insumoId]));
   const conteo = useMutation({
-    mutationFn: async () => insumosApi.conteo(capturados.map((i) => ({ insumoId: i.insumoId, piezas: Number(valores[i.insumoId]) })), await leerUbicacion()),
+    mutationFn: async () => insumosApi.conteo(capturados.map((i) => ({ insumoId: i.insumoId, piezas: Number(valores[i.insumoId]) })), await ubicacionSiRequiere(user)),
     onSuccess: () => {
       setModo('ver'); setValores({});
       setAviso('Conteo guardado. El inventario quedó igual a lo que contaste; la diferencia quedó en los movimientos.');
@@ -84,14 +84,14 @@ export function InventarioInsumosPage() {
         <button type="button" onClick={() => cambiarModo('conteo')} className="min-h-11 rounded-lg bg-fuchsia-800 px-4 font-semibold text-white">{datos.conteoInicialRegistrado ? 'Registrar conteo físico' : 'Registrar conteo inicial'}</button>
       </div>}
     </header>
-    {puedeRegistrar && <p className="text-sm text-slate-500">Para registrar entradas y conteos debes estar en producción: se pedirá la ubicación de tu celular.</p>}
+    {puedeRegistrar && requiereUbicacion(user) && <p className="text-sm text-slate-500">Para registrar entradas y conteos debes estar en producción: se pedirá la ubicación de tu celular.</p>}
     {inventario.isPending && <p role="status" className="text-slate-600">Cargando inventario…</p>}
     {inventario.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-900">{inventario.error.message}</p>}
     {aviso && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-900">{aviso}</p>}
     {datos && !datos.conteoInicialRegistrado && <p className="rounded-lg bg-amber-50 p-3 text-amber-950">Todavía no hay conteo inicial. Cuenta físicamente cada insumo y regístralo; después podrás registrar entradas.</p>}
     {datos && !datos.saldos.length && <p className="rounded-lg bg-slate-50 p-3 text-slate-700">No hay insumos dados de alta. Agrégalos en Configuración → Insumos.</p>}
     {modo === 'entrada' && datos && <div className="space-y-2">
-      <Entrada activos={activos} onListo={(texto) => { setModo('ver'); setAviso(texto); }} />
+      <Entrada activos={activos} user={user} onListo={(texto) => { setModo('ver'); setAviso(texto); }} />
       <button type="button" onClick={() => cambiarModo('ver')} className="min-h-10 rounded-lg border border-slate-300 px-4 text-sm font-semibold">Cerrar</button>
     </div>}
 

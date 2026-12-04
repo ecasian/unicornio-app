@@ -42,7 +42,7 @@ function errorNombre(error: unknown): never {
 
 /**
  * Insumos (fase A): catálogo en piezas, inventario de producción (conteo inicial, entradas del proveedor
- * y conteos físicos, todo con presencia física en producción, también para administradores) y mínimo y
+ * y conteos físicos, con presencia física en producción salvo para ADMIN_GENERAL, como el yogurt) y mínimo y
  * máximo por sucursal. Solo ADMIN_GENERAL.
  */
 @Injectable()
@@ -109,11 +109,11 @@ export class InsumosService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
-  /** Entrada de mercancía del proveedor (solo cantidad y nota), estando en producción. Requiere el conteo inicial. */
+  /** Entrada de mercancía del proveedor (solo cantidad y nota). Requiere el conteo inicial. */
   async registrarEntrada(data: RegistrarEntradaInsumoDto, actor: AuthenticatedUser) {
     return this.prisma.$transaction(async (tx) => {
       await lockInsumos(tx);
-      const presencia = await verificarPresencia(tx, data.ubicacion, actor, { incluirAdministradores: true });
+      const presencia = await verificarPresencia(tx, data.ubicacion, actor);
       if (!(await tx.conteoInsumoProduccion.count())) throw new ConflictException('Primero registra el conteo inicial de insumos');
       const insumo = await tx.insumo.findUnique({ where: { id: data.insumoId }, select: { id: true, nombre: true, activo: true } });
       if (!insumo?.activo) throw new BadRequestException('El insumo no existe o está inactivo');
@@ -136,7 +136,7 @@ export class InsumosService {
     if (new Set(ids).size !== ids.length) throw new BadRequestException('No repitas insumos en el conteo');
     return this.prisma.$transaction(async (tx) => {
       await lockInsumos(tx);
-      const presencia = await verificarPresencia(tx, data.ubicacion, actor, { incluirAdministradores: true });
+      const presencia = await verificarPresencia(tx, data.ubicacion, actor);
       const activos = await tx.insumo.findMany({ where: { id: { in: ids }, activo: true }, select: { id: true } });
       if (activos.length !== ids.length) throw new BadRequestException('Todos los insumos contados deben existir y estar activos');
       const saldos = await saldosInsumos(tx, ids);

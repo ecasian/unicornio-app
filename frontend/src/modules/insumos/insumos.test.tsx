@@ -47,10 +47,10 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-async function render(page: ReactNode, permissions = ['insumos:read', 'insumos:manage']) {
+async function render(page: ReactNode, permissions = ['insumos:read', 'insumos:manage'], roles = ['ADMIN_GENERAL']) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><Routes>
-    <Route element={<Outlet context={{ id: 1, username: 'duena', nombre: 'Dueña', repartidorId: null, roles: ['ADMIN_GENERAL'], permissions }} />}><Route path="*" element={page} /></Route>
+    <Route element={<Outlet context={{ id: 1, username: 'duena', nombre: 'Dueña', repartidorId: null, roles, permissions }} />}><Route path="*" element={page} /></Route>
   </Routes></MemoryRouter></QueryClientProvider>));
   await flush(); await flush();
 }
@@ -71,15 +71,25 @@ describe('Catálogo de insumos', () => {
 });
 
 describe('Inventario de insumos de producción', () => {
-  it('registra el conteo inicial con la ubicación aunque sea administrador', async () => {
+  it('registra el conteo inicial; el administrador general no envía ubicación', async () => {
     await render(<InventarioInsumosPage />);
+    expect(container.textContent).not.toContain('se pedirá la ubicación');
     expect(container.textContent).toContain('Todavía no hay conteo inicial');
     expect(button('Registrar entrada')).toBeUndefined();
     await act(async () => button('Registrar conteo inicial').click());
     await act(async () => escribir(field('Piezas contadas de Envase de litro'), '90'));
     await act(async () => button('Guardar conteo').click()); await flush();
-    expect(body('POST', '/inventario-insumos/conteos')).toEqual({ detalles: [{ insumoId: 5, piezas: 90 }], ubicacion: UBICACION_PRUEBA });
+    expect(body('POST', '/inventario-insumos/conteos')).toEqual({ detalles: [{ insumoId: 5, piezas: 90 }] });
     expect(container.textContent).toContain('Conteo guardado');
+  });
+
+  it('quien no es administrador general envía la ubicación del celular', async () => {
+    await render(<InventarioInsumosPage />, ['insumos:read', 'insumos:manage'], ['OPERADOR_PRODUCCION']);
+    expect(container.textContent).toContain('se pedirá la ubicación de tu celular');
+    await act(async () => button('Registrar conteo inicial').click());
+    await act(async () => escribir(field('Piezas contadas de Envase de litro'), '90'));
+    await act(async () => button('Guardar conteo').click()); await flush();
+    expect(body('POST', '/inventario-insumos/conteos')).toEqual({ detalles: [{ insumoId: 5, piezas: 90 }], ubicacion: UBICACION_PRUEBA });
   });
 
   it('muestra el aviso de mínimo y suma paquetes y piezas sueltas en la entrada', async () => {
@@ -92,7 +102,7 @@ describe('Inventario de insumos de producción', () => {
     await act(async () => { escribir(field('Paquetes'), '2'); escribir(field('Piezas sueltas'), '5'); escribir(field('Nota de la entrada'), 'Factura 123'); });
     expect(button('Registrar 65 pzas')).toBeDefined();
     await act(async () => button('Registrar 65 pzas').click()); await flush();
-    expect(body('POST', '/inventario-insumos/entradas')).toEqual({ insumoId: 5, piezas: 65, nota: 'Factura 123', ubicacion: UBICACION_PRUEBA });
+    expect(body('POST', '/inventario-insumos/entradas')).toEqual({ insumoId: 5, piezas: 65, nota: 'Factura 123' });
     expect(container.textContent).toContain('Ahora hay 150');
   });
 

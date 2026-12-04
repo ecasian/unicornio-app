@@ -139,7 +139,8 @@ presentación de entrega. No se borran: se desactivan. Producción lleva su inve
 insumos en piezas: libro append-only `MovimientoInsumoProduccion` (trigger; el saldo es la
 suma) que arranca con un conteo físico inicial; después, entradas del proveedor (solo cantidad
 y nota, requieren el conteo inicial) y conteos físicos que registran la diferencia contra el
-sistema. Entradas y conteos exigen estar en producción, también a `ADMIN_GENERAL`. Si el saldo
+sistema. Entradas y conteos exigen estar en producción, con la misma regla de presencia del yogurt
+(`ADMIN_GENERAL` opera desde cualquier lugar). Si el saldo
 de un insumo activo baja de `Insumo.minimoProduccion`, el inicio muestra el pendiente
 «insumos bajo el mínimo» a quien tiene `insumos:manage`. Cada sucursal tiene mínimo y máximo
 de piezas por insumo (`StockObjetivoInsumoSucursal`) y el stock objetivo de yogurt suma un
@@ -166,8 +167,7 @@ El administrador fija el punto y el radio de producción (30 m por defecto, entr
 5 y 500 m, calibrable). Sin
 ubicación configurada, sin permiso de ubicación, con lectura imprecisa (peor
 que ± 50 m) o fuera del radio, la operación se bloquea. `ADMIN_GENERAL` opera
-desde cualquier lugar, salvo en las entradas y conteos de insumos de producción, que también
-exigen su presencia. La decisión se toma en el backend; solo se guardan la
+desde cualquier lugar. La decisión se toma en el backend; solo se guardan la
 distancia y la precisión, nunca las coordenadas de la persona.
 
 ## Punto de venta (POS)

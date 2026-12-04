@@ -27,11 +27,11 @@ export class InsumosController {
   inventario() { return this.insumos.inventario(); }
 
   @Post('inventario-insumos/entradas')
-  @ApiOperation({ summary: 'Registrar una entrada del proveedor (requiere estar en producción)' })
+  @ApiOperation({ summary: 'Registrar una entrada del proveedor (presencia en producción, salvo ADMIN_GENERAL)' })
   entrada(@Body() data: RegistrarEntradaInsumoDto, @CurrentUser() user: AuthenticatedUser) { return this.insumos.registrarEntrada(data, user); }
 
   @Post('inventario-insumos/conteos')
-  @ApiOperation({ summary: 'Registrar un conteo físico de insumos (requiere estar en producción)' })
+  @ApiOperation({ summary: 'Registrar un conteo físico de insumos (presencia en producción, salvo ADMIN_GENERAL)' })
   conteo(@Body() data: RegistrarConteoInsumosDto, @CurrentUser() user: AuthenticatedUser) { return this.insumos.registrarConteo(data, user); }
 
   @Get('sucursales/:id/insumos-objetivo')

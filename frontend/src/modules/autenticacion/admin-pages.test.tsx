@@ -30,6 +30,7 @@ beforeEach(() => {
     if (url === '/api/repartidores') return json([{ id: 5, nombre: 'Fer Demo', activo: false }]);
     if (url === '/api/repartidores?activo=true') return json([{ id: 5, nombre: 'Fer Demo', activo: true }]);
     if (url === '/api/auth/roles') return json([
+      { codigo: 'SUPERADMIN', nombre: 'Superadministrador' },
       { codigo: 'ADMIN_GENERAL', nombre: 'Administrador general' },
       { codigo: 'REPARTIDOR', nombre: 'Repartidor' },
       { codigo: 'OPERADOR_PRODUCCION', nombre: 'Operador de producción' },
@@ -70,6 +71,42 @@ async function renderWithCourierRead(element: ReactNode) {
   </MemoryRouter></QueryClientProvider>));
   await flush(); await flush();
 }
+
+async function renderComo(roles: string[]) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const user = { id: 1, username: 'yo', nombre: 'Yo', repartidorId: null, roles, permissions: ['usuarios:manage'] };
+  await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/']}>
+    <Routes><Route element={<Outlet context={user} />}><Route path="/" element={<AdminUsersPage />} /></Route></Routes>
+  </MemoryRouter></QueryClientProvider>));
+  await flush(); await flush();
+}
+
+const cuentaSuper = { id: 1, nombre: 'Esteban', username: 'esteban', activo: true, repartidorId: null, sucursalId: null, createdAt: '', updatedAt: '',
+  roles: [{ rol: { codigo: 'ADMIN_GENERAL', nombre: 'Administrador general' } }, { rol: { codigo: 'SUPERADMIN', nombre: 'Superadministrador' } }] };
+const cuentaOperador = { id: 3, nombre: 'Operador', username: 'operador', activo: true, repartidorId: null, sucursalId: null, createdAt: '', updatedAt: '',
+  roles: [{ rol: { codigo: 'OPERADOR_PRODUCCION', nombre: 'Operador de producción' } }] };
+
+describe('superadministrador', () => {
+  it('el administrador general no puede tocar cuentas de administrador ni asignar esos roles', async () => {
+    listedUsers = [cuentaSuper, cuentaOperador];
+    await renderComo(['ADMIN_GENERAL']);
+    expect(container.querySelector('[aria-label="Cuenta de Esteban"]')!.textContent).toContain('Solo un superadministrador puede modificar esta cuenta.');
+    expect(container.querySelector('input[aria-label="Crear Administrador general"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Crear Superadministrador"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Usuario operador Operador de producción"]')).not.toBeNull();
+  });
+
+  it('el superadministrador asigna superadministrador junto con administrador general', async () => {
+    listedUsers = [cuentaSuper, cuentaOperador];
+    await renderComo(['ADMIN_GENERAL', 'SUPERADMIN']);
+    expect(container.querySelector('[aria-label="Cuenta de Esteban"]')).toBeNull();
+    const superadmin = container.querySelector('input[aria-label="Crear Superadministrador"]') as HTMLInputElement;
+    await act(async () => superadmin.click());
+    expect((container.querySelector('input[aria-label="Crear Administrador general"]') as HTMLInputElement).checked).toBe(true);
+    await act(async () => (container.querySelector('input[aria-label="Crear Administrador general"]') as HTMLInputElement).click());
+    expect(superadmin.checked).toBe(false);
+  });
+});
 
 describe('administración de acceso', () => {
   it('crea una cuenta con rol seleccionado y muestra resultado', async () => {

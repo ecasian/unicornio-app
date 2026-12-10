@@ -89,6 +89,7 @@ const rules: PermissionRule[] = [
   { method: 'PUT', path: /^\/api\/clientes\/\d+\/stock-objetivo$/, permission: 'stock-cliente:manage' },
   { method: 'GET', path: /^\/api\/clientes\/\d+\/surtido-operativo$/, permission: 'reparto:operate' },
   { method: 'GET', path: /^\/api\/clientes\/\d+\/(registros-existencias|stock-objetivo|surtido-operativo)(\/.*)?$/, permission: 'reparto:operate' },
+  { method: 'GET', path: /^\/api\/clientes\/\d+\/visitas\/\d+\/entrega$/, permission: 'reparto:operate' },
   { method: 'POST', path: /^\/api\/clientes\/\d+\/(visitas|registros-existencias)(\/.*)?$/, permission: 'reparto:operate' },
   { method: 'GET', path: /^\/api\/clientes(\/\d+)?$/, permission: 'clientes:read' },
   { method: 'POST', path: /^\/api\/clientes$/, permission: 'clientes:manage' },
@@ -212,6 +213,15 @@ export class RepartidorScopeGuard implements CanActivate {
       if (Number((request.body as { repartidorId?: number }).repartidorId) !== assignedId) {
         await auditGuardDenial(this.prisma, request, 'AUTH_SCOPE_DENIED', 'repartidor');
         throw new ForbiddenException('El repartidor no corresponde a tu cuenta');
+      }
+    }
+    const entregaMatch = path.match(/^\/api\/clientes\/(\d+)\/visitas\/(\d+)\/entrega$/);
+    if (entregaMatch && (method === 'GET' || method === 'POST')) {
+      const visita = await this.prisma.visitaCliente.findUnique({ where: { id: Number(entregaMatch[2]) }, select: { repartidorId: true, clienteId: true } });
+      const cuerpo = method === 'POST' ? Number((request.body as { repartidorId?: number }).repartidorId) : assignedId;
+      if (!visita || visita.clienteId !== Number(entregaMatch[1]) || visita.repartidorId !== assignedId || cuerpo !== assignedId) {
+        await auditGuardDenial(this.prisma, request, 'AUTH_SCOPE_DENIED', 'repartidor');
+        throw new ForbiddenException('La visita no pertenece al repartidor asignado');
       }
     }
     const registroMatch = path.match(/^\/api\/clientes\/(\d+)\/registros-existencias\/(\d+)(?:\/correcciones)?$/);

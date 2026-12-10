@@ -12,7 +12,8 @@ const visits = {
   timezone: 'America/Mexico_City',
   filtros: { clienteId: null, repartidorId: null },
   visitas: [
-    { id: 12, llegadaAt: '2026-10-07T23:00:00.000Z', cliente: { id: 2, nombre: 'Super ZNTE' }, repartidor: { id: 3, nombre: 'Beto' } },
+    { id: 12, llegadaAt: '2026-10-07T23:00:00.000Z', cliente: { id: 2, nombre: 'Super ZNTE' }, repartidor: { id: 3, nombre: 'Beto' },
+      levantamiento: true, agotados: 1, entrega: { entregadoLitros: 11, mermaLitros: 1 }, ventaDesdeVisitaAnterior: { litros: 4.5, desde: '2026-10-07T18:00:00.000Z' } },
     { id: 11, llegadaAt: '2026-10-07T18:00:00.000Z', cliente: { id: 2, nombre: 'Super ZNTE' }, repartidor: { id: 4, nombre: 'Ana' } },
   ],
 };

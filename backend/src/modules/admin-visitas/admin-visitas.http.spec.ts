@@ -10,8 +10,10 @@ import { AdminVisitasService } from './admin-visitas.service.js';
 
 const newer = { id: 12, llegadaAt: new Date('2026-10-07T23:00:00.000Z'), cliente: { id: 2, nombre: 'Tienda Centro' }, repartidor: { id: 3, nombre: 'Beto' } };
 const older = { id: 11, llegadaAt: new Date('2026-10-07T18:00:00.000Z'), cliente: { id: 2, nombre: 'Tienda Centro' }, repartidor: { id: 4, nombre: 'Ana' } };
-const findMany = vi.fn(async () => [newer, older]);
-const prisma = { visitaCliente: { findMany } };
+// La segunda consulta (historia de las tiendas para la venta estimada) no trae levantamientos en esta prueba.
+const findMany = vi.fn(async (args?: { where?: { clienteId?: unknown } }) => (args?.where?.clienteId && typeof args.where.clienteId === 'object' ? [] : [newer, older]));
+const prisma = { visitaCliente: { findMany }, presentacion: { findMany: vi.fn(async () => []) } };
+const sinEntrega = { levantamiento: false, agotados: null, entrega: null, ventaDesdeVisitaAnterior: null };
 
 class AdminVisitasTestModule {}
 Module({
@@ -43,8 +45,8 @@ describe('AdminVisitas HTTP', () => {
       fecha: '2026-10-07', timezone: 'America/Mexico_City',
       filtros: { clienteId: null, repartidorId: null },
       visitas: [
-        { ...newer, llegadaAt: newer.llegadaAt.toISOString() },
-        { ...older, llegadaAt: older.llegadaAt.toISOString() },
+        { ...newer, llegadaAt: newer.llegadaAt.toISOString(), ...sinEntrega },
+        { ...older, llegadaAt: older.llegadaAt.toISOString(), ...sinEntrega },
       ],
     });
     const window = resolveBusinessDate('2026-10-07', 'America/Mexico_City');

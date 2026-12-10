@@ -11,6 +11,7 @@
     "build": "nest build",
     "start": "node dist/main.js",
     "bootstrap:admin": "node scripts/bootstrap-admin.mjs",
+    "reset:password": "node scripts/reset-password.mjs",
     "auth:reset-demo-admin": "node scripts/reset-demo-admin.mjs",
     "verify:auth-db": "node scripts/verify-auth-rbac-db.mjs",
     "smoke:auth-http": "node scripts/smoke-auth-http.mjs",

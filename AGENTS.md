@@ -509,7 +509,9 @@ no entran al ERP web: operan solo en la tablet con el PIN de seis dígitos que l
 asigna un administrador. Los permisos se guardan en tablas relacionales; las rutas
 sin matriz explícita se deniegan. El primer administrador se crea solo con el
 comando interactivo `npm run bootstrap:admin`, después de migrar la base; no hay
-credenciales por defecto. Cambiar roles, desactivar usuario o restablecer
+credenciales por defecto. Si se pierde el acceso, `npm run reset:password` (interactivo, en la terminal
+del servidor) muestra las cuentas de administrador activas y restablece la contraseña de una de ellas sin
+mostrarla, revoca sus sesiones y lo audita (`CLI_PASSWORD_RESET`). Cambiar roles, desactivar usuario o restablecer
 contraseña revoca sus sesiones. No se permite desactivar ni quitar el rol al
 último administrador general activo.
 

@@ -25,6 +25,7 @@ describe('protección del administrador general', () => {
     const transaction = {
       $executeRaw: vi.fn(),
       usuarioInterno: { findUnique: vi.fn().mockResolvedValue(lastAdmin), count: vi.fn().mockResolvedValue(1), update: vi.fn() },
+      usuarioRol: { count: vi.fn().mockResolvedValue(1) },
       sesion: { updateMany: vi.fn() },
       eventoAuditoria: { create: vi.fn() },
     };
@@ -41,7 +42,7 @@ describe('protección del administrador general', () => {
       $executeRaw: vi.fn(),
       rol: { findMany: vi.fn().mockResolvedValue([{ id: 2, codigo: 'OPERADOR_PRODUCCION' }]) },
       usuarioInterno: { findUnique: vi.fn().mockResolvedValue(lastAdmin), count: vi.fn().mockResolvedValue(1) },
-      usuarioRol: { deleteMany: vi.fn(), createMany: vi.fn() },
+      usuarioRol: { deleteMany: vi.fn(), createMany: vi.fn(), count: vi.fn().mockResolvedValue(1) },
       sesion: { updateMany: vi.fn() },
       eventoAuditoria: { create: vi.fn() },
     };
@@ -75,7 +76,8 @@ describe('protección del administrador general', () => {
       $executeRaw: vi.fn(),
       rol: { findMany: vi.fn().mockResolvedValue([{ id: 1, codigo: 'ADMIN_GENERAL' }]) },
       repartidor: { findUnique: vi.fn() },
-      usuarioInterno: { create: vi.fn() },
+      usuarioInterno: { create: vi.fn(), count: vi.fn().mockResolvedValue(1) },
+      usuarioRol: { count: vi.fn().mockResolvedValue(1) },
       eventoAuditoria: { create: vi.fn() },
     };
     const { auth } = serviceWith(transaction);

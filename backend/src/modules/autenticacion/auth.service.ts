@@ -12,6 +12,10 @@ import type { AuthenticatedRequest, AuthenticatedUser } from './auth.security.js
 const SESSION_LIFETIME_MS = 8 * 60 * 60 * 1000;
 const RATE_WINDOW_MINUTES = 15;
 const BRANCH_CAPTURE_ROLE = 'CAPTURISTA_SUCURSAL';
+/** El superadministrador siempre va junto con ADMIN_GENERAL, de donde hereda todos los permisos. */
+export const SUPERADMIN_ROLE = 'SUPERADMIN';
+/** Cuentas que solo un superadministrador administra. */
+const ROLES_PROTEGIDOS = ['ADMIN_GENERAL', SUPERADMIN_ROLE];
 
 function validateNewSecret(secret: string, branchAccount: boolean): void {
   if (branchAccount && !/^\d{6}$/.test(secret)) {
@@ -200,6 +204,30 @@ export class AuthService implements OnModuleInit {
     await transaction.$executeRaw`SELECT pg_advisory_xact_lock(${ADMIN_ROSTER_LOCK_NAMESPACE}::integer, 1::integer)`;
   }
 
+  /**
+   * Solo un superadministrador crea, edita, cambia la contraseña, desactiva o elimina cuentas de administrador
+   * general o de superadministrador (y solo él asigna esos roles). Mientras no exista ningún superadministrador
+   * activo se conserva la regla anterior para no dejar el sistema sin quien administre.
+   */
+  private async assertGestionProtegida(tx: Prisma.TransactionClient, actorId: number, ...listasDeRoles: string[][]): Promise<void> {
+    if (!listasDeRoles.some((roles) => roles.some((codigo) => ROLES_PROTEGIDOS.includes(codigo)))) return;
+    const superadmins = await tx.usuarioInterno.count({ where: { activo: true, eliminadoAt: null, roles: { some: { rol: { codigo: SUPERADMIN_ROLE } } } } });
+    if (!superadmins) return;
+    const esSuperadmin = await tx.usuarioRol.count({ where: { usuarioId: actorId, rol: { codigo: SUPERADMIN_ROLE } } });
+    if (!esSuperadmin) throw new ForbiddenException('Solo un superadministrador puede administrar cuentas de administrador');
+  }
+
+  private assertComposicionDeRoles(roleCodes: string[]): void {
+    if (roleCodes.includes(SUPERADMIN_ROLE) && !roleCodes.includes('ADMIN_GENERAL')) {
+      throw new BadRequestException('El superadministrador también lleva el rol de administrador general');
+    }
+  }
+
+  private async assertNoUltimoSuperadmin(tx: Prisma.TransactionClient, mensaje: string): Promise<void> {
+    const superadmins = await tx.usuarioInterno.count({ where: { activo: true, eliminadoAt: null, roles: { some: { rol: { codigo: SUPERADMIN_ROLE } } } } });
+    if (superadmins <= 1) throw new ConflictException(mensaje);
+  }
+
   async login(identifierInput: string, password: string, request: Request, response: Response): Promise<{ user: AuthenticatedUser }> {
     const identifier = identifierInput.trim().toLowerCase();
     const ip = request.ip || request.socket.remoteAddress || 'unknown';
@@ -296,9 +324,11 @@ export class AuthService implements OnModuleInit {
     if (!branchAccount && !data.password) throw new BadRequestException('La contraseña es obligatoria');
     // La empleada entra a la tablet con un PIN de seis dígitos; puede asignarse después con "restablecer".
     if (data.password) validateNewSecret(data.password, branchAccount);
+    this.assertComposicionDeRoles(data.roles);
     const passwordHash = data.password ? await hashPassword(data.password) : '';
     return this.prisma.$transaction(async (tx) => {
       await this.lockAdminRoster(tx);
+      await this.assertGestionProtegida(tx, actorId, data.roles);
       const roles = await tx.rol.findMany({ where: { codigo: { in: data.roles } } });
       if (roles.length !== new Set(data.roles).size) throw new BadRequestException('Rol no reconocido');
       if (data.roles.includes('REPARTIDOR')) {
@@ -336,6 +366,9 @@ export class AuthService implements OnModuleInit {
       await this.lockAdminRoster(tx);
       const target = await tx.usuarioInterno.findUnique({ where: { id }, include: { roles: { include: { rol: true } } } });
       if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
+      const rolesObjetivo = target.roles.map(({ rol }) => rol.codigo);
+      await this.assertGestionProtegida(tx, actorId, rolesObjetivo);
+      if (!activo && target.activo && rolesObjetivo.includes(SUPERADMIN_ROLE)) await this.assertNoUltimoSuperadmin(tx, 'No se puede desactivar al último superadministrador');
       if (!activo && target.activo && target.roles.some(({ rol }) => rol.codigo === 'ADMIN_GENERAL')) {
         const adminCount = await tx.usuarioInterno.count({ where: { activo: true, roles: { some: { rol: { codigo: 'ADMIN_GENERAL' } } } } });
         if (adminCount <= 1) throw new ConflictException('No se puede desactivar al último administrador general');
@@ -352,6 +385,7 @@ export class AuthService implements OnModuleInit {
   }
 
   async setUserRoles(id: number, roleCodes: string[], actorId: number, requestId?: string) {
+    this.assertComposicionDeRoles(roleCodes);
     return this.prisma.$transaction(async (tx) => {
       await this.lockAdminRoster(tx);
       const roles = await tx.rol.findMany({ where: { codigo: { in: roleCodes } } });
@@ -360,6 +394,10 @@ export class AuthService implements OnModuleInit {
       if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
       if (target.roles.some(({ rol }) => rol.codigo === BRANCH_CAPTURE_ROLE) || roleCodes.includes(BRANCH_CAPTURE_ROLE)) {
         throw new BadRequestException('Las cuentas de captura tienen un rol fijo y se asignan al crearlas');
+      }
+      await this.assertGestionProtegida(tx, actorId, target.roles.map(({ rol }) => rol.codigo), roleCodes);
+      if (target.activo && target.roles.some(({ rol }) => rol.codigo === SUPERADMIN_ROLE) && !roleCodes.includes(SUPERADMIN_ROLE)) {
+        await this.assertNoUltimoSuperadmin(tx, 'No se puede quitar el último superadministrador');
       }
       if (roleCodes.includes('REPARTIDOR') && !target.repartidorId) throw new BadRequestException('El rol Repartidor requiere una asignación');
       if (roleCodes.includes('REPARTIDOR')) {
@@ -388,8 +426,9 @@ export class AuthService implements OnModuleInit {
     const passwordHash = await hashPassword(password);
     return this.prisma.$transaction(async (tx) => {
       await this.lockAdminRoster(tx);
-      const target = await tx.usuarioInterno.findUnique({ where: { id }, select: { id: true, eliminadoAt: true } });
+      const target = await tx.usuarioInterno.findUnique({ where: { id }, select: { id: true, eliminadoAt: true, roles: { select: { rol: { select: { codigo: true } } } } } });
       if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
+      await this.assertGestionProtegida(tx, actorId, target.roles.map(({ rol }) => rol.codigo));
       await tx.usuarioInterno.update({ where: { id }, data: { passwordHash } });
       await tx.sesion.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       await tx.sesionPos.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: new Date() } });
@@ -402,9 +441,10 @@ export class AuthService implements OnModuleInit {
   async removeInactiveUser(id: number, actorId: number, requestId?: string) {
     return this.prisma.$transaction(async (tx) => {
       await this.lockAdminRoster(tx);
-      const target = await tx.usuarioInterno.findUnique({ where: { id } });
+      const target = await tx.usuarioInterno.findUnique({ where: { id }, include: { roles: { include: { rol: true } } } });
       if (!target || target.eliminadoAt) throw new NotFoundException('Usuario no encontrado');
       if (id === actorId || target.activo) throw new ConflictException('Desactiva la cuenta antes de eliminarla');
+      await this.assertGestionProtegida(tx, actorId, target.roles.map(({ rol }) => rol.codigo));
       const now = new Date();
       await tx.usuarioInterno.update({ where: { id }, data: { eliminadoAt: now, repartidorId: null, passwordHash: '' } });
       await tx.sesion.updateMany({ where: { usuarioId: id, revokedAt: null }, data: { revokedAt: now } });

@@ -501,7 +501,7 @@ a la sesión. La sesión opaca se guarda por hash en PostgreSQL y viaja en cooki
 host-only, `HttpOnly`, `SameSite=Lax`, `Path=/`; `Secure` se activa cuando
 `PUBLIC_ORIGIN` usa HTTPS. No se usan JWT ni tokens en `localStorage`.
 
-Roles vigentes: `ADMIN_GENERAL` (dueños, acceso total), `REPARTIDOR`,
+Roles vigentes: `SUPERADMIN` (superadministrador), `ADMIN_GENERAL` (dueños, acceso total), `REPARTIDOR`,
 `OPERADOR_PRODUCCION` y `CAPTURISTA_SUCURSAL` (empleada de sucursal). El rol
 `ADMIN_SUCURSALES` se retiró: sus cuentas pasaron a `ADMIN_GENERAL` con
 sesiones revocadas y auditoría de migración. Las empleadas (`CAPTURISTA_SUCURSAL`)
@@ -512,6 +512,15 @@ comando interactivo `npm run bootstrap:admin`, después de migrar la base; no ha
 credenciales por defecto. Cambiar roles, desactivar usuario o restablecer
 contraseña revoca sus sesiones. No se permite desactivar ni quitar el rol al
 último administrador general activo.
+
+El superadministrador siempre lleva también `ADMIN_GENERAL`, de donde hereda todos los permisos
+(también los que se agreguen después). Solo un superadministrador crea, cambia roles, restablece la
+contraseña, activa, desactiva o elimina cuentas con `ADMIN_GENERAL` o `SUPERADMIN`, y solo él asigna
+esos roles; el administrador general administra el resto de las cuentas (operadores, repartidores y
+empleadas). No se puede desactivar ni quitar el rol al último superadministrador activo. La migración
+que lo crea asigna el rol a la cuenta de administrador general activa más antigua y
+`npm run bootstrap:admin` crea el primer administrador ya como superadministrador. Mientras no exista
+ningún superadministrador activo se conserva la regla anterior.
 
 `EventoAuditoria` conserva actor, acción, ruta, resultado, solicitud y los IDs
 de recurso disponibles sin guardar cuerpos de petición ni contraseñas. La
@@ -570,11 +579,21 @@ celular del cliente no aparece). Se descarga en Excel (una hoja por sección, mo
 números y un renglón por producto vendido) y en PDF (el detalle de tickets solo hasta 300;
 con más, remite al Excel), generados en el backend con `exceljs` y `pdfkit`.
 
+## Predicción de ventas (fase futura autorizada)
+
+Los dueños autorizaron, como fase futura con su propio slice, un modelo que estime cuántos litros se
+venderán por sucursal y por tienda (tendencia semanal, mensual y anual, festivos y quincenas) y sugiera
+cuánto surtir, con su error medido contra lo vendido; la sugerencia nunca se aplica sola: decide el
+administrador. Correría en un servicio aparte alimentado desde la base, sin tocar el ERP ni la tablet.
+Requisito previo autorizado, con su propio slice: registrar en cada visita a tienda la entrega real por
+sabor y presentación y la merma (producto retirado por caducidad), además de los agotados, para poder
+calcular la venta de cada tienda (existencia anterior + entregado − existencia actual).
+
 ## Fuera del alcance autorizado
 
 No implementar todavía:
 
-- modelo predictivo
+- modelo predictivo (autorizado solo como fase futura; ver «Predicción de ventas»)
 - rutas
 - funcionalidad de sucursal no listada en «Sucursales»
 - facturación

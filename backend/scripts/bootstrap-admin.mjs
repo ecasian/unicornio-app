@@ -52,6 +52,8 @@ try {
   if (adminCount > 0) throw new Error('Ya existe un administrador general activo; el bootstrap inicial no crea otra cuenta.');
   const role = await prisma.rol.findUnique({ where: { codigo: 'ADMIN_GENERAL' } });
   if (!role) throw new Error('Primero aplica la migración de autenticación para cargar los roles.');
+  // El primer administrador también es superadministrador (único que administra cuentas de administrador).
+  const superadmin = await prisma.rol.findUnique({ where: { codigo: 'SUPERADMIN' } });
 
   const readline = createInterface({ input: stdin, output: stdout });
   const nombre = (await readline.question('Nombre del primer administrador: ')).trim();
@@ -72,7 +74,7 @@ try {
       nombre,
       username,
       passwordHash,
-      roles: { create: { rolId: role.id } },
+      roles: { create: [{ rolId: role.id }, ...(superadmin ? [{ rolId: superadmin.id }] : [])] },
     } });
     await tx.eventoAuditoria.create({ data: {
       accion: 'BOOTSTRAP_ADMIN_CREATED',

@@ -8,17 +8,29 @@ import { repartidoresApi } from '../../shared/api/repartidores';
 const captureRole = 'CAPTURISTA_SUCURSAL';
 const emptyForm = { nombre: '', username: '', password: '', roles: [] as string[], repartidorId: '' };
 
+/** Solo un superadministrador administra cuentas con estos roles (el servidor aplica la misma regla). */
+const protectedRoles = ['ADMIN_GENERAL', 'SUPERADMIN'];
+
 const roleLabels: Record<string, string> = {
+  SUPERADMIN: 'Superadministrador',
   ADMIN_GENERAL: 'Administrador general',
   REPARTIDOR: 'Repartidor',
   CAPTURISTA_SUCURSAL: 'Empleada de sucursal',
   OPERADOR_PRODUCCION: 'Operador de producción',
 };
 
+/** El superadministrador siempre lleva administrador general: marcarlo lo agrega y quitar administrador general lo quita. */
+function conRolesCoherentes(roles: string[], cambiado: string, marcado: boolean): string[] {
+  if (cambiado === 'SUPERADMIN' && marcado && !roles.includes('ADMIN_GENERAL')) return [...roles, 'ADMIN_GENERAL'];
+  if (cambiado === 'ADMIN_GENERAL' && !marcado) return roles.filter((code) => code !== 'SUPERADMIN');
+  return roles;
+}
+
 export function AdminUsersPage() {
   const currentUser = useOutletContext<AuthUser | undefined>();
   const currentUserPermissions = currentUser?.permissions ?? [];
   const adminGeneral = currentUser?.roles.includes('ADMIN_GENERAL') ?? false;
+  const superadmin = currentUser?.roles.includes('SUPERADMIN') ?? false;
   const queryClient = useQueryClient();
   const [form, setForm] = useState(emptyForm);
   const [pendingRoles, setPendingRoles] = useState<Record<number, string[]>>({});
@@ -29,6 +41,9 @@ export function AdminUsersPage() {
   const users = useQuery({ queryKey: ['auth', 'users'], queryFn: authApi.users });
   const allCouriers = useQuery({ queryKey: ['repartidores', 'admin-users'], queryFn: repartidoresApi.list, enabled: currentUserPermissions.includes('repartidores:read') });
   const roles = useQuery({ queryKey: ['auth', 'roles'], queryFn: authApi.roles });
+  // Mientras no exista ningún superadministrador activo se conserva la regla anterior.
+  const existeSuperadmin = users.data?.some((user) => user.activo && user.roles.some(({ rol }) => rol.codigo === 'SUPERADMIN')) ?? true;
+  const puedeProtegidas = superadmin || !existeSuperadmin;
   const branchAccount = form.roles.includes(captureRole);
   const needsCourier = form.roles.includes('REPARTIDOR');
   const couriers = useQuery({ queryKey: ['auth', 'active-couriers'], queryFn: authApi.activeCouriers, enabled: needsCourier });
@@ -66,8 +81,8 @@ export function AdminUsersPage() {
   });
   const roleInput = (selected: string[], onChange: (next: string[]) => void, idPrefix: string) => <fieldset className="flex flex-wrap gap-3">
     <legend className="mb-1 text-sm font-medium">Roles</legend>
-    {(roles.data ?? []).filter((role) => idPrefix === 'Crear' || role.codigo !== captureRole).map((role) => <label key={role.codigo} className="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={selected.includes(role.codigo)} onChange={(event) => onChange(event.target.checked ? [...selected, role.codigo] : selected.filter((code) => code !== role.codigo))} aria-label={`${idPrefix} ${roleLabels[role.codigo] ?? role.nombre}`} />
+    {(roles.data ?? []).filter((role) => (idPrefix === 'Crear' || role.codigo !== captureRole) && (puedeProtegidas || !protectedRoles.includes(role.codigo))).map((role) => <label key={role.codigo} className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={selected.includes(role.codigo)} onChange={(event) => onChange(conRolesCoherentes(event.target.checked ? [...selected, role.codigo] : selected.filter((code) => code !== role.codigo), role.codigo, event.target.checked))} aria-label={`${idPrefix} ${roleLabels[role.codigo] ?? role.nombre}`} />
       {roleLabels[role.codigo] ?? role.nombre}
     </label>)}
   </fieldset>;
@@ -117,6 +132,13 @@ export function AdminUsersPage() {
       {users.data?.map((user: InternalUser) => {
         const selected = pendingRoles[user.id] ?? user.roles.map(({ rol }) => rol.codigo);
         const courier = user.repartidorId ? allCouriers.data?.find((item) => item.id === user.repartidorId) : undefined;
+        const protegida = user.roles.some(({ rol }) => protectedRoles.includes(rol.codigo));
+        if (protegida && !puedeProtegidas) {
+          return <article key={user.id} aria-label={`Cuenta de ${user.nombre}`} className="space-y-1 rounded-lg border bg-white p-4">
+            <h3 className="font-medium">{user.nombre}</h3><p className="text-sm text-slate-600">{user.username} · {user.roles.map(({ rol }) => roleLabels[rol.codigo] ?? rol.nombre).join(' · ')}{user.activo ? '' : ' · inactiva'}</p>
+            <p className="text-sm text-slate-600">Solo un superadministrador puede modificar esta cuenta.</p>
+          </article>;
+        }
         return <article key={user.id} className="space-y-3 rounded-lg border bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h3 className="font-medium">{user.nombre}</h3><p className="text-sm text-slate-600">{user.username}</p>{user.repartidorId && <p className="text-sm text-slate-700">Ficha vinculada: {courier ? `${courier.nombre} · ${courier.activo ? 'Activa' : 'Inactiva'}` : `ID ${user.repartidorId}${currentUserPermissions.includes('repartidores:read') ? '' : ' · sin permiso para consultar su nombre y estado'}`}</p>}</div>

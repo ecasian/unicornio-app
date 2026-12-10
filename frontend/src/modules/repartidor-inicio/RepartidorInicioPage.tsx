@@ -8,6 +8,7 @@ import { repartidoresApi } from '../../shared/api/repartidores';
 import { stockObjetivoApi, type StockObjetivo } from '../../shared/api/stock-objetivo';
 import { visitasApi, type VisitaCliente } from '../../shared/api/visitas';
 import { ApiError } from '../../shared/api/request';
+import { EntregaForm } from './EntregaForm';
 import { ExistenciasForm } from './ExistenciasForm';
 
 function FlowHeader({ step }: { step: number }) {
@@ -219,6 +220,7 @@ export function RepartidorInicioPage() {
                   onReload={() => { setCorrigiendo(false); void stock.refetch(); corregir.reset(); }} />
               </>
             ) : registro ? (
+              <>
               <div role="status" className="rounded-2xl border border-green-200 bg-green-50 p-5 text-green-950">
                 <p className="text-lg font-bold">{correccionGuardada ? 'Corrección guardada correctamente' : 'Registro de existencias guardado correctamente'}</p>
                 {registro.corrigeRegistroExistenciasId && <p>Corrige el registro #{registro.corrigeRegistroExistenciasId}</p>}
@@ -248,6 +250,8 @@ export function RepartidorInicioPage() {
                     className="min-h-12 rounded-full border border-fuchsia-800 bg-white px-6 font-bold text-fuchsia-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-800">Corregir existencias</button>}
                 </div>
               </div>
+              {registro.vigente !== false && <EntregaForm registro={registro} />}
+              </>
             ) : captureStock ? (
               <>
                 <button type="button" disabled={guardar.isPending} onClick={() => { setCaptureStock(null); guardar.reset(); }} className="min-h-11 font-semibold text-fuchsia-800 underline underline-offset-4 disabled:opacity-50">← Volver al surtido</button>

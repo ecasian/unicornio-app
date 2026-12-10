@@ -5,6 +5,10 @@ export type AdminVisita = {
   llegadaAt: string;
   cliente: { id: number; nombre: string };
   repartidor: { id: number; nombre: string };
+  levantamiento?: boolean;
+  agotados?: number | null;
+  entrega?: { entregadoLitros: number; mermaLitros: number } | null;
+  ventaDesdeVisitaAnterior?: { litros: number; desde: string } | null;
 };
 
 export type AdminVisitasResponse = {

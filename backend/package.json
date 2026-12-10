@@ -33,6 +33,7 @@
     "verify:insumos-sucursal-db": "prisma generate && npm run build && node scripts/verify-insumos-sucursal-db.mjs",
     "verify:insumos-traspasos-db": "prisma generate && npm run build && node scripts/verify-insumos-traspasos-db.mjs",
     "verify:superadmin-db": "prisma generate && npm run build && node scripts/verify-superadmin-db.mjs",
+    "verify:entregas-tiendas-db": "prisma generate && npm run build && node scripts/verify-entregas-tiendas-db.mjs",
     "verify:que-producir-db": "prisma generate && npm run build && node scripts/verify-que-producir-db.mjs",
     "verify:propuesta-abastecimiento-db": "prisma generate && npm run build && node scripts/verify-propuesta-abastecimiento-db.mjs",
     "verify:abastecimiento-sucursales-db": "prisma generate && npm run build && node scripts/verify-abastecimiento-sucursales-db.mjs",

@@ -22,6 +22,8 @@ describe('permission matrix', () => {
     ['GET', '/api/tablero', 'tablero:read'],
     ['GET', '/api/reportes/ventas', 'reportes-ventas:read'],
     ['GET', '/api/insumos', 'insumos:read'],
+    ['GET', '/api/clientes/3/visitas/9/entrega', 'reparto:operate'],
+    ['POST', '/api/clientes/3/visitas/9/entrega', 'reparto:operate'],
     ['PUT', '/api/pos/productos/4/receta', 'pos:manage'],
     ['GET', '/api/inventario-insumos', 'insumos:read'],
     ['POST', '/api/insumos', 'insumos:manage'],
@@ -169,11 +171,12 @@ describe('permission matrix', () => {
 
   it('blocks another Repartidor ID and permits only matching assigned records', async () => {
     const assigned = { id: 7, permissions: ['repartidores:read', 'reparto:operate'], roles: ['REPARTIDOR'], repartidorId: 5 };
-    const build = (path: string, method: string, record?: { repartidorId: number; clienteId: number }) => {
-      const request = { originalUrl: path, method, authUser: assigned, body: { repartidorId: 6 } };
+    const build = (path: string, method: string, record?: { repartidorId: number; clienteId: number }, bodyRepartidorId = 6) => {
+      const request = { originalUrl: path, method, authUser: assigned, body: { repartidorId: bodyRepartidorId } };
       const prisma = {
         repartidor: { findUnique: vi.fn().mockResolvedValue({ activo: true }) },
         registroExistencias: { findUnique: vi.fn().mockResolvedValue(record) },
+        visitaCliente: { findUnique: vi.fn().mockResolvedValue(record) },
         eventoAuditoria: { create: vi.fn().mockResolvedValue({}) },
       };
       const guard = new RepartidorScopeGuard(prisma as unknown as PrismaService);
@@ -188,5 +191,12 @@ describe('permission matrix', () => {
     await expect(otherRecord.guard.canActivate(otherRecord.execution)).rejects.toBeInstanceOf(ForbiddenException);
     const ownRecord = build('/api/clientes/9/registros-existencias/12', 'GET', { repartidorId: 5, clienteId: 9 });
     await expect(ownRecord.guard.canActivate(ownRecord.execution)).resolves.toBe(true);
+    // Entrega y merma: solo en visitas propias y con el repartidor propio en el cuerpo.
+    const otherVisitDelivery = build('/api/clientes/9/visitas/3/entrega', 'GET', { repartidorId: 6, clienteId: 9 });
+    await expect(otherVisitDelivery.guard.canActivate(otherVisitDelivery.execution)).rejects.toBeInstanceOf(ForbiddenException);
+    const spoofedDelivery = build('/api/clientes/9/visitas/3/entrega', 'POST', { repartidorId: 5, clienteId: 9 });
+    await expect(spoofedDelivery.guard.canActivate(spoofedDelivery.execution)).rejects.toBeInstanceOf(ForbiddenException);
+    const ownDelivery = build('/api/clientes/9/visitas/3/entrega', 'POST', { repartidorId: 5, clienteId: 9 }, 5);
+    await expect(ownDelivery.guard.canActivate(ownDelivery.execution)).resolves.toBe(true);
   });
 });

@@ -203,6 +203,7 @@ model IntentoAcceso {
 
 model Sabor {
   id                              Int                              @id @default(autoincrement())
+  detallesEntrega                 DetalleEntregaVisita[]
   nombre                          String
   activo                          Boolean                          @default(true)
   createdAt                       DateTime                         @default(now())
@@ -464,11 +465,12 @@ model DetalleNecesidadSucursal {
 }
 
 model Presentacion {
-  id                  Int                  @id @default(autoincrement())
-  nombre              String               @unique
+  id                  Int                    @id @default(autoincrement())
+  detallesEntrega     DetalleEntregaVisita[]
+  nombre              String                 @unique
   litrosEquivalentes  Float
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
   sabores             SaborPresentacion[]
   stockObjetivos      StockObjetivo[]
   detallesExistencias DetalleExistencias[]
@@ -513,6 +515,7 @@ enum EstadoPedidoProduccion {
 
 model VisitaCliente {
   id                   Int                   @id @default(autoincrement())
+  entregas             EntregaVisita[]
   clienteId            Int
   repartidorId         Int
   llegadaAt            DateTime              @default(now())
@@ -1347,4 +1350,33 @@ model DetalleTraspasoInsumo {
 
   @@id([traspasoId, insumoId])
   @@index([insumoId])
+}
+
+/// Entrega real y merma de una visita a tienda, capturadas después del levantamiento. Una corrección crea
+/// una versión nueva (corrigeEntregaId); la vigente es la que nadie corrigió.
+model EntregaVisita {
+  id               Int                    @id @default(autoincrement())
+  visitaClienteId  Int
+  corrigeEntregaId Int?                   @unique
+  createdAt        DateTime               @default(now())
+  visitaCliente    VisitaCliente          @relation(fields: [visitaClienteId], references: [id], onDelete: Restrict)
+  corrigeEntrega   EntregaVisita?         @relation("CorreccionesEntrega", fields: [corrigeEntregaId], references: [id], onDelete: Restrict)
+  corregidaPor     EntregaVisita?         @relation("CorreccionesEntrega")
+  detalles         DetalleEntregaVisita[]
+
+  @@index([visitaClienteId])
+}
+
+/// Por sabor y presentación: envases entregados y envases retirados por caducidad (merma).
+model DetalleEntregaVisita {
+  entregaId      Int
+  saborId        Int
+  presentacionId Int
+  entregado      Int
+  merma          Int
+  entrega        EntregaVisita @relation(fields: [entregaId], references: [id], onDelete: Restrict)
+  sabor          Sabor         @relation(fields: [saborId], references: [id], onDelete: Restrict)
+  presentacion   Presentacion  @relation(fields: [presentacionId], references: [id], onDelete: Restrict)
+
+  @@id([entregaId, saborId, presentacionId])
 }

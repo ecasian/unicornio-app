@@ -587,9 +587,15 @@ Los dueños autorizaron, como fase futura con su propio slice, un modelo que est
 venderán por sucursal y por tienda (tendencia semanal, mensual y anual, festivos y quincenas) y sugiera
 cuánto surtir, con su error medido contra lo vendido; la sugerencia nunca se aplica sola: decide el
 administrador. Correría en un servicio aparte alimentado desde la base, sin tocar el ERP ni la tablet.
-Requisito previo autorizado, con su propio slice: registrar en cada visita a tienda la entrega real por
-sabor y presentación y la merma (producto retirado por caducidad), además de los agotados, para poder
-calcular la venta de cada tienda (existencia anterior + entregado − existencia actual).
+Requisito previo (implementado): entrega real y merma en cada visita a tienda. Después del levantamiento,
+el repartidor captura por cada combinación contada los envases que dejó (`entregado`) y los que retiró por
+caducidad (`merma`), incluso en cero (`EntregaVisita`, `DetalleEntregaVisita`, `POST/GET
+/api/clientes/:id/visitas/:visitaId/entrega`, permiso `reparto:operate`; un `REPARTIDOR` solo en sus visitas).
+Solo el mismo día de la visita; volver a guardar crea una corrección versionada y las filas no se modifican
+(trigger). Los agotados son las combinaciones contadas en cero. `/admin/visitas` muestra por visita entregado y
+merma en litros equivalentes, agotados y la venta estimada desde la visita anterior de la tienda: existencia
+anterior − merma anterior + entregado anterior − existencia actual (sin dato si falta el levantamiento o la
+entrega de alguna de las dos). La entrega no descuenta del inventario de producción ni cambia el pedido.
 
 ## Fuera del alcance autorizado
 

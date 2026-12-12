@@ -11,6 +11,7 @@ import { TraspasosPage } from './TraspasosPage';
 let container: HTMLDivElement;
 let root: Root;
 let calls: Array<{ url: string; init?: RequestInit }>;
+let aprobadaOverride: unknown = null;
 let listaOverride: unknown;
 let saldosOverride: unknown;
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
@@ -41,9 +42,10 @@ const inventarioInsumos = { conteoInicialRegistrado: true, ultimoConteo: null, m
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   stubGeolocation();
-  calls = []; listaOverride = undefined; saldosOverride = undefined;
+  calls = []; aprobadaOverride = null; listaOverride = undefined; saldosOverride = undefined;
   vi.stubGlobal('fetch', withCsrfMock(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });
+    if (url.includes('/propuestas-abastecimiento/aprobada')) return json(aprobadaOverride);
     if (url.endsWith('/inventario-produccion')) return json(saldosOverride ?? saldos);
     if (url.endsWith('/inventario-insumos')) return json(inventarioInsumos);
     if (url.endsWith('/inventario-produccion/conteos')) return json({ id: 2 }, 201);
@@ -107,6 +109,19 @@ describe('Inventario de producción y traspasos UX', () => {
     expect(body('/traspasos')).toEqual({ sucursalId: 4, nota: 'Va la fresa del martes', ubicacion: UBICACION_PRUEBA, detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidad: 2 }, { saborId: 2, formato: 'LITRO', cantidad: 1 }] });
     expect(container.textContent).toContain('Traspaso #9 enviado a Rincón del Colibrí');
     expect(button('Resolver diferencia')).toBeUndefined();
+  });
+
+  it('fase B3: carga lo aprobado en la propuesta del día en cubetas, litros sueltos y paquetes', async () => {
+    aprobadaOverride = { propuestaId: 3, version: 2, fecha: '2026-11-21', sabores: [{ saborId: 1, sabor: 'Fresa', litros: '21.5' }], insumos: [{ insumoId: 7, insumo: 'Envase de litro', piezas: 65 }] };
+    await render(<TraspasosPage />, ['traspasos:read', 'traspasos:manage', 'insumos:read']);
+    expect(button('Cargar lo aprobado')).toBeUndefined();
+    await act(async () => setValue(container.querySelector('select') as HTMLSelectElement, '4')); await flush(); await flush();
+    expect(calls.some((c) => /\/propuestas-abastecimiento\/aprobada\?sucursalId=4&fecha=\d{4}-\d{2}-\d{2}$/.test(c.url))).toBe(true);
+    expect(container.textContent).toContain('Fresa 21.5 L · Envase de litro 65 pzas');
+    await act(async () => button('Cargar lo aprobado')!.click());
+    expect(container.textContent).toContain('Total: 22 L');
+    await act(async () => button('Enviar traspaso')!.click()); await flush();
+    expect(body('/traspasos')).toEqual({ sucursalId: 4, ubicacion: UBICACION_PRUEBA, detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidad: 2 }, { saborId: 1, formato: 'LITRO', cantidad: 2 }], insumos: [{ insumoId: 7, piezas: 65 }] });
   });
 
   it('envía solo insumos sumando paquetes y piezas sueltas, sin pasar del saldo de producción', async () => {

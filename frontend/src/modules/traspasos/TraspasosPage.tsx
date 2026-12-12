@@ -6,6 +6,8 @@ import { sucursalesApi } from '../../shared/api/sucursales';
 import { ubicacionSiRequiere } from '../../shared/ubicacion';
 import { pedidosAnticipadosApi, sumarDias } from '../../shared/api/pedidos-anticipados';
 import { insumosApi } from '../../shared/api/insumos';
+import { propuestasAbastecimientoApi } from '../../shared/api/propuestas-abastecimiento';
+import { repartirLitros, repartirPiezas } from './precarga';
 import { ESTADO_TRASPASO, FORMATOS, inventarioProduccionApi, traspasosApi, type EstadoTraspaso, type FormatoTraspaso, type ResolucionTraspaso, type Traspaso } from '../../shared/api/traspasos';
 
 type Linea = { key: number; saborId: number | ''; formato: FormatoTraspaso; cantidad: string };
@@ -56,6 +58,18 @@ export function TraspasosPage() {
     queryFn: async () => (await pedidosAnticipadosApi.calendario(sumarDias(hoy, -14), sumarDias(hoy, 48))).pedidos.filter((p) => p.estado === 'CONFIRMADO'),
   });
   const pedidosSucursal = confirmados.data?.filter((p) => p.sucursal.id === sucursalId) ?? [];
+  // Fase B3: lo aprobado en la propuesta de abastecimiento de hoy para la sucursal se puede cargar al traspaso.
+  const aprobada = useQuery({ queryKey: ['propuesta-aprobada', sucursalId, hoy], queryFn: () => propuestasAbastecimientoApi.aprobada(Number(sucursalId), hoy), enabled: puedeEnviar && Boolean(sucursalId) });
+  const cargarAprobada = () => {
+    const p = aprobada.data;
+    if (!p) return;
+    setLineas(p.sabores.flatMap((s) => repartirLitros(Number(s.litros)).map((l) => ({ key: nextKey++, saborId: s.saborId, formato: l.formato, cantidad: String(l.cantidad) }))));
+    if (conInsumos) setLineasInsumo(p.insumos.map((i) => {
+      const { paquetes, sueltas } = repartirPiezas(i.piezas, insumosActivos.find((x) => x.insumoId === i.insumoId)?.piezasPorPaquete ?? null);
+      return { key: nextKey++, insumoId: i.insumoId, paquetes: paquetes ? String(paquetes) : '', sueltas: sueltas ? String(sueltas) : '' };
+    }));
+    setNotice('');
+  };
   // Sin conteo inicial de yogurt solo se bloquean los sabores; un traspaso solo de insumos sí se puede enviar.
   const sinConteoInicial = inventario.data?.conteoInicialRegistrado === false && lineas.length > 0;
   const sabores = inventario.data?.saldos.filter((item) => item.activo) ?? [];
@@ -106,6 +120,10 @@ export function TraspasosPage() {
           {sucursales.data?.filter((item) => item.activo).map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
         </select>
       </label>
+      {aprobada.data && <div className="flex flex-wrap items-center gap-3 rounded border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
+        <span className="min-w-0 flex-1">Propuesta de abastecimiento aprobada para hoy (versión {aprobada.data.version}): {[...aprobada.data.sabores.map((s) => `${s.sabor} ${s.litros} L`), ...(conInsumos ? aprobada.data.insumos.map((i) => `${i.insumo} ${i.piezas} pzas`) : [])].join(' · ') || 'sin nada que surtir'}.</span>
+        <button type="button" onClick={cargarAprobada} className="min-h-11 rounded bg-emerald-700 px-4 font-semibold text-white">Cargar lo aprobado</button>
+      </div>}
       <ul className="space-y-3">
         {lineas.map((linea, index) => <li key={linea.key} className="grid gap-2 rounded border p-3 sm:grid-cols-[minmax(0,1fr)_10rem_6rem_auto] sm:items-end">
           <label className="grid min-w-0 gap-1 text-sm">Sabor

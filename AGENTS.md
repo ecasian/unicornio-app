@@ -176,9 +176,18 @@ insumos). Resolver ajustando producción regresa lo no recibido (`AJUSTE_TRASPAS
 traspaso en camino regresa todas las piezas (`CANCELACION_TRASPASO`). El historial de la tablet
 muestra los insumos sin saldos.
 
-Fase siguiente, ya decidida, con su slice: B3) propuesta de
-abastecimiento que sugiere surtir lo que está en el mínimo o debajo (hasta el máximo) y lo demás
-como opcional, para yogurt e insumos. C) requisiciones extraordinarias
+Fase B3 (autorizada): la propuesta de abastecimiento compara el conteo de cierre del turno vespertino del día
+anterior (yogurt y, del mismo turno de caja, insumos) contra el mínimo y el máximo de la sucursal. Lo que está en el
+mínimo o debajo (o sin mínimo configurado) se propone hasta el máximo; lo que solo está debajo del máximo aparece como
+opcional, precargado en cero. Los insumos se proponen en paquetes completos hacia arriba (`piezasPorPaquete`) y quedan
+en `DetallePropuestaInsumo`; sin conteo de insumos el renglón queda SIN DATOS y confirmar exige capturar las piezas (o
+0) de cada insumo activo. Cambiar el mínimo, el máximo, la presentación o el conteo vuelve obsoleta la propuesta. Al armar un
+traspaso, producción ve lo aprobado de hoy para la sucursal (`GET /api/propuestas-abastecimiento/aprobada`, permiso
+`traspasos:manage`; última versión confirmada y vigente) y con «Cargar lo aprobado» lo precarga en cubetas de 10, 6 y
+4 L, el resto en litros sueltos hacia arriba, y los insumos en paquetes y piezas; se ajusta antes de enviar. El
+abastecimiento aprobado suma también los insumos.
+
+Fase siguiente, ya decidida, con su slice: C) requisiciones extraordinarias
 desde la tablet (varias abiertas; las cancela quien la hizo o un administrador en el ERP;
 producción las atiende con un traspaso, que puede surtir varias, y si manda menos queda
 atendida parcialmente con nota) y avisos por mínimo de las sucursales.

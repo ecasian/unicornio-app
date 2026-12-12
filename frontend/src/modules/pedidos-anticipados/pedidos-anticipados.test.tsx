@@ -40,6 +40,7 @@ beforeEach(() => {
     if (url.endsWith('/sucursales')) return json([{ id: 4, nombre: 'Colibrí', activo: true }]);
     if (url.endsWith('/traspasos') && init?.method === 'POST') return json({ id: 30, sucursal: { id: 4, nombre: 'Colibrí' }, litrosEnviados: '0' }, 201);
     if (url.includes('/traspasos')) return json([]);
+    if (url.includes('/propuestas-abastecimiento/aprobada')) return json(null);
     return json({});
   })));
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);

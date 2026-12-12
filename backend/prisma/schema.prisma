@@ -38,6 +38,8 @@ model Repartidor {
 
 model UsuarioInterno {
   id                           Int                              @id @default(autoincrement())
+  requisicionesSolicitadas     RequisicionSucursal[]            @relation("RequisicionSolicitadaPor")
+  requisicionesCanceladas      RequisicionSucursal[]            @relation("RequisicionCanceladaPor")
   conteosInsumosSucursal       ConteoInsumoSucursal[]
   conteosInsumos               ConteoInsumoProduccion[]
   movimientosInsumos           MovimientoInsumoProduccion[]
@@ -207,6 +209,7 @@ model IntentoAcceso {
 
 model Sabor {
   id                              Int                              @id @default(autoincrement())
+  detallesRequisicion             DetalleRequisicionSabor[]
   detallesEntrega                 DetalleEntregaVisita[]
   nombre                          String
   activo                          Boolean                          @default(true)
@@ -274,6 +277,7 @@ enum EstadoConcentradoSucursal {
 
 model Sucursal {
   id                       Int                            @id @default(autoincrement())
+  requisiciones            RequisicionSucursal[]
   movimientosInsumos       MovimientoInsumoSucursal[]
   conteosInsumos           ConteoInsumoSucursal[]
   nombre                   String                         @unique
@@ -723,6 +727,7 @@ model TraspasoSucursal {
   movimientos                MovimientoInventarioProduccion[]
   movimientosSucursal        MovimientoInventarioSucursal[]
   pedidosAnticipados         PedidoAnticipado[]
+  requisiciones              RequisicionSucursal[]
 
   @@index([sucursalId, estado])
   @@index([estado, enviadoAt])
@@ -758,21 +763,22 @@ model UbicacionProduccion {
 /// un solo uso; el token resultante viaja por cabecera Authorization y solo se
 /// guarda su hash. Una sola terminal no revocada por sucursal (índice parcial SQL).
 model TerminalPos {
-  id                 Int                @id @default(autoincrement())
+  id                 Int                   @id @default(autoincrement())
+  requisiciones      RequisicionSucursal[]
   sucursalId         Int
   nombre             String
-  tokenHash          String?            @unique
-  codigoHash         String?            @unique
+  tokenHash          String?               @unique
+  codigoHash         String?               @unique
   codigoVenceAt      DateTime?
   emparejadaAt       DateTime?
   revocadaAt         DateTime?
   ultimoUsoAt        DateTime?
   /// Impresora de tickets en la red de la sucursal (ESC/POS por TCP).
   impresoraHost      String?
-  impresoraPuerto    Int                @default(9100)
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
-  sucursal           Sucursal           @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  impresoraPuerto    Int                   @default(9100)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  sucursal           Sucursal              @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   sesiones           SesionPos[]
   ventas             VentaPos[]
   turnos             TurnoCaja[]
@@ -1201,6 +1207,7 @@ model PagoPedidoAnticipado {
 /// Todo se cuenta en piezas; `piezasPorPaquete` es solo la presentación de entrega. No se borra: se desactiva.
 model Insumo {
   id                  Int                             @id @default(autoincrement())
+  detallesRequisicion DetalleRequisicionInsumo[]
   traspasos           DetalleTraspasoInsumo[]
   conteosSucursal     DetalleConteoInsumoSucursal[]
   movimientosSucursal MovimientoInsumoSucursal[]
@@ -1572,4 +1579,67 @@ model CancelacionCompra {
   createdAt      DateTime       @default(now())
   compra         Compra         @relation(fields: [compraId], references: [id], onDelete: Restrict)
   actor          UsuarioInterno @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
+}
+
+/// Fase C de insumos: estado de una requisición extraordinaria de la sucursal.
+enum EstadoRequisicion {
+  ABIERTA
+  ATENDIDA
+  ATENDIDA_PARCIAL
+  CANCELADA
+}
+
+/// Requisición extraordinaria que la empleada levanta en la tablet: yogurt en litros por sabor e insumos en piezas.
+/// Puede haber varias abiertas; la atiende un traspaso (que puede surtir varias) y la cancela quien la hizo o un
+/// administrador en el ERP. Sus renglones no se modifican.
+model RequisicionSucursal {
+  id                Int                        @id @default(autoincrement())
+  /// Generado por la tablet: reenviarlo devuelve la misma requisición.
+  uuid              String                     @unique @db.Uuid
+  sucursalId        Int
+  terminalId        Int
+  solicitadaPorId   Int
+  nota              String?
+  estado            EstadoRequisicion          @default(ABIERTA)
+  traspasoId        Int?
+  /// Nota de producción cuando el traspaso surtió menos de lo pedido.
+  notaAtencion      String?
+  atendidaAt        DateTime?
+  canceladaPorId    Int?
+  canceladaAt       DateTime?
+  motivoCancelacion String?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  sucursal          Sucursal                   @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  terminal          TerminalPos                @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  solicitadaPor     UsuarioInterno             @relation("RequisicionSolicitadaPor", fields: [solicitadaPorId], references: [id], onDelete: Restrict)
+  canceladaPor      UsuarioInterno?            @relation("RequisicionCanceladaPor", fields: [canceladaPorId], references: [id], onDelete: Restrict)
+  traspaso          TraspasoSucursal?          @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
+  sabores           DetalleRequisicionSabor[]
+  insumos           DetalleRequisicionInsumo[]
+
+  @@index([sucursalId, estado])
+  @@index([traspasoId])
+}
+
+model DetalleRequisicionSabor {
+  requisicionId Int
+  saborId       Int
+  litros        Decimal             @db.Decimal(10, 3)
+  requisicion   RequisicionSucursal @relation(fields: [requisicionId], references: [id], onDelete: Restrict)
+  sabor         Sabor               @relation(fields: [saborId], references: [id], onDelete: Restrict)
+
+  @@id([requisicionId, saborId])
+  @@index([saborId])
+}
+
+model DetalleRequisicionInsumo {
+  requisicionId Int
+  insumoId      Int
+  piezas        Int
+  requisicion   RequisicionSucursal @relation(fields: [requisicionId], references: [id], onDelete: Restrict)
+  insumo        Insumo              @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+
+  @@id([requisicionId, insumoId])
+  @@index([insumoId])
 }

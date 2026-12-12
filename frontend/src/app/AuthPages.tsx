@@ -259,6 +259,10 @@ function describirPendiente(pendiente: Pendiente, hoy: string) {
       return { texto: `${n} ${plural('corte', 'cortes')} de ${pendiente.fecha === hoy ? 'hoy' : 'ayer'} con diferencia`, accion: 'Ver cortes', to: `/admin/pos/cortes?fecha=${pendiente.fecha}` };
     case 'INSUMOS_BAJO_MINIMO':
       return { texto: `${n} ${plural('insumo', 'insumos')} de producción bajo el mínimo`, accion: 'Ver insumos', to: '/produccion/insumos' };
+    case 'REQUISICIONES_ABIERTAS':
+      return { texto: `${n} ${plural('requisición de sucursal por atender', 'requisiciones de sucursal por atender')}`, accion: 'Atender', to: '/produccion/traspasos' };
+    case 'SUCURSALES_EN_MINIMO':
+      return { texto: `${n} ${plural('sucursal con yogurt o insumos en el mínimo', 'sucursales con yogurt o insumos en el mínimo')}`, accion: 'Ver inventario', to: '/inventario-sucursales/vivo' };
   }
 }
 

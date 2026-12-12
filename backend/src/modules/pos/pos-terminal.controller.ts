@@ -14,6 +14,8 @@ import { PosTerminalGuard } from './pos-terminal.guard.js';
 import type { PosRequest } from './pos-terminal.guard.js';
 import { TraspasosService } from '../traspasos/traspasos.service.js';
 import { HistorialTraspasosQuery, RecibirTraspasoDto } from '../traspasos/dto.js';
+import { RequisicionesService } from '../requisiciones/requisiciones.service.js';
+import { CancelarRequisicionTabletDto, CrearRequisicionDto } from '../requisiciones/dto.js';
 
 /**
  * API de la tablet de caja. Se autentica con `Authorization: Bearer <token de terminal>`
@@ -28,7 +30,7 @@ export class PosTerminalController {
     private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService,
     private readonly ventas: PosVentasService, private readonly caja: PosCajaService,
     private readonly sincronizacion: PosSincronizacionService, private readonly traspasos: TraspasosService,
-    private readonly pedidos: PosPedidosService,
+    private readonly pedidos: PosPedidosService, private readonly requisiciones: RequisicionesService,
   ) {}
 
   @Post('emparejamiento')
@@ -115,6 +117,28 @@ export class PosTerminalController {
   }
 
   // ---- Fase 7: pedidos anticipados (requieren internet) ----
+
+  @Get('requisiciones')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Requisiciones extraordinarias de la sucursal: abiertas y de los últimos 31 días (sin saldos)' })
+  requisicionesSucursal(@Req() request: PosRequest) {
+    return this.requisiciones.deSucursal(request.posTerminal!.sucursal.id);
+  }
+
+  @Post('requisiciones')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Levantar una requisición extraordinaria de yogurt e insumos (idempotente por uuid)' })
+  crearRequisicion(@Body() data: CrearRequisicionDto, @Req() request: PosRequest) {
+    return this.requisiciones.crear(request.posTerminal!, request.authUser!, data);
+  }
+
+  @Post('requisiciones/:id/cancelacion')
+  @HttpCode(200)
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Cancelar una requisición abierta (solo quien la hizo)' })
+  cancelarRequisicion(@Param('id', ParseIntPipe) id: number, @Body() data: CancelarRequisicionTabletDto, @Req() request: PosRequest) {
+    return this.requisiciones.cancelarEnTablet(request.posTerminal!, request.authUser!, id, data);
+  }
 
   @Get('pedidos/catalogo')
   @PosTerminalRoute('cajera')

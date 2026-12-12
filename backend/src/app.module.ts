@@ -21,6 +21,7 @@ import { UbicacionesModule } from './modules/presencia/ubicaciones.module.js';
 import { InicioModule } from './modules/inicio/inicio.module.js';
 import { ReportesModule } from './modules/reportes/reportes.module.js';
 import { InsumosModule } from './modules/insumos/insumos.module.js';
+import { RequisicionesModule } from './modules/requisiciones/requisiciones.module.js';
 import { ComprasModule } from './modules/compras/compras.module.js';
 import { QueProducirModule } from './modules/que-producir/que-producir.module.js';
 import { TraspasosModule } from './modules/traspasos/traspasos.module.js';
@@ -56,6 +57,7 @@ import { PosModule } from './modules/pos/pos.module.js';
     InicioModule,
     ReportesModule,
     InsumosModule,
+    RequisicionesModule,
     ComprasModule,
     QueProducirModule,
     PosModule,

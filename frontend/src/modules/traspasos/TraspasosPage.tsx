@@ -7,6 +7,7 @@ import { ubicacionSiRequiere } from '../../shared/ubicacion';
 import { pedidosAnticipadosApi, sumarDias } from '../../shared/api/pedidos-anticipados';
 import { insumosApi } from '../../shared/api/insumos';
 import { propuestasAbastecimientoApi } from '../../shared/api/propuestas-abastecimiento';
+import { ESTADO_REQUISICION, requisicionesApi, resumenRequisicion, type Requisicion } from '../../shared/api/requisiciones';
 import { repartirLitros, repartirPiezas } from './precarga';
 import { ESTADO_TRASPASO, FORMATOS, inventarioProduccionApi, traspasosApi, type EstadoTraspaso, type FormatoTraspaso, type ResolucionTraspaso, type Traspaso } from '../../shared/api/traspasos';
 
@@ -38,6 +39,10 @@ export function TraspasosPage() {
   const [conNota, setConNota] = useState(false);
   const [notice, setNotice] = useState('');
   const [pedidoIds, setPedidoIds] = useState<number[]>([]);
+  const [requisicionIds, setRequisicionIds] = useState<number[]>([]);
+  // Fase C: requisiciones extraordinarias de las sucursales.
+  const puedeVerRequisiciones = permisos.includes('requisiciones:read');
+  const requisiciones = useQuery({ queryKey: ['requisiciones'], queryFn: () => requisicionesApi.list(), enabled: puedeVerRequisiciones });
   const [lineasInsumo, setLineasInsumo] = useState<LineaInsumo[]>([]);
   // Insumos (fase B2): solo quien puede ver el inventario de insumos de producción los agrega.
   const conInsumos = permisos.includes('insumos:read');
@@ -85,23 +90,48 @@ export function TraspasosPage() {
   const totalLitros = [...litrosPorSabor.values()].reduce((sum, litros) => sum + litros, 0);
   const update = (key: number, change: Partial<Linea>) => setLineas((current) => current.map((linea) => (linea.key === key ? { ...linea, ...change } : linea)));
 
+  const requisicionesSucursal = requisiciones.data?.requisiciones.filter((r) => r.estado === 'ABIERTA' && r.sucursal.id === sucursalId) ?? [];
+  const elegidas = requisicionesSucursal.filter((r) => requisicionIds.includes(r.id));
+  const pedidoPorSabor = new Map<number, number>();
+  const pedidoPorInsumo = new Map<number, number>();
+  for (const r of elegidas) {
+    for (const s of r.sabores) pedidoPorSabor.set(s.saborId, (pedidoPorSabor.get(s.saborId) ?? 0) + Number(s.litros));
+    for (const i of r.insumos) pedidoPorInsumo.set(i.insumoId, (pedidoPorInsumo.get(i.insumoId) ?? 0) + i.piezas);
+  }
+  const piezasPorInsumo = new Map<number, number>();
+  for (const l of lineasInsumo) if (l.insumoId) piezasPorInsumo.set(Number(l.insumoId), (piezasPorInsumo.get(Number(l.insumoId)) ?? 0) + (piezasDe(l) ?? 0));
+  // Si se surte menos de lo pedido, las requisiciones quedan atendidas parcialmente y la nota es obligatoria.
+  const surteMenos = elegidas.length > 0 && ([...pedidoPorSabor].some(([saborId, litros]) => (litrosPorSabor.get(saborId) ?? 0) + 1e-9 < litros)
+    || [...pedidoPorInsumo].some(([insumoId, piezas]) => (piezasPorInsumo.get(insumoId) ?? 0) < piezas));
+  const faltaNota = surteMenos && nota.trim().length < 3;
+  const cargarRequisiciones = () => {
+    setLineas([...pedidoPorSabor].flatMap(([saborId, litros]) => repartirLitros(litros).map((l) => ({ key: nextKey++, saborId, formato: l.formato, cantidad: String(l.cantidad) }))));
+    if (conInsumos) setLineasInsumo([...pedidoPorInsumo].map(([insumoId, piezas]) => {
+      const { paquetes, sueltas } = repartirPiezas(piezas, insumosActivos.find((x) => x.insumoId === insumoId)?.piezasPorPaquete ?? null);
+      return { key: nextKey++, insumoId, paquetes: paquetes ? String(paquetes) : '', sueltas: sueltas ? String(sueltas) : '' };
+    }));
+    setNotice('');
+  };
+
   const enviar = useMutation({
     mutationFn: async () => traspasosApi.enviar({
       sucursalId: Number(sucursalId), nota: nota.trim() || undefined, ubicacion: await ubicacionSiRequiere(user), pedidoIds: pedidoIds.length ? pedidoIds : undefined,
+      requisicionIds: requisicionIds.length ? requisicionIds : undefined,
       detalles: lineas.map((linea) => ({ saborId: Number(linea.saborId), formato: linea.formato, cantidad: Number(linea.cantidad) })),
       ...(lineasInsumo.length ? { insumos: lineasInsumo.map((l) => ({ insumoId: Number(l.insumoId), piezas: piezasDe(l)! })) } : {}),
     }),
     onSuccess: (traspaso) => {
       const piezas = (traspaso.insumos ?? []).reduce((suma, i) => suma + i.piezasEnviadas, 0);
       setNotice(`Traspaso #${traspaso.id} enviado a ${traspaso.sucursal.nombre}: ${traspaso.litrosEnviados} L${piezas ? ` y ${piezas} piezas de insumos` : ''}. Se descontó de producción y queda en camino hasta que la sucursal lo reciba.`);
-      setLineas([lineaNueva()]); setLineasInsumo([]); setNota(''); setConNota(false); setPedidoIds([]);
+      setLineas([lineaNueva()]); setLineasInsumo([]); setNota(''); setConNota(false); setPedidoIds([]); setRequisicionIds([]);
       void client.invalidateQueries({ queryKey: ['inventario-insumos'] });
       void client.invalidateQueries({ queryKey: ['pedidos-anticipados'] });
       void client.invalidateQueries({ queryKey: ['traspasos'] });
       void client.invalidateQueries({ queryKey: ['inventario-produccion'] });
+      void client.invalidateQueries({ queryKey: ['requisiciones'] });
     },
   });
-  const error = [lista.error, sucursales.error, inventario.error, inventarioInsumos.error, enviar.error].find(Boolean) as Error | undefined;
+  const error = [lista.error, requisiciones.error, sucursales.error, inventario.error, inventarioInsumos.error, enviar.error].find(Boolean) as Error | undefined;
 
   return <section className="mx-auto max-w-5xl space-y-5 px-4 py-6">
     <header className="rounded-xl bg-white p-5 shadow-sm">
@@ -115,7 +145,7 @@ export function TraspasosPage() {
       <h2 className="text-xl font-bold">Nuevo traspaso</h2>
       {sinConteoInicial && <p role="alert" className="rounded bg-amber-50 p-3 text-amber-950">Producción todavía no registra su conteo inicial. Regístralo en Inventario de producción antes de enviar traspasos.</p>}
       <label className="grid gap-1 text-sm sm:max-w-sm">Sucursal destino
-        <select value={sucursalId} onChange={(event) => { setSucursalId(event.currentTarget.value ? Number(event.currentTarget.value) : ''); setPedidoIds([]); }} className="min-h-11 rounded border px-3">
+        <select value={sucursalId} onChange={(event) => { setSucursalId(event.currentTarget.value ? Number(event.currentTarget.value) : ''); setPedidoIds([]); setRequisicionIds([]); }} className="min-h-11 rounded border px-3">
           <option value="">Seleccionar sucursal</option>
           {sucursales.data?.filter((item) => item.activo).map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
         </select>
@@ -178,20 +208,31 @@ export function TraspasosPage() {
           #{p.id} · entrega {p.fechaEntrega} · {p.clienteNombre} · {p.detalles.map((d) => `${d.cantidad} × ${d.producto}${d.sabor ? ` ${d.sabor}` : ''}`).join(', ')}
         </label>)}
       </fieldset>}
+      {requisicionesSucursal.length > 0 && <fieldset className="space-y-1 rounded border border-amber-300 bg-amber-50 p-3">
+        <legend className="px-1 text-sm font-semibold">Requisiciones abiertas de esta sucursal</legend>
+        {requisicionesSucursal.map((r) => <label key={r.id} className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" className="size-5" checked={requisicionIds.includes(r.id)} onChange={(event) => { const marcado = event.currentTarget.checked; setRequisicionIds((actual) => (marcado ? [...actual, r.id] : actual.filter((id) => id !== r.id))); }} />
+          <span>#{r.id} · {r.solicitadaPor.nombre} · {fecha(r.creadaAt)} · {resumenRequisicion(r)}{r.nota ? ` · “${r.nota}”` : ''}</span>
+        </label>)}
+        {elegidas.length > 0 && <button type="button" onClick={cargarRequisiciones} className="min-h-11 rounded bg-amber-700 px-4 font-semibold text-white">Cargar lo pedido</button>}
+        {surteMenos && <p role="alert" className="text-sm text-amber-950">El traspaso surte menos de lo pedido: las requisiciones quedarán atendidas parcialmente. Explica en la nota qué faltó.</p>}
+      </fieldset>}
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" className="size-5" checked={conNota} onChange={(event) => { const marcado = event.currentTarget.checked; setConNota(marcado); if (!marcado) setNota(''); }} />
+        <input type="checkbox" className="size-5" checked={conNota || surteMenos} onChange={(event) => { const marcado = event.currentTarget.checked; setConNota(marcado); if (!marcado) setNota(''); }} />
         Agregar nota para la sucursal
       </label>
-      {conNota && <label className="grid gap-1 text-sm">Nota para la sucursal
+      {(conNota || surteMenos) && <label className="grid gap-1 text-sm">Nota para la sucursal
         <input value={nota} maxLength={500} autoFocus onChange={(event) => setNota(event.currentTarget.value)} className="min-h-11 rounded border px-3" />
       </label>}
       {duplicadas && <p className="text-sm text-amber-900">Hay dos líneas con el mismo sabor y formato; súmalas en una sola.</p>}
       {excedidos.length > 0 && <p className="text-sm text-red-800">No alcanza el inventario de producción para: {excedidos.map(([saborId, litros]) => `${sabores.find((item) => item.saborId === saborId)?.sabor} (se envían ${litros} L, hay ${saldo(saborId)} L)`).join('; ')}.</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" disabled={sinConteoInicial || !sucursalId || !completas || duplicadas || excedidos.length > 0 || insumosRepetidos || insumosExcedidos.length > 0 || enviar.isPending} onClick={() => enviar.mutate()} className="min-h-11 rounded bg-emerald-700 px-5 font-semibold text-white disabled:opacity-50">{enviar.isPending ? 'Enviando…' : 'Enviar traspaso'}</button>
+        <button type="button" disabled={sinConteoInicial || !sucursalId || !completas || duplicadas || excedidos.length > 0 || insumosRepetidos || insumosExcedidos.length > 0 || faltaNota || enviar.isPending} onClick={() => enviar.mutate()} className="min-h-11 rounded bg-emerald-700 px-5 font-semibold text-white disabled:opacity-50">{enviar.isPending ? 'Enviando…' : 'Enviar traspaso'}</button>
         <span className="text-sm text-slate-600">Total: {totalLitros} L</span>
       </div>
     </section>}
+
+    {puedeVerRequisiciones && <RequisicionesSeccion lista={requisiciones.data?.requisiciones ?? []} puedeCancelar={permisos.includes('requisiciones:cancel')} />}
 
     <section className="space-y-3 rounded-xl bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -273,5 +314,43 @@ function TraspasoCard({ traspaso, puedeResolver, puedeCancelar }: { traspaso: Tr
       {resolver.error && <p role="alert" className="text-sm text-red-800">{resolver.error.message}</p>}
       <button type="button" disabled={!resolucion || nota.trim().length < 3 || resolver.isPending} onClick={() => resolver.mutate()} className="min-h-11 rounded bg-fuchsia-800 px-4 font-semibold text-white disabled:opacity-50">{resolver.isPending ? 'Guardando…' : 'Resolver diferencia'}</button>
     </div>}
+  </li>;
+}
+
+/** Requisiciones de las sucursales: abiertas primero y las de los últimos 31 días; el administrador las cancela con motivo. */
+function RequisicionesSeccion({ lista, puedeCancelar }: { lista: Requisicion[]; puedeCancelar: boolean }) {
+  const abiertas = lista.filter((r) => r.estado === 'ABIERTA');
+  const recientes = lista.filter((r) => r.estado !== 'ABIERTA').slice(0, 20);
+  return <section className="space-y-3 rounded-xl bg-white p-5 shadow-sm">
+    <h2 className="text-xl font-bold">Requisiciones de sucursales</h2>
+    <p className="text-sm text-slate-600">Las levanta la empleada en la tablet. Se atienden marcándolas en «Nuevo traspaso»; si se surte menos, quedan atendidas parcialmente con la nota.</p>
+    {abiertas.length === 0 ? <p className="text-slate-600">No hay requisiciones abiertas.</p> : <ul className="space-y-2">{abiertas.map((r) => <RequisicionItem key={r.id} requisicion={r} puedeCancelar={puedeCancelar} />)}</ul>}
+    {recientes.length > 0 && <details><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Atendidas y canceladas (últimos 31 días)</summary>
+      <ul className="space-y-2">{recientes.map((r) => <RequisicionItem key={r.id} requisicion={r} puedeCancelar={false} />)}</ul>
+    </details>}
+  </section>;
+}
+
+function RequisicionItem({ requisicion: r, puedeCancelar }: { requisicion: Requisicion; puedeCancelar: boolean }) {
+  const client = useQueryClient();
+  const [abierto, setAbierto] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const cancelar = useMutation({
+    mutationFn: () => requisicionesApi.cancelar(r.id, motivo.trim()),
+    onSuccess: () => { setAbierto(false); void client.invalidateQueries({ queryKey: ['requisiciones'] }); },
+  });
+  return <li className="rounded border p-3 text-sm">
+    <p className="font-semibold">#{r.id} · {r.sucursal.nombre} · {ESTADO_REQUISICION[r.estado]}</p>
+    <p>{resumenRequisicion(r)}</p>
+    <p className="text-slate-600">Pidió {r.solicitadaPor.nombre} · {fecha(r.creadaAt)}{r.nota ? ` · “${r.nota}”` : ''}</p>
+    {r.traspasoId && <p className="text-slate-600">Traspaso #{r.traspasoId}{r.notaAtencion ? ` · “${r.notaAtencion}”` : ''}</p>}
+    {r.estado === 'CANCELADA' && <p className="text-slate-600">Canceló {r.canceladaPor?.nombre} · {fecha(r.canceladaAt)}{r.motivoCancelacion ? ` · “${r.motivoCancelacion}”` : ''}</p>}
+    {puedeCancelar && !abierto && <button type="button" onClick={() => setAbierto(true)} className="mt-1 min-h-11 rounded px-2 text-red-800 underline">Cancelar requisición</button>}
+    {abierto && <div className="mt-2 flex flex-wrap items-center gap-2">
+      <input aria-label={`Motivo de cancelación de la requisición ${r.id}`} value={motivo} maxLength={500} placeholder="Motivo" onChange={(event) => setMotivo(event.currentTarget.value)} className="min-h-11 min-w-0 flex-1 rounded border px-3" />
+      <button type="button" disabled={motivo.trim().length < 3 || cancelar.isPending} onClick={() => cancelar.mutate()} className="min-h-11 rounded bg-red-800 px-4 font-semibold text-white disabled:opacity-50">Confirmar cancelación</button>
+      <button type="button" onClick={() => { setAbierto(false); setMotivo(''); }} className="min-h-11 rounded border px-4">Volver</button>
+    </div>}
+    {cancelar.error && <p role="alert" className="text-red-800">{(cancelar.error as Error).message}</p>}
   </li>;
 }

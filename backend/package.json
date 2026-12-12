@@ -49,6 +49,7 @@
     "seed:staging": "node scripts/seed-staging.mjs",
     "seed:pos-catalogo": "node scripts/seed-pos-catalogo.mjs",
     "verify:abastecimiento-insumos-db": "prisma generate && npm run build && node scripts/verify-abastecimiento-insumos-db.mjs",
+    "verify:requisiciones-db": "prisma generate && npm run build && node scripts/verify-requisiciones-db.mjs",
     "verify:compras-db": "prisma generate && npm run build && node scripts/verify-compras-db.mjs"
   },
   "dependencies": {

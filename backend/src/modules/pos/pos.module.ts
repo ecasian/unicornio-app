@@ -1,3 +1,4 @@
+import { RequisicionesModule } from '../requisiciones/requisiciones.module.js';
 import { Module } from '@nestjs/common';
 import { PosAdminController } from './pos-admin.controller.js';
 import { PedidosAnticipadosController } from './pedidos-anticipados.controller.js';
@@ -12,7 +13,7 @@ import { PosVentasService } from './pos-ventas.service.js';
 import { TraspasosModule } from '../traspasos/traspasos.module.js';
 
 @Module({
-  imports: [TraspasosModule],
+  imports: [TraspasosModule, RequisicionesModule],
   controllers: [PosAdminController, PosTerminalController, PedidosAnticipadosController],
   providers: [PosTerminalesService, PosCatalogoService, PosVentasService, PosCajaService, PosSincronizacionService, PosPedidosService, PosTerminalGuard],
 })

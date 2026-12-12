@@ -40,13 +40,13 @@ export type InventarioResumen = {
 /** Inventario de yogurt en tiempo real (fase 5 del POS): libro de movimientos en litros por sabor. */
 export type TipoMovimientoVivo = 'CONTEO_INICIAL' | 'TRASPASO_RECIBIDO' | 'VENTA' | 'CANCELACION_VENTA' | 'AJUSTE_CONTEO';
 export type InventarioVivoResumen = {
-  sucursales: { id: number; nombre: string; iniciado: boolean; inicioAt: string | null; totalLitros: string; negativos: number; sabores: { saborId: number; sabor: string; saldo: string; negativo: boolean }[] }[];
+  sucursales: { id: number; nombre: string; iniciado: boolean; inicioAt: string | null; totalLitros: string; negativos: number; enMinimo?: number; sabores: { saborId: number; sabor: string; saldo: string; negativo: boolean }[] }[];
 };
 export type InventarioVivoDetalle = {
   sucursal: { id: number; nombre: string; activo: boolean };
   iniciado: boolean;
   inicioAt: string | null;
-  sabores: { saborId: number; sabor: string; conteoAt: string | null; contado: string | null; ajusteUltimoConteo: string; recibido: string; vendido: string; cancelado: string; saldo: string; negativo: boolean }[];
+  sabores: { saborId: number; sabor: string; conteoAt: string | null; contado: string | null; ajusteUltimoConteo: string; recibido: string; vendido: string; cancelado: string; saldo: string; negativo: boolean; minimoLitros?: string | null; enMinimo?: boolean }[];
   /** Insumos en piezas (fase B): arrancan con el primer conteo de insumos de un cierre. */
   insumos: {
     iniciado: boolean; inicioAt: string | null;

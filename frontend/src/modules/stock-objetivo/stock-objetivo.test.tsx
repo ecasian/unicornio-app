@@ -12,8 +12,8 @@ import { StockObjetivoPage } from './StockObjetivoPage';
 const initial: Cliente = { id: 1, nombre: 'Punto Fresco', celular: '', direccion: '', manejaMedioLitro: true, activo: true, createdAt: '', updatedAt: '' };
 const sabores = [{ id: 1, nombre: 'Fresa', activo: true }, { id: 2, nombre: 'Nuez', activo: false }];
 const presentaciones = [
-  { presentacionId: 1, nombre: '1 litro', litrosEquivalentes: 1, habilitada: true },
-  { presentacionId: 2, nombre: '1/2 litro', litrosEquivalentes: 0.5, habilitada: true },
+  { id: 1, nombre: '1 litro', litrosEquivalentes: 1 },
+  { id: 2, nombre: '1/2 litro', litrosEquivalentes: 0.5 },
 ];
 let container: HTMLDivElement;
 let root: Root;
@@ -21,13 +21,12 @@ let cliente: Cliente;
 let stock: StockObjetivoItem[];
 let getCalls: number;
 let failStock: boolean;
-let medioHabilitado: boolean;
 let presentationCalls: number;
 let fetchMock: ReturnType<typeof vi.fn>;
 let queryClient: QueryClient;
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-const details = () => stock.map((item) => ({ ...item, clienteId: 1, sabor: sabores[0], presentacion: presentaciones.find((p) => p.presentacionId === item.presentacionId), createdAt: '', updatedAt: '' }));
+const details = () => stock.map((item) => ({ ...item, clienteId: 1, sabor: sabores[0], presentacion: presentaciones.find((p) => p.id === item.presentacionId), createdAt: '', updatedAt: '' }));
 const button = (name: string) => {
   const found = [...container.querySelectorAll('button')].find((node) => node.textContent?.trim() === name);
   if (!found) throw new Error(`No se encontró ${name}`);
@@ -61,7 +60,7 @@ async function renderPage(client = new QueryClient({ defaultOptions: { queries: 
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  cliente = { ...initial }; stock = []; getCalls = 0; failStock = false; medioHabilitado = true; presentationCalls = 0;
+  cliente = { ...initial }; stock = []; getCalls = 0; failStock = false; presentationCalls = 0;
   fetchMock = vi.fn(async (resource: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     if (resource.endsWith('/clientes/1') && method === 'GET') return json(cliente);
@@ -71,7 +70,7 @@ beforeEach(() => {
       return json(details());
     }
     if (resource.endsWith('/sabores') && method === 'GET') return json(sabores);
-    if (resource.endsWith('/sabores/1/presentaciones') && method === 'GET') { presentationCalls++; return json(presentaciones.map((item) => item.presentacionId === 2 ? { ...item, habilitada: medioHabilitado } : item)); }
+    if (resource.endsWith('/presentaciones') && method === 'GET') { presentationCalls++; return json(presentaciones); }
     return json({ message: 'No encontrado' }, 404);
   });
   vi.stubGlobal('fetch', withCsrfMock(fetchMock));
@@ -149,12 +148,6 @@ describe('StockObjetivoPage', () => {
     expect(container.textContent).not.toContain('Nuez');
   });
 
-  it('hides presentations disabled for a flavor', async () => {
-    medioHabilitado = false;
-    await renderPage();
-    expect(checkbox('1 litro')).toBeTruthy();
-    expect(container.textContent).not.toContain('1/2 litro');
-  });
 
   it('syncs a pristine form and warns before discarding dirty edits after a stock refetch', async () => {
     stock = [{ saborId: 1, presentacionId: 1, cantidad: 4 }];
@@ -177,31 +170,11 @@ describe('StockObjetivoPage', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('refetches cached presentations on entry and responds to catalog invalidation', async () => {
-    const cached = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    cached.setQueryData(['sabores'], sabores);
-    cached.setQueryData(['sabores', 1, 'presentaciones'], presentaciones);
-    medioHabilitado = false;
-    await renderPage(cached);
-    expect(presentationCalls).toBeGreaterThanOrEqual(1);
-    expect(container.textContent).not.toContain('1/2 litro');
-    medioHabilitado = true;
-    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['sabores', 1, 'presentaciones'] }); });
-    await flush();
-    expect(checkbox('1/2 litro')).toBeTruthy();
-  });
 
-  it('preserves a dirty draft and warns when catalog availability changes', async () => {
+  it('offers every active flavor in 1 litro and 1/2 litro without per-flavor setup', async () => {
     await renderPage();
-    await check('1 litro');
-    medioHabilitado = false;
-    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['sabores', 1, 'presentaciones'] }); });
-    await flush();
-    expect(checkbox('1 litro').checked).toBe(true);
-    expect(container.textContent).not.toContain('1/2 litro');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('La configuración cambió');
-    expect(button('Guardar stock objetivo').disabled).toBe(true);
-    await click('Recargar configuración');
-    expect(checkbox('1 litro').checked).toBe(false);
+    expect(checkbox('1 litro')).toBeTruthy();
+    expect(checkbox('1/2 litro')).toBeTruthy();
+    expect(presentationCalls).toBeGreaterThanOrEqual(1);
   });
 });

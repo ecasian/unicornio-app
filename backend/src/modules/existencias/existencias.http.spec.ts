@@ -227,9 +227,6 @@ describe('RegistroExistencias HTTP', () => {
     stock = [];
     expect((await post([item(4, 1)])).status).toBe(400);
     stock = [item(4, 0), item(5, 6)];
-    relations[1].habilitada = false;
-    expect((await post([item(4, 1), item(5, 2)])).status).toBe(400);
-    relations[1].habilitada = true;
     sabor.activo = false;
     expect((await post([item(4, 1), item(5, 2)])).status).toBe(400);
     sabor.activo = true;

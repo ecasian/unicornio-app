@@ -10,7 +10,7 @@ datasource db {
 model Cliente {
   id                   Int                   @id @default(autoincrement())
   nombre               String
-  celular              String
+  celular              String?
   direccion            String
   manejaMedioLitro     Boolean
   activo               Boolean               @default(true)

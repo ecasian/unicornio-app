@@ -32,7 +32,6 @@ Puede:
 - configurar `manejaMedioLitro` por cliente
 - crear, editar, activar y desactivar sabores
 - gestionar el catálogo simple de repartidores activos e inactivos
-- configurar las presentaciones disponibles por sabor
 - consultar las presentaciones iniciales de 1 litro y 1/2 litro
 - consultar existencias
 - consultar pedidos a producción
@@ -74,10 +73,12 @@ Cada cliente representa una tienda externa.
 Campos iniciales:
 
 - nombre
-- celular
+- celular (opcional; solo nombre y dirección son obligatorios)
 - dirección
 - manejaMedioLitro
 - activo
+
+En el ERP el catálogo se llama «Tiendas Externas».
 
 No existe relación cliente -> sucursal.
 No eliminar clientes físicamente. Usar `activo` para desactivarlos.
@@ -355,16 +356,18 @@ iniciales del MVP son:
 - 1/2 litro
 
 No se requiere crear tamaños adicionales en el MVP.
-`SaborPresentacion` indica qué presentaciones están habilitadas para cada sabor.
-El administrador puede agregar sabores y configurar sus presentaciones.
+Todo sabor se maneja en 1 litro y en 1/2 litro: no se configuran presentaciones por
+sabor (la tabla `SaborPresentacion` y su historial se conservan, sin pantalla ni rutas).
+El administrador solo da de alta los sabores; cuántos envases de cada presentación se
+dejan en cada tienda se define en su stock objetivo.
 El repartidor no puede agregar sabores durante el levantamiento.
 No eliminar sabores físicamente. Usar `activo` para desactivarlos.
 
 `Cliente.manejaMedioLitro` determina si se muestra y permite operar con
 1/2 litro para ese cliente. Una combinación sabor/presentación solo forma
 parte del surtido operativo de un cliente cuando existe explícitamente un
-`StockObjetivo`, el sabor está activo, `SaborPresentacion.habilitada` es
-verdadera y la presentación está permitida para el cliente. Para 1/2 litro,
+`StockObjetivo`, el sabor está activo y la presentación está permitida para el
+cliente. Para 1/2 litro,
 `Cliente.manejaMedioLitro` debe ser verdadero.
 
 ## Stock

@@ -97,7 +97,6 @@ const rules: PermissionRule[] = [
   { method: 'GET', path: /^\/api\/(sabores|presentaciones)(\/.*)?$/, permission: 'catalogo:read' },
   { method: 'POST', path: /^\/api\/sabores$/, permission: 'catalogo:manage' },
   { method: 'PATCH', path: /^\/api\/sabores\/\d+$/, permission: 'catalogo:manage' },
-  { method: 'PUT', path: /^\/api\/sabores\/\d+\/presentaciones$/, permission: 'catalogo:manage' },
   { method: 'GET', path: /^\/api\/repartidores(\/\d+)?$/, permission: 'repartidores:read' },
   { method: 'POST', path: /^\/api\/repartidores$/, permission: 'repartidores:manage' },
   { method: 'PATCH', path: /^\/api\/repartidores\/\d+$/, permission: 'repartidores:manage' },

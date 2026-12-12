@@ -16,16 +16,9 @@ export type Presentacion = {
   updatedAt: string;
 };
 
-export type SaborPresentacion = {
-  presentacionId: number;
-  nombre: string;
-  litrosEquivalentes: number;
-  habilitada: boolean;
-};
 
 export type SaborInput = Pick<Sabor, 'nombre'>;
 export type SaborUpdate = Partial<Pick<Sabor, 'nombre' | 'activo'>>;
-export type PresentacionState = Pick<SaborPresentacion, 'presentacionId' | 'habilitada'>;
 
 export const catalogoApi = {
   listSabores: () => request<Sabor[]>('/sabores'),
@@ -37,9 +30,4 @@ export const catalogoApi = {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   }),
   listPresentaciones: () => request<Presentacion[]>('/presentaciones'),
-  getSaborPresentaciones: (id: number) => request<SaborPresentacion[]>(`/sabores/${id}/presentaciones`),
-  replaceSaborPresentaciones: (id: number, presentaciones: PresentacionState[]) =>
-    request<SaborPresentacion[]>(`/sabores/${id}/presentaciones`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ presentaciones }),
-    }),
 };

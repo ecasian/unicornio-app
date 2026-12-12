@@ -26,10 +26,7 @@ const repository = {
   $executeRaw: async () => 1,
   cliente: { findUnique: async ({ where }: { where: { id: number } }) => clientes.get(where.id) ?? null },
   sabor: { findMany: async ({ where }: { where: { id: { in: number[] } } }) => [...sabores.values()].filter((row) => where.id.in.includes(row.id)) },
-  saborPresentacion: { findMany: async ({ where }: { where: { saborId?: { in: number[] }; habilitada?: boolean; sabor?: { stockObjetivos: { some: { clienteId: number } } } } }) => {
-    const ids = where.saborId?.in ?? [...new Set([...rows.values()].filter((row) => row.clienteId === where.sabor?.stockObjetivos.some.clienteId).map((row) => row.saborId))];
-    return [...relaciones.values()].filter((row) => ids.includes(row.saborId) && (where.habilitada === undefined || row.habilitada === where.habilitada));
-  } },
+  presentacion: { findMany: async ({ where }: { where: { id: { in: number[] } } }) => presentaciones.filter((row) => where.id.in.includes(row.id)) },
   stockObjetivo: {
     findMany: async ({ where }: { where: { clienteId: number } }) => [...rows.values()].filter((row) => row.clienteId === where.clienteId).sort((a, b) => a.saborId - b.saborId || a.presentacionId - b.presentacionId).map(details),
     deleteMany: async ({ where }: { where: { clienteId: number; NOT?: { OR: { saborId: number; presentacionId: number }[] } } }) => {
@@ -100,13 +97,9 @@ describe('StockObjetivo HTTP', () => {
       { saborId: 1, presentacionId: 2, cantidad: 6 },
     ]);
 
-    relaciones.get('1:1')!.habilitada = false;
-    response = await fetch(operativoPath());
-    expect(await response.json()).toMatchObject([{ presentacionId: 2, cantidad: 6 }]);
-
     clientes.get(1)!.manejaMedioLitro = false;
     response = await fetch(operativoPath());
-    expect(await response.json()).toEqual([]);
+    expect(await response.json()).toMatchObject([{ saborId: 1, presentacionId: 1, cantidad: 0 }]);
     expect(rows.size).toBe(3);
   });
 
@@ -164,11 +157,8 @@ describe('StockObjetivo HTTP', () => {
     expect(rows.size).toBe(0);
   });
 
-  it('rejects disabled/unknown presentations and half-liter for a client who does not handle it', async () => {
-    relaciones.get('1:1')!.habilitada = false;
-    expect((await put([item(1, 1)])).status).toBe(400);
-    expect((await put([item(9, 1)])).status).toBe(400);
-    relaciones.get('1:1')!.habilitada = true;
+  it('rejects unknown presentations and half-liter for a client who does not handle it', async () => {
+    expect((await put([item(9, 1)])).status).toBe(404);
     clientes.get(1)!.manejaMedioLitro = false;
     expect((await put([item(2, 1)])).status).toBe(400);
     expect(rows.size).toBe(0);

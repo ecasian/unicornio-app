@@ -28,7 +28,10 @@ describe('ClientesService', () => {
   it('rejects invalid creation data and unknown properties', async () => {
     const dto = plainToInstance(CreateClienteDto, { ...input, nombre: '  ', celular: '', manejaMedioLitro: 'true' });
     const errors = await validate(dto);
-    expect(errors.map((error) => error.property)).toEqual(expect.arrayContaining(['nombre', 'celular', 'manejaMedioLitro']));
+    expect(errors.map((error) => error.property)).toEqual(expect.arrayContaining(['nombre', 'manejaMedioLitro']));
+    // El celular es opcional: vacío se guarda como null.
+    expect(errors.map((error) => error.property)).not.toContain('celular');
+    expect(dto.celular).toBeNull();
     const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
     await expect(pipe.transform({ ...input, activo: false }, { type: 'body', metatype: CreateClienteDto })).rejects.toThrow();
   });

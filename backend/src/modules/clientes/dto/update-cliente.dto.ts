@@ -1,5 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsString, Matches, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { celularOpcional } from './create-cliente.dto.js';
 
 export class UpdateClienteDto {
   @ApiPropertyOptional()
@@ -8,11 +10,12 @@ export class UpdateClienteDto {
   @Matches(/\S/, { message: 'nombre no debe estar vacío' })
   nombre?: string;
 
-  @ApiPropertyOptional()
-  @ValidateIf((_, value: unknown) => value !== undefined)
+  @ApiPropertyOptional({ nullable: true, description: 'Vacío o null lo quita' })
+  @Transform(celularOpcional)
+  @IsOptional()
   @IsString()
-  @Matches(/\S/, { message: 'celular no debe estar vacío' })
-  celular?: string;
+  @MaxLength(30)
+  celular?: string | null;
 
   @ApiPropertyOptional()
   @ValidateIf((_, value: unknown) => value !== undefined)

@@ -12,6 +12,7 @@ let container: HTMLDivElement;
 let root: Root;
 let calls: Array<{ url: string; init?: RequestInit }>;
 let aprobadaOverride: unknown = null;
+const requisicion = (id: number, extra: Record<string, unknown> = {}) => ({ id, uuid: 'u', sucursal: { id: 4, nombre: 'Rincón del Colibrí' }, estado: 'ABIERTA', solicitadaPor: { id: 3, nombre: 'Ana' }, creadaAt: '2026-11-21T10:00:00.000Z', nota: null, traspasoId: null, atendidaAt: null, notaAtencion: null, canceladaPor: null, canceladaAt: null, motivoCancelacion: null, sabores: [], insumos: [], ...extra });
 let listaOverride: unknown;
 let saldosOverride: unknown;
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
@@ -46,6 +47,11 @@ beforeEach(() => {
   vi.stubGlobal('fetch', withCsrfMock(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });
     if (url.includes('/propuestas-abastecimiento/aprobada')) return json(aprobadaOverride);
+    if (url.endsWith('/requisiciones/5/cancelacion')) return json(requisicion(5, { estado: 'CANCELADA' }));
+    if (url.endsWith('/requisiciones')) return json({ requisiciones: [
+      requisicion(5, { nota: 'Se acabó', sabores: [{ saborId: 1, sabor: 'Fresa', litros: '12' }], insumos: [{ insumoId: 7, insumo: 'Envase de litro', piezas: 40 }] }),
+      requisicion(6, { sucursal: { id: 9, nombre: 'Centro' }, insumos: [{ insumoId: 7, insumo: 'Envase de litro', piezas: 10 }] }),
+    ] });
     if (url.endsWith('/inventario-produccion')) return json(saldosOverride ?? saldos);
     if (url.endsWith('/inventario-insumos')) return json(inventarioInsumos);
     if (url.endsWith('/inventario-produccion/conteos')) return json({ id: 2 }, 201);
@@ -122,6 +128,34 @@ describe('Inventario de producción y traspasos UX', () => {
     expect(container.textContent).toContain('Total: 22 L');
     await act(async () => button('Enviar traspaso')!.click()); await flush();
     expect(body('/traspasos')).toEqual({ sucursalId: 4, ubicacion: UBICACION_PRUEBA, detalles: [{ saborId: 1, formato: 'CUBETA_10', cantidad: 2 }, { saborId: 1, formato: 'LITRO', cantidad: 2 }], insumos: [{ insumoId: 7, piezas: 65 }] });
+  });
+
+  it('fase C: atiende requisiciones de la sucursal; si surte menos exige la nota', async () => {
+    await render(<TraspasosPage />, ['traspasos:read', 'traspasos:manage', 'insumos:read', 'requisiciones:read']);
+    expect(container.textContent).toContain('Requisiciones de sucursales');
+    await act(async () => setValue(container.querySelector('select') as HTMLSelectElement, '4')); await flush();
+    const casillas = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter((input) => input.parentElement?.textContent?.startsWith('#'));
+    expect(casillas.map((c) => c.parentElement?.textContent)).toEqual(['#5 · Ana · ' + new Date('2026-11-21T10:00:00.000Z').toLocaleString('es-MX') + ' · Fresa 12 L · Envase de litro 40 pzas · “Se acabó”']);
+    await act(async () => casillas[0].click());
+    await act(async () => button('Cargar lo pedido')!.click());
+    expect(container.textContent).toContain('Total: 12 L');
+    expect(container.textContent).not.toContain('surte menos de lo pedido');
+    // Producción solo tiene 25 L de fresa: baja la cubeta de 10 a una de 6 y surte menos.
+    await act(async () => setValue(container.querySelector('select[aria-label="Formato de la línea 1"]') as HTMLSelectElement, 'CUBETA_6'));
+    expect(container.textContent).toContain('surte menos de lo pedido');
+    expect(button('Enviar traspaso')!.disabled).toBe(true);
+    await act(async () => setValue(container.querySelector('input[maxlength="500"]') as HTMLInputElement, 'Solo había 8 L'));
+    await act(async () => button('Enviar traspaso')!.click()); await flush();
+    expect(body('/traspasos')).toMatchObject({ sucursalId: 4, nota: 'Solo había 8 L', requisicionIds: [5], insumos: [{ insumoId: 7, piezas: 40 }] });
+  });
+
+  it('fase C: el administrador cancela una requisición con motivo', async () => {
+    await render(<TraspasosPage />, ['traspasos:read', 'requisiciones:read', 'requisiciones:cancel']);
+    await act(async () => button('Cancelar requisición')!.click());
+    expect(button('Confirmar cancelación')!.disabled).toBe(true);
+    await act(async () => setValue(container.querySelector('input[aria-label="Motivo de cancelación de la requisición 5"]') as HTMLInputElement, 'Duplicada'));
+    await act(async () => button('Confirmar cancelación')!.click()); await flush();
+    expect(body('/requisiciones/5/cancelacion')).toEqual({ motivo: 'Duplicada' });
   });
 
   it('envía solo insumos sumando paquetes y piezas sueltas, sin pasar del saldo de producción', async () => {

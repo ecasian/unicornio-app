@@ -3,6 +3,7 @@ import { Prisma, TipoMovimientoInsumoSucursal, TipoMovimientoSucursal } from '@p
 import { PrismaService } from '../../db/prisma.service.js';
 import { inicioInventario } from './inventario-vivo.ledger.js';
 import { formatoFolio } from '../pos/folio.js';
+import { sucursalesEnMinimo } from './minimos.js';
 
 const CERO = new Prisma.Decimal(0);
 const litros = (valor: Prisma.Decimal | null | undefined) => (valor ?? CERO).toFixed(3);
@@ -16,11 +17,13 @@ export class InventarioVivoService {
   /** Resumen de todas las sucursales activas: saldo por sabor y sabores en negativo. */
   async resumen() {
     const sucursales = await this.prisma.sucursal.findMany({ where: { activo: true }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } });
-    const [saldos, inicios, sabores] = await Promise.all([
+    const [saldos, inicios, sabores, minimos] = await Promise.all([
       this.prisma.movimientoInventarioSucursal.groupBy({ by: ['sucursalId', 'saborId'], _sum: { litros: true } }),
       this.prisma.movimientoInventarioSucursal.findMany({ where: { tipo: TipoMovimientoSucursal.CONTEO_INICIAL }, distinct: ['sucursalId'], select: { sucursalId: true, ocurridoAt: true } }),
       this.prisma.sabor.findMany({ select: { id: true, nombre: true } }),
+      sucursalesEnMinimo(this.prisma),
     ]);
+    const enMinimo = new Map(minimos.map((m) => [m.sucursalId, m]));
     const nombreSabor = new Map(sabores.map((s) => [s.id, s.nombre]));
     const inicio = new Map(inicios.map((i) => [i.sucursalId, i.ocurridoAt]));
     return {
@@ -32,6 +35,8 @@ export class InventarioVivoService {
           id: sucursal.id, nombre: sucursal.nombre, iniciado: inicio.has(sucursal.id), inicioAt: inicio.get(sucursal.id) ?? null,
           totalLitros: litros(propios.reduce((suma, fila) => suma.plus(fila.saldo), CERO)),
           negativos: propios.filter((fila) => fila.saldo.isNegative()).length,
+          // Fase C: sabores e insumos en su mínimo o debajo.
+          enMinimo: (enMinimo.get(sucursal.id)?.sabores.length ?? 0) + (enMinimo.get(sucursal.id)?.insumos.length ?? 0),
           sabores: propios.map((fila) => ({ saborId: fila.saborId, sabor: fila.sabor, saldo: litros(fila.saldo), negativo: fila.saldo.isNegative() })),
         };
       }),
@@ -86,6 +91,7 @@ export class InventarioVivoService {
     }
     // "contado" es el saldo justo después del conteo: lo contado físicamente.
     const sabores = await this.prisma.sabor.findMany({ where: { id: { in: [...porSabor.keys()] } }, select: { id: true, nombre: true } });
+    const minimoSabor = new Map((await this.prisma.stockObjetivoSucursal.findMany({ where: { sucursalId, minimoLitros: { not: null } }, select: { saborId: true, minimoLitros: true } })).map((o) => [o.saborId, o.minimoLitros!]));
     const nombreSabor = new Map(sabores.map((s) => [s.id, s.nombre]));
     const recientes = await this.prisma.movimientoInventarioSucursal.findMany({
       where: { sucursalId }, orderBy: [{ ocurridoAt: 'desc' }, { id: 'desc' }], take: MOVIMIENTOS_RECIENTES,
@@ -104,6 +110,8 @@ export class InventarioVivoService {
           contado: actual.contado === null ? null : litros(actual.contado), ajusteUltimoConteo: litros(actual.ajusteUltimoConteo),
           recibido: litros(actual.recibido), vendido: litros(actual.vendido), cancelado: litros(actual.cancelado),
           saldo: litros(actual.saldo), negativo: actual.saldo.isNegative(),
+          minimoLitros: minimoSabor.has(actual.saborId) ? litros(minimoSabor.get(actual.saborId)) : null,
+          enMinimo: minimoSabor.has(actual.saborId) && actual.saldo.lte(minimoSabor.get(actual.saborId)!),
         }))
         .sort((a, b) => a.sabor.localeCompare(b.sabor, 'es')),
       movimientos: recientes.map((mov) => ({

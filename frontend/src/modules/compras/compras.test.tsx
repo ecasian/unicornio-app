@@ -2,11 +2,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withCsrfMock } from '../../test-utils';
 import { ComprasPage } from './ComprasPage';
+import { InventarioMateriasPrimasPage } from './InventarioMateriasPrimasPage';
 import { MateriasPrimasPage } from './MateriasPrimasPage';
+import { RecetasSaborizadoPage } from './RecetasSaborizadoPage';
 import { vistaPrevia } from './montos';
 
 let container: HTMLDivElement;
@@ -47,6 +49,19 @@ const reporte = {
   compras: { total: 1, truncado: false, lista: [compra] },
 };
 
+const inventario = {
+  ultimoConteo: null,
+  saldos: [
+    { materiaPrimaId: 1, materiaPrima: 'Azúcar', unidad: 'KILO', activo: true, cantidad: 48.25, negativo: false },
+    { materiaPrimaId: 9, materiaPrima: 'Leche', unidad: 'LITRO', activo: true, cantidad: -12.5, negativo: true },
+  ],
+  movimientos: [{ id: 3, tipo: 'LOTE_YOGURT_BASE', nombreTipo: 'Leche usada en YogurtBase', materiaPrima: 'Leche', unidad: 'LITRO', cantidad: -300, nota: 'Lote de YogurtBase del 2026-12-10', actor: 'Operador', fecha: '2026-12-10T06:00:00Z' }],
+};
+const recetas = {
+  materias: [{ id: 1, nombre: 'Azúcar', unidad: 'KILO' }, { id: 2, nombre: 'Fresa', unidad: 'KILO' }],
+  sabores: [{ saborId: 4, sabor: 'Fresa', renglones: [{ materiaPrimaId: 2, materiaPrima: 'Fresa', unidad: 'KILO', cantidadPorLitro: 0.3 }] }],
+};
+
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   calls = [];
@@ -57,6 +72,10 @@ beforeEach(() => {
     if (url.includes('/compras?')) return json(reporte);
     if (url.endsWith('/compras') && method === 'POST') return json({ ...compra, id: 8, producto: 'Envase de litro', tipo: 'INSUMO', cantidad: '300', unidad: 'PIEZA', total: '540.00' }, 201);
     if (url.endsWith('/compras/7/cancelacion')) return json({ ...compra, cancelacion: { motivo: 'Duplicada', actor: 'Dueña', canceladaAt: '2026-12-11T10:00:00Z' } }, 201);
+    if (url.endsWith('/materias-primas/inventario')) return json(inventario);
+    if (url.endsWith('/materias-primas/conteos')) return json({ id: 1 }, 201);
+    if (url.endsWith('/materias-primas/recetas')) return json(recetas);
+    if (url.includes('/materias-primas/recetas/')) return json({ saborId: 4 });
     if (url.endsWith('/materias-primas') && method === 'POST') return json({ id: 3, nombre: 'Mango', unidad: 'KILO', activo: true, createdAt: '', updatedAt: '' }, 201);
     if (url.endsWith('/materias-primas')) return json([{ id: 1, nombre: 'Azúcar', unidad: 'KILO', activo: true, createdAt: '', updatedAt: 'a' }]);
     return json({});
@@ -91,6 +110,9 @@ describe('Compras', () => {
     // El selector de compra solo ofrece productos activos; el filtro también los inactivos.
     expect([...field<HTMLSelectElement>('Producto').options].map((o) => o.value)).toEqual(['', 'materia-1', 'insumo-5']);
     expect([...field<HTMLSelectElement>('Filtrar por producto').options].map((o) => o.textContent)).toContain('Fresa (inactivo)');
+    // Algo que se lleva en kilos se compra en kilos o gramos.
+    await act(async () => escribir(field('Producto'), 'materia-1'));
+    expect([...field<HTMLSelectElement>('Unidad').options].map((o) => o.value)).toEqual(['KILO', 'GRAMO']);
   });
 
   it('registra la compra de un insumo en piezas con descuento por monto', async () => {
@@ -119,6 +141,49 @@ describe('Compras', () => {
     await act(async () => escribir(field('Motivo para cancelar la compra 7'), 'Duplicada'));
     await act(async () => button('Cancelar compra').click()); await flush();
     expect(body('POST', '/compras/7/cancelacion')).toEqual({ motivo: 'Duplicada' });
+  });
+});
+
+async function renderCon(page: ReactNode, permissions: string[]) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><Routes>
+    <Route element={<Outlet context={{ id: 1, username: 'duena', nombre: 'Dueña', repartidorId: null, roles: ['ADMIN_GENERAL'], permissions }} />}><Route path="*" element={page} /></Route>
+  </Routes></MemoryRouter></QueryClientProvider>));
+  await flush(); await flush();
+}
+
+describe('Inventario de materias primas', () => {
+  it('muestra saldos (negativos marcados) y movimientos, y registra un conteo con lo capturado', async () => {
+    await renderCon(<InventarioMateriasPrimasPage />, ['compras:read', 'compras:manage']);
+    expect(container.textContent).toContain('48.25 kg');
+    expect(container.textContent).toContain('-12.5 L');
+    expect(container.textContent).toContain('negativo');
+    expect(container.textContent).toContain('Leche usada en YogurtBase');
+    await act(async () => button('Registrar conteo').click());
+    await act(async () => escribir(field('Cantidad contada de Leche'), '280,5'));
+    await act(async () => button('Guardar conteo').click()); await flush();
+    expect(body('POST', '/materias-primas/conteos')).toEqual({ detalles: [{ materiaPrimaId: 9, cantidad: 280.5 }], nota: null });
+    expect(container.textContent).toContain('Conteo guardado');
+  });
+
+  it('solo consulta sin permiso de administrar', async () => {
+    await renderCon(<InventarioMateriasPrimasPage />, ['compras:read']);
+    expect(button('Registrar conteo')).toBeUndefined();
+  });
+});
+
+describe('Recetas de saborizado', () => {
+  it('edita la receta de un sabor por litro obtenido', async () => {
+    await render(<RecetasSaborizadoPage />);
+    expect(container.textContent).toContain('Fresa: 0.3 kg');
+    await act(async () => button('Editar').click());
+    await act(async () => button('Agregar materia prima').click());
+    await act(async () => escribir(field('Materia prima 2 de Fresa'), '2'));
+    await act(async () => escribir(field('Cantidad por litro 2 de Fresa'), '0.1'));
+    expect(button('Guardar receta').disabled).toBe(true);
+    await act(async () => escribir(field('Materia prima 2 de Fresa'), '1'));
+    await act(async () => button('Guardar receta').click()); await flush();
+    expect(body('PUT', '/materias-primas/recetas/4')).toEqual({ renglones: [{ materiaPrimaId: 2, cantidadPorLitro: 0.3 }, { materiaPrimaId: 1, cantidadPorLitro: 0.1 }] });
   });
 });
 

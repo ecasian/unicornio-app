@@ -79,6 +79,24 @@ try {
   await rechazo({ ...base, descuentoTipo: 'MONTO', descuentoValor: 900 }, 400, /mayor al importe/, 'Descuento mayor al importe');
   await rechazo({ ...base, descuentoTipo: 'PORCENTAJE' }, 400, /tipo y el valor/, 'Descuento incompleto');
   await rechazo({ ...base, total: 1 }, 400, null, 'Campos de más');
+  await rechazo({ ...base, unidad: 'KILO' }, 400, /se lleva en litros/, 'Leche en kilos');
+
+  // Inventario de materias primas: arranca en cero, cada compra suma en la unidad de la materia prima (gramos a kilos).
+  const inventario = async () => Object.fromEntries((await ok(await json('GET', '/materias-primas/inventario'))).saldos.map((s) => [s.materiaPrima, s.cantidad]));
+  assert.deepEqual(await inventario(), { Azúcar: 50.5, Leche: 40 }, 'Las compras suman (500 g = 0.5 kg); Fresa inactiva sin saldo no aparece');
+  assert.equal((await json('PATCH', `/materias-primas/${azucar.id}`, { unidad: 'GRAMO' })).status, 409, 'Unidad fija con inventario');
+  const conteo = await ok(await json('POST', '/materias-primas/conteos', { detalles: [{ materiaPrimaId: azucar.id, cantidad: 48.25 }, { materiaPrimaId: leche.id, cantidad: 40 }], nota: 'Conteo semanal' }), 201);
+  assert.deepEqual(conteo.detalles.map((d) => [d.contado, d.sistema, d.diferencia]), [[48.25, 50.5, -2.25], [40, 40, 0]]);
+  assert.deepEqual(await inventario(), { Azúcar: 48.25, Leche: 40 }, 'El conteo ajusta la diferencia');
+  assert.equal((await json('POST', '/materias-primas/conteos', { detalles: [] })).status, 400, 'Conteo vacío');
+
+  // Receta fija de saborizado por sabor.
+  const sabor = await prisma.sabor.create({ data: { nombre: `Fresa ${randomUUID().slice(0, 6)}` } });
+  await ok(await json('PUT', `/materias-primas/recetas/${sabor.id}`, { renglones: [{ materiaPrimaId: azucar.id, cantidadPorLitro: 0.12 }] }));
+  assert.equal((await json('PUT', `/materias-primas/recetas/${sabor.id}`, { renglones: [{ materiaPrimaId: fresa.id, cantidadPorLitro: 0.3 }] })).status, 400, 'Materia prima inactiva en la receta');
+  const recetas = await ok(await json('GET', '/materias-primas/recetas'));
+  assert.deepEqual(recetas.sabores.find((r) => r.saborId === sabor.id).renglones.map((r) => [r.materiaPrima, r.cantidadPorLitro]), [['Azúcar', 0.12]]);
+  await assert.rejects(prisma.movimientoMateriaPrima.updateMany({ where: { materiaPrimaId: azucar.id }, data: { cantidad: 1 } }), /no se modifica/, 'Libro append-only');
 
   // Insumos: solo en piezas, exigen el conteo inicial y suman al inventario de producción.
   const envase = await prisma.insumo.create({ data: { nombre: `Envase ${randomUUID().slice(0, 6)}` } });
@@ -98,6 +116,7 @@ try {
   assert.equal((await json('POST', `/compras/${c1.id}/cancelacion`, { motivo: 'x' })).status, 400, 'Motivo muy corto');
   const cancelada = await ok(await json('POST', `/compras/${c1.id}/cancelacion`, { motivo: ' Se capturó dos veces ' }), 201);
   assert.equal(cancelada.cancelacion.motivo, 'Se capturó dos veces');
+  assert.equal((await inventario()).Leche, 0, 'Cancelar la compra de una materia prima resta lo que sumó');
   assert.equal((await json('POST', `/compras/${c1.id}/cancelacion`, { motivo: 'Otra vez' })).status, 409, 'Ya cancelada');
   assert.equal((await json('POST', '/compras/999999/cancelacion', { motivo: 'No existe' })).status, 404);
   await ok(await json('POST', '/inventario-insumos/conteos', { detalles: [{ insumoId: envase.id, piezas: 250 }] }), 201);
@@ -143,7 +162,7 @@ try {
   assert.equal((await fetch(`${api}/compras/opciones`)).status, 401);
   assert.ok([401, 403].includes((await fetch(`${api}/compras`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(base) })).status), 'Escritura sin sesión ni CSRF');
 
-  console.log('Compras verificadas en PostgreSQL: materias primas, descuentos por porcentaje y monto, insumos que suman al inventario, cancelación con motivo, historial inmutable, permisos y reporte con Excel y PDF.');
+  console.log('Compras verificadas en PostgreSQL: materias primas con inventario (compras, conteos, cancelación, recetas), descuentos por porcentaje y monto, insumos que suman al inventario, cancelación con motivo, historial inmutable, permisos y reporte con Excel y PDF.');
 } finally {
   await verifier?.close();
   await app.close();

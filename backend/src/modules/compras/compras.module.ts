@@ -1,18 +1,35 @@
-import { Body, Controller, Get, Module, Param, ParseIntPipe, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Module, Param, ParseIntPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser } from '../autenticacion/auth.security.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { escribirExcel, escribirPdf, nombreArchivo } from './compras.export.js';
 import { ComprasService, type FiltrosCompras } from './compras.service.js';
-import { ActualizarMateriaPrimaDto, CancelarCompraDto, CrearMateriaPrimaDto, RegistrarCompraDto, ReporteComprasQuery } from './dto.js';
+import { ActualizarMateriaPrimaDto, CancelarCompraDto, CrearMateriaPrimaDto, ReemplazarRecetaDto, RegistrarCompraDto, RegistrarConteoMateriasPrimasDto, ReporteComprasQuery } from './dto.js';
+import { InventarioMateriasPrimasService } from './inventario-materias-primas.service.js';
 
 const filtrosDe = (q: ReporteComprasQuery): FiltrosCompras => ({ desde: q.desde, hasta: q.hasta, producto: q.producto, proveedor: q.proveedor, registroId: q.registroId });
 
 @ApiTags('compras')
 @Controller('materias-primas')
 export class MateriasPrimasController {
-  constructor(private readonly compras: ComprasService) {}
+  constructor(private readonly compras: ComprasService, private readonly inventarioMaterias: InventarioMateriasPrimasService) {}
+
+  @Get('inventario')
+  @ApiOperation({ summary: 'Inventario de materias primas de producción: saldo por materia prima y movimientos recientes' })
+  inventario() { return this.inventarioMaterias.inventario(); }
+
+  @Post('conteos')
+  @ApiOperation({ summary: 'Conteo físico de materias primas: registra la diferencia contra el sistema' })
+  conteo(@Body() data: RegistrarConteoMateriasPrimasDto, @CurrentUser() user: AuthenticatedUser) { return this.inventarioMaterias.registrarConteo(data, user); }
+
+  @Get('recetas')
+  @ApiOperation({ summary: 'Recetas fijas de saborizado por sabor' })
+  recetas() { return this.inventarioMaterias.recetas(); }
+
+  @Put('recetas/:saborId')
+  @ApiOperation({ summary: 'Reemplazar la receta de saborizado de un sabor (cantidad por litro obtenido)' })
+  receta(@Param('saborId', ParseIntPipe) saborId: number, @Body() data: ReemplazarRecetaDto) { return this.inventarioMaterias.reemplazarReceta(saborId, data.renglones); }
 
   @Get()
   @ApiOperation({ summary: 'Catálogo de materias primas (activas e inactivas)' })
@@ -74,5 +91,5 @@ export class ComprasController {
   }
 }
 
-@Module({ controllers: [MateriasPrimasController, ComprasController], providers: [ComprasService] })
+@Module({ controllers: [MateriasPrimasController, ComprasController], providers: [ComprasService, InventarioMateriasPrimasService] })
 export class ComprasModule {}

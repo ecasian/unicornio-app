@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { TipoDescuentoCompra, UnidadCompra } from '@prisma/client';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -10,7 +10,7 @@ export class CrearMateriaPrimaDto {
   @ApiProperty({ example: 'Leche' }) @Transform(texto) @IsString() @Length(1, 80)
   nombre!: string;
 
-  @ApiProperty({ enum: UnidadCompra, description: 'Unidad que se propone al registrar una compra' }) @IsEnum(UnidadCompra)
+  @ApiProperty({ enum: UnidadCompra, description: 'Unidad en que se lleva su inventario' }) @IsEnum(UnidadCompra)
   unidad!: UnidadCompra;
 }
 
@@ -82,4 +82,41 @@ export class ReporteComprasQuery {
 
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1)
   registroId?: number;
+}
+
+export class DetalleConteoMateriaPrimaDto {
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1)
+  materiaPrimaId!: number;
+
+  @ApiProperty({ example: 120.5, description: 'Cantidad contada en la unidad de la materia prima' })
+  @Type(() => Number) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0) @Max(99_999_999)
+  cantidad!: number;
+}
+
+/** Conteo físico: registra la diferencia de cada materia prima contada contra el sistema. */
+export class RegistrarConteoMateriasPrimasDto {
+  @ApiProperty({ type: [DetalleConteoMateriaPrimaDto] })
+  @IsArray() @ArrayMinSize(1, { message: 'Cuenta al menos una materia prima' }) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => DetalleConteoMateriaPrimaDto)
+  @ArrayUnique((item: DetalleConteoMateriaPrimaDto) => item.materiaPrimaId, { message: 'No repitas materias primas en el conteo' })
+  detalles!: DetalleConteoMateriaPrimaDto[];
+
+  @ApiPropertyOptional() @IsOptional() @Transform(texto) @IsString() @Length(0, 500)
+  nota?: string | null;
+}
+
+export class RenglonRecetaDto {
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1)
+  materiaPrimaId!: number;
+
+  @ApiProperty({ example: 0.3, description: 'Cantidad por litro de yogurt saborizado, en la unidad de la materia prima' })
+  @Type(() => Number) @IsNumber({ maxDecimalPlaces: 4 }) @Min(0.0001) @Max(9_999)
+  cantidadPorLitro!: number;
+}
+
+/** Reemplaza la receta de saborizado de un sabor (lista vacía = sin receta). */
+export class ReemplazarRecetaDto {
+  @ApiProperty({ type: [RenglonRecetaDto] })
+  @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => RenglonRecetaDto)
+  @ArrayUnique((item: RenglonRecetaDto) => item.materiaPrimaId, { message: 'No repitas materias primas en la receta' })
+  renglones!: RenglonRecetaDto[];
 }

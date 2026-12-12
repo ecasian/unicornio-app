@@ -95,13 +95,6 @@ export class ExistenciasService {
         ORDER BY s.id, so."presentacionId"
         FOR SHARE OF s
       `;
-      await transaction.$queryRaw`
-        SELECT sp."saborId", sp."presentacionId" FROM "SaborPresentacion" sp
-        JOIN "StockObjetivo" so ON so."saborId" = sp."saborId" AND so."presentacionId" = sp."presentacionId"
-        WHERE so."clienteId" = ${clienteId}
-        ORDER BY sp."saborId", sp."presentacionId"
-        FOR SHARE OF sp
-      `;
 
       const repartidor = await transaction.repartidor.findUnique({ where: { id: repartidorId } });
       if (!repartidor) throw new NotFoundException('Repartidor no encontrado');

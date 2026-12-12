@@ -146,36 +146,9 @@ describe('Catálogo HTTP', () => {
     }
   });
 
-  it('reads and updates both presentation states without duplicate combinations or deleting them', async () => {
-    const created = await createSabor();
-    const path = `/sabores/${created.id}/presentaciones`;
-    expect(await (await fetch(`${base}${path}`)).json()).toMatchObject([
-      { presentacionId: 1, habilitada: false }, { presentacionId: 2, habilitada: false },
-    ]);
-    const first = [{ presentacionId: 1, habilitada: true }, { presentacionId: 2, habilitada: false }];
-    expect((await send(path, 'PUT', { presentaciones: first })).status).toBe(200);
-    expect(await (await fetch(`${base}${path}`)).json()).toMatchObject(first);
-    await send(`/sabores/${created.id}`, 'PATCH', { activo: false });
-    const second = [{ presentacionId: 1, habilitada: false }, { presentacionId: 2, habilitada: true }];
-    expect((await send(path, 'PUT', { presentaciones: second })).status).toBe(200);
-    expect(await (await fetch(`${base}${path}`)).json()).toMatchObject(second);
-    expect(relations.size).toBe(2);
-    expect([...relations.values()].map(({ habilitada }) => habilitada)).toEqual([false, true]);
-  });
-
-  it('rejects duplicate, missing and nonexistent presentation IDs without changing saved states', async () => {
-    const created = await createSabor();
-    const path = `/sabores/${created.id}/presentaciones`;
-    const valid = [{ presentacionId: 1, habilitada: true }, { presentacionId: 2, habilitada: false }];
-    await send(path, 'PUT', { presentaciones: valid });
-    for (const invalid of [
-      [{ presentacionId: 1, habilitada: false }, { presentacionId: 1, habilitada: false }],
-      [{ presentacionId: 1, habilitada: false }, { presentacionId: 999, habilitada: false }],
-      [{ presentacionId: 1, habilitada: false }],
-    ]) {
-      expect((await send(path, 'PUT', { presentaciones: invalid })).status).toBe(400);
-      expect(await (await fetch(`${base}${path}`)).json()).toMatchObject(valid);
-    }
-    expect((await send(path, 'PUT', { presentaciones: [{ presentacionId: 1, habilitada: 'true' }, valid[1]] })).status).toBe(400);
+  it('no longer exposes per-flavor presentation setup: every flavor comes in 1 litro and 1/2 litro', async () => {
+    const created = await (await send('/sabores', 'POST', { nombre: 'Guayaba' })).json() as { id: number };
+    expect((await fetch(`${base}/sabores/${created.id}/presentaciones`)).status).toBe(404);
+    expect((await send(`/sabores/${created.id}/presentaciones`, 'PUT', { presentaciones: [] })).status).toBe(404);
   });
 });

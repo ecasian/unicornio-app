@@ -1,10 +1,8 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiCreatedResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsOptional } from 'class-validator';
 import { CatalogoService } from './catalogo.service.js';
 import { CreateSaborDto } from './dto/create-sabor.dto.js';
-import { SaborPresentacionResponseDto } from './dto/presentacion-response.dto.js';
-import { ReplaceSaborPresentacionesDto } from './dto/replace-sabor-presentaciones.dto.js';
 import { SaborResponseDto } from './dto/sabor-response.dto.js';
 import { UpdateSaborDto } from './dto/update-sabor.dto.js';
 
@@ -48,19 +46,4 @@ export class SaboresController {
     return this.catalogo.updateSabor(id, data);
   }
 
-  @Get(':id/presentaciones')
-  @ApiOperation({ summary: 'Consultar habilitación de cada presentación del sabor' })
-  @ApiOkResponse({ type: SaborPresentacionResponseDto, isArray: true })
-  @ApiNotFoundResponse({ description: 'Sabor no encontrado' })
-  getPresentaciones(@Param('id', ParseIntPipe) id: number) {
-    return this.catalogo.getSaborPresentaciones(id);
-  }
-
-  @Put(':id/presentaciones')
-  @ApiOperation({ summary: 'Guardar el estado completo de las dos presentaciones del sabor' })
-  @ApiOkResponse({ type: SaborPresentacionResponseDto, isArray: true })
-  @ApiNotFoundResponse({ description: 'Sabor no encontrado' })
-  replacePresentaciones(@Param('id', ParseIntPipe) id: number, @Body() data: ReplaceSaborPresentacionesDto) {
-    return this.catalogo.replaceSaborPresentaciones(id, data);
-  }
 }

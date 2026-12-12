@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { catalogoApi } from '../../shared/api/catalogo';
@@ -62,7 +62,7 @@ function StockForm({ opciones, stock, busy, onSave }: {
   return <form noValidate onSubmit={(event) => void submit(event)} className="space-y-5">
     <p className="text-slate-600">Desmarcado: fuera del surtido. Marcado con 0: incluido con stock objetivo cero.</p>
     {remoteChanged && <div role="alert" className="rounded-xl bg-amber-100 p-4 text-amber-950"><p>La configuración cambió mientras editabas. Tus cambios siguen aquí; recarga los datos para continuar.</p><button type="button" onClick={reload} className="mt-3 min-h-11 rounded-full border border-amber-900 px-5 font-semibold">Recargar configuración</button></div>}
-    {opciones.length === 0 ? <p className="rounded-2xl bg-white p-5 text-slate-700">No hay combinaciones habilitadas para este cliente.</p> :
+    {opciones.length === 0 ? <p className="rounded-2xl bg-white p-5 text-slate-700">No hay sabores activos para esta tienda. Da de alta sabores en Configuración → Sabores.</p> :
       [...grupos.entries()].map(([saborId, items]) => <fieldset key={saborId} className="rounded-2xl bg-white p-5 text-slate-900 shadow-sm">
         <legend className="px-1 text-lg font-bold text-fuchsia-900">{items[0].saborNombre}</legend>
         <div className="space-y-4">{items.map((item) => {
@@ -92,28 +92,25 @@ export function StockObjetivoPage() {
   const stock = useQuery({ queryKey: ['stock-objetivo', clienteId], queryFn: () => stockObjetivoApi.get(clienteId), enabled: cliente.isSuccess });
   const sabores = useQuery({ queryKey: ['sabores'], queryFn: catalogoApi.listSabores, enabled: cliente.isSuccess && cliente.data.activo, refetchOnMount: 'always' });
   const activos = sabores.data?.filter((sabor) => sabor.activo) ?? [];
-  const presentaciones = useQueries({ queries: activos.map((sabor) => ({
-    queryKey: ['sabores', sabor.id, 'presentaciones'],
-    queryFn: () => catalogoApi.getSaborPresentaciones(sabor.id),
-    refetchOnMount: 'always' as const,
-  })) });
-  if (!catalogReady && sabores.data && !sabores.isFetching && presentaciones.every((query) => query.data && !query.isFetching)) setCatalogReady(true);
-  const opciones: Opcion[] = activos.flatMap((sabor, index) => (presentaciones[index]?.data ?? [])
-    .filter((item) => item.habilitada && presentacionPermitidaParaCliente(item.litrosEquivalentes, Boolean(cliente.data?.manejaMedioLitro)))
-    .map((item) => ({ saborId: sabor.id, saborNombre: sabor.nombre, presentacionId: item.presentacionId, presentacionNombre: item.nombre })));
+  // Todo sabor activo se ofrece en cada presentación que la tienda maneja (1/2 litro solo si lo maneja).
+  const presentaciones = useQuery({ queryKey: ['presentaciones'], queryFn: catalogoApi.listPresentaciones, enabled: cliente.isSuccess && cliente.data.activo });
+  if (!catalogReady && sabores.data && !sabores.isFetching && presentaciones.data && !presentaciones.isFetching) setCatalogReady(true);
+  const opciones: Opcion[] = activos.flatMap((sabor) => (presentaciones.data ?? [])
+    .filter((item) => presentacionPermitidaParaCliente(item.litrosEquivalentes, Boolean(cliente.data?.manejaMedioLitro)))
+    .map((item) => ({ saborId: sabor.id, saborNombre: sabor.nombre, presentacionId: item.id, presentacionNombre: item.nombre })));
   const guardar = useMutation({
     mutationFn: (items: StockObjetivoItem[]) => stockObjetivoApi.replace(clienteId, items),
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['stock-objetivo', clienteId] }); setFeedback('Stock objetivo guardado.'); },
   });
   const loading = cliente.isPending || (cliente.isSuccess && (stock.isPending || (cliente.data.activo && !catalogReady)));
-  const failure = (!cliente.data && cliente.error) || (!stock.data && stock.error) || (!sabores.data && sabores.error) || presentaciones.find((query) => !query.data && query.error)?.error;
+  const failure = (!cliente.data && cliente.error) || (!stock.data && stock.error) || (!sabores.data && sabores.error) || (!presentaciones.data && presentaciones.error);
 
   return <section className="space-y-6">
         <div className="mx-auto max-w-5xl space-y-6 px-4 pt-8 sm:px-6">
       <Link to="/admin/clientes" className="inline-flex min-h-11 items-center underline underline-offset-4">← Volver a Tiendas Externas</Link>
       <h1 className="text-3xl font-bold">Configurar stock{cliente.data ? ` · ${cliente.data.nombre}` : ''}</h1>
       {feedback && <p role="status" className="rounded-xl bg-emerald-100 p-4 text-emerald-900">{feedback}</p>}
-      {!Number.isInteger(clienteId) || clienteId <= 0 ? <p role="alert">Cliente inválido.</p> : failure ? <div role="alert" className="rounded-2xl bg-white p-5 text-red-800"><p>No se pudo cargar el stock: {failure.message}</p><button onClick={() => { void cliente.refetch(); void stock.refetch(); void sabores.refetch(); presentaciones.forEach((query) => { void query.refetch(); }); }} className="mt-3 min-h-11 rounded-full bg-fuchsia-700 px-5 text-white">Reintentar</button></div> : loading ? <p role="status">Cargando stock objetivo…</p> : !cliente.data?.activo ? <p className="rounded-2xl bg-white p-5 text-slate-800">El cliente está inactivo. Actívalo para configurar su stock.</p> : <>
+      {!Number.isInteger(clienteId) || clienteId <= 0 ? <p role="alert">Cliente inválido.</p> : failure ? <div role="alert" className="rounded-2xl bg-white p-5 text-red-800"><p>No se pudo cargar el stock: {failure.message}</p><button onClick={() => { void cliente.refetch(); void stock.refetch(); void sabores.refetch(); void presentaciones.refetch(); }} className="mt-3 min-h-11 rounded-full bg-fuchsia-700 px-5 text-white">Reintentar</button></div> : loading ? <p role="status">Cargando stock objetivo…</p> : !cliente.data?.activo ? <p className="rounded-2xl bg-white p-5 text-slate-800">El cliente está inactivo. Actívalo para configurar su stock.</p> : <>
         {stock.data?.length === 0 && <p className="rounded-xl bg-white p-4 text-slate-800">Este cliente todavía no tiene stock objetivo configurado.</p>}
         <StockForm key={clienteId} opciones={opciones} stock={stock.data ?? []} busy={guardar.isPending} onSave={(items) => guardar.mutateAsync(items).then(() => undefined)} />
       </>}

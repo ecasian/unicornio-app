@@ -184,11 +184,9 @@ try {
   await failure('DetallePedido', 'INSERT', `NEW."saborId" = ${sabor.id}`, items(7, 6));
   await failure('MovimientoBitacora', 'INSERT', `NEW."clienteId" = ${cliente.id} AND NEW."tipo" = 'PEDIDO_PRODUCCION'`, items(7, 6));
 
-  await prisma.saborPresentacion.update({ where: { saborId_presentacionId: { saborId: sabor.id, presentacionId: presentaciones[1].id } },
-    data: { habilitada: false } });
+  await prisma.cliente.update({ where: { id: cliente.id }, data: { manejaMedioLitro: false } });
   assert.equal((await correct(raceWinner.id, items(10, 6))).status, 409, 'Surtido ya no operable');
-  await prisma.saborPresentacion.update({ where: { saborId_presentacionId: { saborId: sabor.id, presentacionId: presentaciones[1].id } },
-    data: { habilitada: true } });
+  await prisma.cliente.update({ where: { id: cliente.id }, data: { manejaMedioLitro: true } });
   await prisma.stockObjetivo.update({ where: { clienteId_saborId_presentacionId: {
     clienteId: cliente.id, saborId: sabor.id, presentacionId: presentaciones[0].id,
   } }, data: { cantidad: 12 } });

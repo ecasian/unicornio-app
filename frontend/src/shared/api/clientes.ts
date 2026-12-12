@@ -3,7 +3,7 @@ import { request } from './request';
 export type Cliente = {
   id: number;
   nombre: string;
-  celular: string;
+  celular: string | null;
   direccion: string;
   manejaMedioLitro: boolean;
   activo: boolean;

@@ -3,7 +3,7 @@ import { ApiProperty } from '@nestjs/swagger';
 export class ClienteResponseDto {
   @ApiProperty() id!: number;
   @ApiProperty() nombre!: string;
-  @ApiProperty() celular!: string;
+  @ApiProperty({ nullable: true, type: String }) celular!: string | null;
   @ApiProperty() direccion!: string;
   @ApiProperty() manejaMedioLitro!: boolean;
   @ApiProperty() activo!: boolean;

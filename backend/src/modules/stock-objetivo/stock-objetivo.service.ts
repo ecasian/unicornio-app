@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { Cliente, Prisma, SaborPresentacion } from '@prisma/client';
+import type { Cliente, Prisma } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { ReplaceStockObjetivoDto } from './dto/replace-stock-objetivo.dto.js';
@@ -11,29 +11,18 @@ const details = {
 
 type StockConDetalles = Prisma.StockObjetivoGetPayload<{ include: typeof details }>;
 
-function motivoNoOperable(
-  saborActivo: boolean,
-  presentacionHabilitada: boolean,
-  litrosEquivalentes: number | undefined,
-  manejaMedioLitro: boolean,
-) {
+// Todo sabor activo se maneja en 1 litro y en 1/2 litro; el stock objetivo de cada tienda decide cuáles
+// y cuántos. El 1/2 litro solo aplica a tiendas que lo manejan.
+function motivoNoOperable(saborActivo: boolean, litrosEquivalentes: number | undefined, manejaMedioLitro: boolean) {
   if (!saborActivo) return 'sabor-inactivo';
-  if (!presentacionHabilitada) return 'presentacion-deshabilitada';
   if (litrosEquivalentes === 0.5 && !manejaMedioLitro) return 'medio-litro-no-permitido';
   return null;
 }
 
-function filtrarOperativo(cliente: Cliente | null, stock: StockConDetalles[], relaciones: SaborPresentacion[]) {
+function filtrarOperativo(cliente: Cliente | null, stock: StockConDetalles[]) {
   if (!cliente) throw new NotFoundException('Cliente no encontrado');
   if (!cliente.activo) throw new BadRequestException('El cliente está inactivo');
-
-  const habilitadas = new Set(relaciones.map((item) => `${item.saborId}:${item.presentacionId}`));
-  return stock.filter((item) => !motivoNoOperable(
-    item.sabor.activo,
-    habilitadas.has(`${item.saborId}:${item.presentacionId}`),
-    item.presentacion.litrosEquivalentes,
-    cliente.manejaMedioLitro,
-  ));
+  return stock.filter((item) => !motivoNoOperable(item.sabor.activo, item.presentacion.litrosEquivalentes, cliente.manejaMedioLitro));
 }
 
 // Espacio de claves de dos enteros: el segundo es el ID del cliente.
@@ -54,17 +43,14 @@ export class StockObjetivoService {
   }
 
   async getOperativo(clienteId: number) {
-    const [cliente, stock, relaciones] = await this.prisma.$transaction([
+    const [cliente, stock] = await this.prisma.$transaction([
       this.prisma.cliente.findUnique({ where: { id: clienteId } }),
       this.prisma.stockObjetivo.findMany({
         where: { clienteId }, include: details,
         orderBy: [{ saborId: 'asc' }, { presentacionId: 'asc' }],
       }),
-      this.prisma.saborPresentacion.findMany({
-        where: { habilitada: true, sabor: { stockObjetivos: { some: { clienteId } } } },
-      }),
     ], { isolationLevel: 'RepeatableRead' });
-    return filtrarOperativo(cliente, stock, relaciones);
+    return filtrarOperativo(cliente, stock);
   }
 
   async getOperativoInTransaction(transaction: Prisma.TransactionClient, clienteId: number) {
@@ -75,10 +61,7 @@ export class StockObjetivoService {
       include: details,
       orderBy: [{ saborId: 'asc' }, { presentacionId: 'asc' }],
     });
-    const relaciones = await transaction.saborPresentacion.findMany({
-      where: { saborId: { in: [...new Set(stock.map((item) => item.saborId))] }, habilitada: true },
-    });
-    return filtrarOperativo(cliente, stock, relaciones);
+    return filtrarOperativo(cliente, stock);
   }
 
   async replace(clienteId: number, data: ReplaceStockObjetivoDto) {
@@ -95,19 +78,17 @@ export class StockObjetivoService {
 
       const saborIds = [...new Set(data.combinaciones.map((item) => item.saborId))];
       const sabores = await transaction.sabor.findMany({ where: { id: { in: saborIds } } });
-      const relaciones = await transaction.saborPresentacion.findMany({
-        where: { saborId: { in: saborIds } },
-        include: { presentacion: true },
+      const presentaciones = await transaction.presentacion.findMany({
+        where: { id: { in: [...new Set(data.combinaciones.map((item) => item.presentacionId))] } },
       });
 
       for (const { saborId, presentacionId } of data.combinaciones) {
         const sabor = sabores.find((item) => item.id === saborId);
         if (!sabor) throw new NotFoundException(`Sabor ${saborId} no encontrado`);
-        const relacion = relaciones.find((item) => item.saborId === saborId && item.presentacionId === presentacionId);
-        const motivo = motivoNoOperable(sabor.activo, Boolean(relacion?.habilitada),
-          relacion?.presentacion.litrosEquivalentes, cliente.manejaMedioLitro);
+        const presentacion = presentaciones.find((item) => item.id === presentacionId);
+        if (!presentacion) throw new NotFoundException(`Presentación ${presentacionId} no encontrada`);
+        const motivo = motivoNoOperable(sabor.activo, presentacion.litrosEquivalentes, cliente.manejaMedioLitro);
         if (motivo === 'sabor-inactivo') throw new BadRequestException(`El sabor ${sabor.nombre} está inactivo`);
-        if (motivo === 'presentacion-deshabilitada') throw new BadRequestException('La presentación no está habilitada para el sabor');
         if (motivo === 'medio-litro-no-permitido') throw new BadRequestException('El cliente no maneja 1/2 litro');
       }
 

@@ -202,9 +202,9 @@ try {
     VALUES (${clienteId}, ${repartidorId}, 'REGISTRO_EXISTENCIAS'::"TipoMovimiento", CURRENT_TIMESTAMP)
   `);
 
-  await prisma.saborPresentacion.update({ where: { saborId_presentacionId: { saborId, presentacionId: medio.id } }, data: { habilitada: false } });
+  await prisma.cliente.update({ where: { id: clienteId }, data: { manejaMedioLitro: false } });
   assert.equal((await post(allZero)).status, 400, 'Debe rechazar surtido obsoleto');
-  await prisma.saborPresentacion.update({ where: { saborId_presentacionId: { saborId, presentacionId: medio.id } }, data: { habilitada: true } });
+  await prisma.cliente.update({ where: { id: clienteId }, data: { manejaMedioLitro: true } });
 
   await verifyConcurrentChange('Cliente inactivo', 'FROM "Cliente"',
     (transaction) => transaction.cliente.update({ where: { id: clienteId }, data: { activo: false } }),
@@ -212,13 +212,6 @@ try {
   await verifyConcurrentChange('Sabor inactivo', 'FOR SHARE OF s',
     (transaction) => transaction.sabor.update({ where: { id: saborId }, data: { activo: false } }),
     () => prisma.sabor.update({ where: { id: saborId }, data: { activo: true } }));
-  await verifyConcurrentChange('Presentación deshabilitada', 'FOR SHARE OF sp',
-    (transaction) => transaction.saborPresentacion.update({
-      where: { saborId_presentacionId: { saborId, presentacionId: medio.id } }, data: { habilitada: false },
-    }),
-    () => prisma.saborPresentacion.update({
-      where: { saborId_presentacionId: { saborId, presentacionId: medio.id } }, data: { habilitada: true },
-    }));
   await verifyConcurrentChange('StockObjetivo reemplazado', 'pg_advisory_xact_lock', async (transaction) => {
     await transaction.$executeRaw`SELECT pg_advisory_xact_lock(${STOCK_OBJETIVO_LOCK_NAMESPACE}::integer, ${clienteId}::integer)`;
     await transaction.stockObjetivo.delete({ where: {

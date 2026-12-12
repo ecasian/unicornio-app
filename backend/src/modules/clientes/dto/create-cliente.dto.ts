@@ -1,5 +1,9 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsString, Matches } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+
+/** El celular es opcional: vacío se guarda como null. */
+export const celularOpcional = ({ value }: { value: unknown }) => (typeof value === 'string' && value.trim() === '' ? null : typeof value === 'string' ? value.trim() : value);
 
 export class CreateClienteDto {
   @ApiProperty({ example: 'Punto Fresco' })
@@ -7,10 +11,12 @@ export class CreateClienteDto {
   @Matches(/\S/, { message: 'nombre no debe estar vacío' })
   nombre!: string;
 
-  @ApiProperty({ example: '3121234567' })
+  @ApiPropertyOptional({ example: '3121234567', nullable: true })
+  @Transform(celularOpcional)
+  @IsOptional()
   @IsString()
-  @Matches(/\S/, { message: 'celular no debe estar vacío' })
-  celular!: string;
+  @MaxLength(30)
+  celular?: string | null;
 
   @ApiProperty({ example: 'Av. Ejemplo 123' })
   @IsString()

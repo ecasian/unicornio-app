@@ -18,7 +18,7 @@ function FilaInsumo({ insumo }: { insumo: Insumo }) {
   });
   const ok = nombre.trim() !== '' && valido(paquete, 1) && valido(minimo);
   if (!editando) {
-    return <li className={`grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_9rem_10rem_auto] sm:items-center ${insumo.activo ? '' : 'bg-slate-50 text-slate-500'}`}>
+    return <li className={`grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem_11rem_auto] sm:items-center ${insumo.activo ? '' : 'bg-slate-50 text-slate-500'}`}>
       <span className="font-medium text-slate-900">{insumo.nombre}{!insumo.activo && <span className="ml-2 text-xs text-slate-500">(inactivo)</span>}</span>
       <span className="text-sm">{insumo.piezasPorPaquete ? `Paquete de ${insumo.piezasPorPaquete}` : 'Sin paquete'}</span>
       <span className="text-sm">{insumo.minimoProduccion !== null ? `Mínimo ${insumo.minimoProduccion} pzas` : 'Sin mínimo'}</span>
@@ -29,13 +29,13 @@ function FilaInsumo({ insumo }: { insumo: Insumo }) {
       {guardar.error && <span role="alert" className="text-sm text-red-800 sm:col-span-4">{guardar.error.message}</span>}
     </li>;
   }
-  return <li className="grid gap-2 bg-fuchsia-50/40 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_9rem_10rem_auto] sm:items-end">
-    <label className="grid gap-1 text-sm">Nombre<input aria-label={`Nombre de ${insumo.nombre}`} value={nombre} onChange={(e) => setNombre(e.currentTarget.value)} className="min-h-11 rounded-lg border border-slate-300 px-3" /></label>
-    <label className="grid gap-1 text-sm">Piezas por paquete<input aria-label={`Piezas por paquete de ${insumo.nombre}`} inputMode="numeric" value={paquete} aria-invalid={!valido(paquete, 1)} onChange={(e) => setPaquete(e.currentTarget.value)} className="min-h-11 rounded-lg border border-slate-300 px-3 aria-[invalid=true]:border-red-700" /></label>
-    <label className="grid gap-1 text-sm">Mínimo en producción<input aria-label={`Mínimo de ${insumo.nombre}`} inputMode="numeric" value={minimo} aria-invalid={!valido(minimo)} onChange={(e) => setMinimo(e.currentTarget.value)} className="min-h-11 rounded-lg border border-slate-300 px-3 aria-[invalid=true]:border-red-700" /></label>
+  return <li className="grid gap-2 bg-fuchsia-50/40 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem_11rem_auto] sm:items-end">
+    <label className="grid min-w-0 gap-1 text-sm">Nombre<input aria-label={`Nombre de ${insumo.nombre}`} value={nombre} onChange={(e) => setNombre(e.currentTarget.value)} className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3" /></label>
+    <label className="grid min-w-0 gap-1 text-sm">Piezas por paquete<input aria-label={`Piezas por paquete de ${insumo.nombre}`} inputMode="numeric" value={paquete} aria-invalid={!valido(paquete, 1)} onChange={(e) => setPaquete(e.currentTarget.value)} className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3 aria-[invalid=true]:border-red-700" /></label>
+    <label className="grid min-w-0 gap-1 text-sm">Mínimo en producción<input aria-label={`Mínimo de ${insumo.nombre}`} inputMode="numeric" value={minimo} aria-invalid={!valido(minimo)} onChange={(e) => setMinimo(e.currentTarget.value)} className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3 aria-[invalid=true]:border-red-700" /></label>
     <span className="flex gap-2">
       <button type="button" disabled={!ok || guardar.isPending} onClick={() => guardar.mutate({ nombre: nombre.trim(), piezasPorPaquete: entero(paquete), minimoProduccion: entero(minimo) })} className="min-h-11 rounded-lg bg-fuchsia-800 px-4 text-sm font-semibold text-white disabled:opacity-50">Guardar</button>
-      <button type="button" onClick={() => setEditando(false)} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold">Cancelar</button>
+      <button type="button" onClick={() => setEditando(false)} className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3 text-sm font-semibold">Cancelar</button>
     </span>
     {guardar.error && <span role="alert" className="text-sm text-red-800 sm:col-span-4">{guardar.error.message}</span>}
   </li>;
@@ -59,10 +59,10 @@ export function InsumosCatalogoPage() {
       <h1 className="text-2xl font-semibold">Insumos</h1>
       <p className="mt-1 text-slate-600">Envases, vasos, tapas, cucharas y todo lo que producción almacena y reparte. Se cuentan en piezas; el paquete solo ayuda a capturar entradas. El mínimo avisa en el inicio cuando producción tiene menos.</p>
     </header>
-    <form aria-label="Nuevo insumo" onSubmit={enviar} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_9rem_10rem_auto] sm:items-end">
-      <label className="grid gap-1 text-sm font-medium">Nombre<input aria-label="Nombre del insumo" value={nombre} onChange={(e) => setNombre(e.currentTarget.value)} placeholder="Envase de litro" className="min-h-11 rounded-lg border border-slate-300 px-3" /></label>
-      <label className="grid gap-1 text-sm font-medium">Piezas por paquete<input aria-label="Piezas por paquete" inputMode="numeric" value={paquete} aria-invalid={!valido(paquete, 1)} onChange={(e) => setPaquete(e.currentTarget.value)} placeholder="30" className="min-h-11 rounded-lg border border-slate-300 px-3 aria-[invalid=true]:border-red-700" /></label>
-      <label className="grid gap-1 text-sm font-medium">Mínimo en producción<input aria-label="Mínimo en producción" inputMode="numeric" value={minimo} aria-invalid={!valido(minimo)} onChange={(e) => setMinimo(e.currentTarget.value)} placeholder="Piezas" className="min-h-11 rounded-lg border border-slate-300 px-3 aria-[invalid=true]:border-red-700" /></label>
+    <form aria-label="Nuevo insumo" onSubmit={enviar} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_10rem_11rem_auto] sm:items-end">
+      <label className="grid min-w-0 gap-1 text-sm font-medium">Nombre<input aria-label="Nombre del insumo" value={nombre} onChange={(e) => setNombre(e.currentTarget.value)} placeholder="Envase de litro" className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3" /></label>
+      <label className="grid min-w-0 gap-1 text-sm font-medium">Piezas por paquete<input aria-label="Piezas por paquete" inputMode="numeric" value={paquete} aria-invalid={!valido(paquete, 1)} onChange={(e) => setPaquete(e.currentTarget.value)} placeholder="30" className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3 aria-[invalid=true]:border-red-700" /></label>
+      <label className="grid min-w-0 gap-1 text-sm font-medium">Mínimo en producción<input aria-label="Mínimo en producción" inputMode="numeric" value={minimo} aria-invalid={!valido(minimo)} onChange={(e) => setMinimo(e.currentTarget.value)} placeholder="Piezas" className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3 aria-[invalid=true]:border-red-700" /></label>
       <button type="submit" disabled={!ok || crear.isPending} className="min-h-11 rounded-lg bg-fuchsia-800 px-4 font-semibold text-white disabled:opacity-50">Agregar</button>
       {crear.error && <p role="alert" className="text-sm text-red-800 sm:col-span-4">{crear.error.message}</p>}
     </form>

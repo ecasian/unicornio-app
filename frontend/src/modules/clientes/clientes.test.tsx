@@ -124,14 +124,14 @@ describe('ClientesPage', () => {
   it('opens, fills and submits the creation form, then refetches the list', async () => {
     await renderPage();
     await click('Nueva tienda');
-    expect(container.textContent).toContain('Nuevo cliente');
+    expect(container.querySelector('form h2')?.textContent).toBe('Nueva tienda');
     expect(document.activeElement).toBe(input('Nombre'));
     await fill('Nombre', 'Punto Fresco');
-    await fill('Celular', '3121234567');
+    await fill('Celular (opcional)', '3121234567');
     await fill('Dirección', 'Av. Ejemplo 123');
     await act(async () => { input('Maneja presentación de 1/2 litro').click(); });
     expect(input('Maneja presentación de 1/2 litro').checked).toBe(true);
-    await click('Guardar cliente');
+    await click('Guardar tienda');
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(post?.[1]?.body as string)).toEqual({
       nombre: 'Punto Fresco', celular: '3121234567', direccion: 'Av. Ejemplo 123', manejaMedioLitro: true,
@@ -143,6 +143,18 @@ describe('ClientesPage', () => {
     expect(container.textContent).toContain('1/2 litroSí');
   });
 
+  it('creates a store with only name and address; the phone is optional', async () => {
+    await renderPage();
+    await click('Nueva tienda');
+    await fill('Nombre', 'Abarrotes Lupita');
+    await fill('Dirección', 'Calle 5 #12');
+    await click('Guardar tienda');
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(post?.[1]?.body as string)).toEqual({
+      nombre: 'Abarrotes Lupita', celular: null, direccion: 'Calle 5 #12', manejaMedioLitro: false,
+    });
+  });
+
   it('edits without sending activo, then deactivates and reactivates from the list', async () => {
     rows = [initial];
     await renderPage();
@@ -150,7 +162,7 @@ describe('ClientesPage', () => {
     expect(input('Nombre').value).toBe('Punto Fresco');
     expect(container.querySelector('form')?.textContent).not.toContain('Activo');
     await fill('Nombre', 'Punto Nuevo');
-    await click('Guardar cliente');
+    await click('Guardar tienda');
     const firstPatch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
     expect(JSON.parse(firstPatch?.[1]?.body as string)).toMatchObject({ nombre: 'Punto Nuevo' });
     expect(JSON.parse(firstPatch?.[1]?.body as string)).not.toHaveProperty('activo');

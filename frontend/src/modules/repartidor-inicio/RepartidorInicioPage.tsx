@@ -184,7 +184,7 @@ export function RepartidorInicioPage() {
                 <button type="button" aria-label={`Seleccionar cliente ${item.nombre}. Dirección: ${item.direccion}`} onClick={() => { setClienteId(item.id); setVisita(null); setCaptureStock(null); setRegistro(null); setCorrigiendo(false); setCorreccionGuardada(false); setPedidoAnterior(false); llegada.reset(); guardar.reset(); corregir.reset(); }}
                   className="block min-h-24 w-full rounded-2xl bg-white px-5 py-4 text-left shadow-sm focus-visible:outline-4 focus-visible:outline-fuchsia-600">
                   <span className="block text-lg font-bold">{item.nombre}</span>
-                  <span className="mt-2 block text-sm text-slate-600">Celular: {item.celular}</span>
+                  {item.celular && <span className="mt-2 block text-sm text-slate-600">Celular: {item.celular}</span>}
                   <span className="mt-1 block text-sm text-slate-600">Dirección: {item.direccion}</span>
                 </button>
               </li>)}</ul>}
@@ -200,7 +200,7 @@ export function RepartidorInicioPage() {
               : captureStock ? <h2 id="resumen-surtido" ref={capturaHeading} tabIndex={-1} className="text-2xl font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">Levantamiento de {cliente.nombre}</h2>
                 : <h2 id="resumen-surtido" ref={surtidoHeading} tabIndex={-1} className="text-2xl font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">Surtido de {cliente.nombre}</h2>}
             <div className="rounded-2xl bg-white p-5 text-sm shadow-sm">
-              <p><strong>Celular:</strong> {cliente.celular}</p>
+              {cliente.celular && <p><strong>Celular:</strong> {cliente.celular}</p>}
               <p className="mt-1"><strong>Dirección:</strong> {cliente.direccion}</p>
             </div>
             {registro && corrigiendo ? (

@@ -8,13 +8,15 @@ import { PrismaClient } from '@prisma/client';
 import { AppModule } from '../dist/app.module.js';
 import { PrismaService } from '../dist/db/prisma.service.js';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE, StockObjetivoService } from '../dist/modules/stock-objetivo/stock-objetivo.service.js';
+import { createVerifierSession } from './verifier-session.mjs';
 
 const app = await NestFactory.create(AppModule, { logger: ['error'] });
 const secondApp = await NestFactory.create(AppModule, { logger: ['error'] });
 const prisma = app.get(PrismaService);
 const lockPrisma = new PrismaClient();
 const auxiliaryPrisma = new PrismaClient();
-const { fetch } = globalThis;
+let verifier;
+const fetch = (url, init) => verifier.fetch(url, init);
 let clienteId;
 let otroClienteId;
 let saborId;
@@ -32,6 +34,7 @@ try {
   secondApp.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   await secondApp.listen(0, '127.0.0.1');
   const secondPort = secondApp.getHttpServer().address().port;
+  verifier = await createVerifierSession(prisma, 'stock');
   const presentaciones = await prisma.presentacion.findMany({ orderBy: { id: 'asc' } });
   assert.equal(presentaciones.length, 2, 'Se requieren las dos presentaciones globales');
   const litro = presentaciones.find((item) => item.litrosEquivalentes === 1);
@@ -40,14 +43,12 @@ try {
   const suffix = randomUUID();
   const cliente = await prisma.cliente.create({ data: { nombre: `Verificación stock ${suffix}`, celular: '0000000000', direccion: 'Prueba temporal', manejaMedioLitro: true } });
   clienteId = cliente.id;
-  const otroCliente = await prisma.cliente.create({ data: { nombre: `Verificación stock otro ${suffix}`, celular: '0000000000', direccion: 'Prueba temporal', manejaMedioLitro: true } });
+  const otroCliente = await prisma.cliente.create({ data: { nombre: `Verificación stock otro ${suffix}`, celular: null, direccion: 'Prueba temporal', manejaMedioLitro: true } });
   otroClienteId = otroCliente.id;
+  assert.equal(otroCliente.celular, null, 'Una tienda externa puede darse de alta sin celular');
   const sabor = await prisma.sabor.create({ data: { nombre: `Sabor prueba ${suffix}` } });
   saborId = sabor.id;
-  await prisma.saborPresentacion.createMany({ data: [
-    { saborId, presentacionId: litro.id, habilitada: true },
-    { saborId, presentacionId: medio.id, habilitada: true },
-  ] });
+  // Sin filas de SaborPresentacion: todo sabor activo se maneja en 1 litro y 1/2 litro.
   const base = `http://127.0.0.1:${port}/api/clientes/${clienteId}/stock-objetivo`;
   const uno = { saborId, presentacionId: litro.id, cantidad: 0 };
   const mitad = { saborId, presentacionId: medio.id, cantidad: 6 };
@@ -107,8 +108,10 @@ try {
   assert.equal(finalConcurrent.length, 1, 'El resultado de dos PUT concurrentes debe ser un solo payload completo');
   assert.ok([litro.id, medio.id].includes(finalConcurrent[0].presentacionId));
 
-  await prisma.saborPresentacion.update({ where: { saborId_presentacionId: { saborId, presentacionId: medio.id } }, data: { habilitada: false } });
+  // Ya no hay habilitación por sabor: el 1/2 litro queda fuera solo si la tienda no lo maneja.
+  await prisma.cliente.update({ where: { id: clienteId }, data: { manejaMedioLitro: false } });
   assert.equal((await put(base, [mitad])).status, 400);
+  await prisma.cliente.update({ where: { id: clienteId }, data: { manejaMedioLitro: true } });
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/clientes/2147483647/stock-objetivo`)).status, 404);
   assert.equal((await put(base, [])).status, 200);
   assert.equal(await prisma.stockObjetivo.count({ where: { clienteId } }), 0);
@@ -123,6 +126,7 @@ try {
   if (saborId) await prisma.sabor.delete({ where: { id: saborId } });
   if (clienteId) await prisma.cliente.delete({ where: { id: clienteId } });
   if (otroClienteId) await prisma.cliente.delete({ where: { id: otroClienteId } });
+  await verifier?.close();
   await auxiliaryPrisma.$disconnect();
   await lockPrisma.$disconnect();
   await secondApp.close();

@@ -75,7 +75,8 @@ try {
   await expectReject(inventario.registrarConteo({ ubicacion: enProduccion, detalles: [{ saborId: inactivo.id, litros: '1' }] }, operador), /activos/, 'Conteo de sabor inactivo');
 
   // El saborizado suma lo obtenido y un reintento idempotente no duplica la entrada.
-  const lote = await yogurt.createLot({ fechaElaboracion: '2100-02-01', cubetas10L: 2, cubetas6L: 0, cubetas4L: 0, litrosReales: 20 });
+  const leche = await prisma.materiaPrima.create({ data: { nombre: `Leche verify-traspasos ${Date.now()}`, unidad: 'LITRO' } });
+  const lote = await yogurt.createLot({ fechaElaboracion: '2100-02-01', cubetas10L: 2, cubetas6L: 0, cubetas4L: 0, litrosReales: 20, lecheMateriaPrimaId: leche.id, litrosLeche: 24, natasKg: 1 });
   created.lotes.push(lote.id);
   const claveSolicitud = randomUUID();
   await yogurt.condition({ loteId: lote.id, saborId: fresa.id, claveSolicitud, litrosConsumidos: 10, litrosObtenidos: 9.5 }, operador);
@@ -231,7 +232,6 @@ try {
   await prisma.traspasoSucursal.deleteMany({ where: { id: { in: traspasoIds } } });
   await prisma.horarioTurnoSucursal.deleteMany({ where: { sucursalId: { in: created.sucursales } } });
   await prisma.acondicionamientoYogurtBase.deleteMany({ where: { loteId: { in: created.lotes } } });
-  await prisma.loteYogurtBase.deleteMany({ where: { id: { in: created.lotes } } });
   await prisma.sucursal.deleteMany({ where: { id: { in: created.sucursales } } });
   await prisma.sabor.deleteMany({ where: { id: { in: created.sabores } } });
   await prisma.usuarioInterno.deleteMany({ where: { id: { in: created.usuarios } } });

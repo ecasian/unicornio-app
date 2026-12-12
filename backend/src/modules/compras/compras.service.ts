@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, TipoDescuentoCompra, TipoMovimientoInsumo, UnidadCompra } from '@prisma/client';
+import { Prisma, TipoDescuentoCompra, TipoMovimientoInsumo, TipoMovimientoMateriaPrima, UnidadCompra } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { lockInsumos, saldosInsumos } from '../insumos/insumos.service.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { DIAS_AGRUPACION_DIARIA, DIAS_MAXIMOS_REPORTE, diasEntre, periodosDelRango } from '../reportes/reporte-ventas.service.js';
+import { aUnidadDeMateria, lockMateriasPrimas } from './materias-primas.ledger.js';
 import type { ActualizarMateriaPrimaDto, CrearMateriaPrimaDto, RegistrarCompraDto } from './dto.js';
 
 /** Una compra puede registrarse hasta este número de días después de hecha. */
@@ -69,7 +70,7 @@ export type CompraReporte = ReturnType<typeof filaCompra>;
 /**
  * Compras de materias primas e insumos, solo para administradores. Las compras no se modifican ni se
  * borran: se cancelan con motivo. La compra de un insumo suma sus piezas al inventario de insumos de
- * producción y su cancelación las regresa.
+ * producción y la de una materia prima suma al inventario de materias primas; su cancelación lo regresa.
  */
 @Injectable()
 export class ComprasService {
@@ -98,7 +99,12 @@ export class ComprasService {
   async actualizarMateria(id: number, data: ActualizarMateriaPrimaDto) {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        if (!(await tx.materiaPrima.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('La materia prima no existe');
+        const actual = await tx.materiaPrima.findUnique({ where: { id }, select: { unidad: true } });
+        if (!actual) throw new NotFoundException('La materia prima no existe');
+        // Su inventario se lleva en esa unidad: no cambia cuando ya tiene movimientos.
+        if (data.unidad !== undefined && data.unidad !== actual.unidad && (await tx.movimientoMateriaPrima.count({ where: { materiaPrimaId: id } }))) {
+          throw new ConflictException('La materia prima ya tiene inventario; su unidad no se puede cambiar');
+        }
         const materia = await tx.materiaPrima.update({
           where: { id }, select: selectMateria,
           data: {
@@ -153,6 +159,7 @@ export class ComprasService {
 
     return this.prisma.$transaction(async (tx) => {
       let nombreProducto: string;
+      let cantidadInventario: Prisma.Decimal | null = null;
       if (data.insumoId) {
         if (data.unidad !== UnidadCompra.PIEZA || !Number.isInteger(data.cantidad)) throw new BadRequestException('Los insumos se compran en piezas enteras');
         await lockInsumos(tx);
@@ -161,9 +168,11 @@ export class ComprasService {
         if (!(await tx.conteoInsumoProduccion.count())) throw new ConflictException('Primero registra el conteo inicial de insumos en Producción → Insumos');
         nombreProducto = insumo.nombre;
       } else {
-        const materia = await tx.materiaPrima.findUnique({ where: { id: data.materiaPrimaId }, select: { nombre: true, activo: true } });
+        await lockMateriasPrimas(tx);
+        const materia = await tx.materiaPrima.findUnique({ where: { id: data.materiaPrimaId }, select: { nombre: true, activo: true, unidad: true } });
         if (!materia?.activo) throw new BadRequestException('La materia prima no existe o está inactiva');
         nombreProducto = materia.nombre;
+        cantidadInventario = aUnidadDeMateria(data.cantidad, data.unidad, materia.unidad);
       }
       const compra = await tx.compra.create({
         select: selectCompra,
@@ -178,13 +187,20 @@ export class ComprasService {
         await tx.movimientoInsumoProduccion.create({
           data: { insumoId: data.insumoId, tipo: TipoMovimientoInsumo.COMPRA, piezas: data.cantidad, nota: `Compra a ${data.proveedor}`, compraId: compra.id, actorUsuarioId: actor.id },
         });
+      } else if (cantidadInventario?.gt(0)) {
+        await tx.movimientoMateriaPrima.create({
+          data: { materiaPrimaId: data.materiaPrimaId!, tipo: TipoMovimientoMateriaPrima.COMPRA, cantidad: cantidadInventario, nota: `Compra a ${data.proveedor}`, compraId: compra.id, actorUsuarioId: actor.id },
+        });
       }
       await recordMutationSucceededInTransaction(tx);
       return filaCompra(compra);
     });
   }
 
-  /** Cancela una compra con motivo. La de un insumo regresa sus piezas, si siguen en producción. */
+  /**
+   * Cancela una compra con motivo. La de un insumo regresa sus piezas, si siguen en producción; la de una materia
+   * prima resta lo que sumó (su saldo puede quedar negativo, como con el consumo).
+   */
   async cancelar(id: number, motivo: string, actor: AuthenticatedUser) {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -198,6 +214,13 @@ export class ComprasService {
           if (saldo < piezas) throw new ConflictException(`En producción quedan ${saldo} piezas de ${compra.nombreProducto} y la compra suma ${piezas}; no se puede cancelar sin dejar el inventario negativo`);
           await tx.movimientoInsumoProduccion.create({
             data: { insumoId: compra.insumoId, tipo: TipoMovimientoInsumo.CANCELACION_COMPRA, piezas: -piezas, nota: `Compra cancelada: ${motivo}`, compraId: compra.id, actorUsuarioId: actor.id },
+          });
+        }
+        await lockMateriasPrimas(tx);
+        const sumado = await tx.movimientoMateriaPrima.findFirst({ where: { compraId: compra.id, tipo: TipoMovimientoMateriaPrima.COMPRA }, select: { materiaPrimaId: true, cantidad: true } });
+        if (sumado) {
+          await tx.movimientoMateriaPrima.create({
+            data: { materiaPrimaId: sumado.materiaPrimaId, tipo: TipoMovimientoMateriaPrima.CANCELACION_COMPRA, cantidad: sumado.cantidad.neg(), nota: `Compra cancelada: ${motivo}`, compraId: compra.id, actorUsuarioId: actor.id },
           });
         }
         await tx.cancelacionCompra.create({ data: { compraId: compra.id, motivo, actorUsuarioId: actor.id } });

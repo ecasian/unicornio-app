@@ -54,7 +54,7 @@ export function MateriasPrimasPage() {
   return <section className="mx-auto max-w-5xl space-y-5">
     <header>
       <h1 className="text-2xl font-semibold">Materias primas</h1>
-      <p className="mt-1 text-slate-600">Lo que se compra para producir: leche, azúcar y cada fruta por separado (fresa, mango…). La unidad es la que se propone al registrar una compra; en cada compra se puede cambiar. Los insumos (envases, vasos…) se compran desde su propio catálogo.</p>
+      <p className="mt-1 text-slate-600">Lo que se compra para producir: leche, azúcar y cada fruta por separado (fresa, mango…). La unidad es en la que se lleva su inventario (una compra en gramos de algo que se lleva en kilos se convierte) y ya no cambia cuando tiene movimientos. Los insumos (envases, vasos…) tienen su propio catálogo.</p>
     </header>
     <form aria-label="Nueva materia prima" onSubmit={enviar} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end">
       <label className="grid min-w-0 gap-1 text-sm font-medium">Nombre<input aria-label="Nombre de la materia prima" value={nombre} onChange={(e) => setNombre(e.currentTarget.value)} placeholder="Fresa" className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3" /></label>

@@ -11,6 +11,8 @@ export const UNIDADES: { valor: UnidadCompra; nombre: string; corto: string }[] 
   { valor: 'LITRO', nombre: 'Litro', corto: 'L' },
 ];
 export const unidadCorta = (unidad: UnidadCompra) => UNIDADES.find((u) => u.valor === unidad)?.corto ?? unidad;
+/** Unidades en que se puede comprar una materia prima: kilos y gramos se convierten; litros y piezas no se mezclan. */
+export const unidadesCompatibles = (unidad: UnidadCompra): UnidadCompra[] => (unidad === 'KILO' || unidad === 'GRAMO' ? ['KILO', 'GRAMO'] : [unidad]);
 
 export type MateriaPrima = { id: number; nombre: string; unidad: UnidadCompra; activo: boolean; createdAt: string; updatedAt: string };
 
@@ -28,6 +30,14 @@ export type Compra = {
   descuento: string; total: string; registro: string; registradaAt: string;
   cancelacion: { motivo: string; actor: string; canceladaAt: string } | null;
 };
+
+export type InventarioMateriasPrimas = {
+  ultimoConteo: { id: number; fecha: string; actor: string } | null;
+  saldos: { materiaPrimaId: number; materiaPrima: string; unidad: UnidadCompra; activo: boolean; cantidad: number; negativo: boolean }[];
+  movimientos: { id: number; tipo: string; nombreTipo: string; materiaPrima: string; unidad: UnidadCompra; cantidad: number; nota: string | null; actor: string | null; fecha: string }[];
+};
+export type RenglonReceta = { materiaPrimaId: number; materiaPrima: string; unidad: UnidadCompra; cantidadPorLitro: number };
+export type RecetasSaborizado = { materias: { id: number; nombre: string; unidad: UnidadCompra }[]; sabores: { saborId: number; sabor: string; renglones: RenglonReceta[] }[] };
 
 export type FiltrosCompras = { desde: string; hasta: string; producto?: string; proveedor?: string; registroId?: number };
 
@@ -54,6 +64,10 @@ export const comprasApi = {
   materias: () => request<MateriaPrima[]>('/materias-primas'),
   crearMateria: (datos: { nombre: string; unidad: UnidadCompra }) => request<MateriaPrima>('/materias-primas', json('POST', datos)),
   actualizarMateria: (id: number, datos: { nombre?: string; unidad?: UnidadCompra; activo?: boolean }) => request<MateriaPrima>(`/materias-primas/${id}`, json('PATCH', datos)),
+  inventarioMaterias: () => request<InventarioMateriasPrimas>('/materias-primas/inventario'),
+  conteoMaterias: (detalles: { materiaPrimaId: number; cantidad: number }[], nota: string | null) => request<{ id: number }>('/materias-primas/conteos', json('POST', { detalles, nota })),
+  recetas: () => request<RecetasSaborizado>('/materias-primas/recetas'),
+  guardarReceta: (saborId: number, renglones: { materiaPrimaId: number; cantidadPorLitro: number }[]) => request<{ saborId: number }>(`/materias-primas/recetas/${saborId}`, json('PUT', { renglones })),
   opciones: () => request<OpcionesCompras>('/compras/opciones'),
   reporte: (f: FiltrosCompras) => request<ReporteCompras>(`/compras?${consultaCompras(f)}`),
   registrar: (datos: NuevaCompra) => request<Compra>('/compras', json('POST', datos)),

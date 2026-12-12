@@ -188,8 +188,8 @@ atendida parcialmente con nota) y avisos por mínimo de las sucursales.
 Los dueños autorizaron el registro de compras. Solo los administradores (`ADMIN_GENERAL`, permisos
 `compras:read` y `compras:manage`) registran compras y ven sus reportes
 (`/produccion/compras`, `/api/compras`). Catálogo `MateriaPrima` (leche, azúcar y cada fruta por
-tipo) con una unidad sugerida; no se borra: se desactiva (`/configuracion/materias-primas`). Unidades:
-kilo, gramo, pieza y litro.
+tipo) con la unidad en que se lleva su inventario (no cambia cuando ya tiene movimientos); no se borra: se
+desactiva (`/configuracion/materias-primas`). Unidades: kilo, gramo, pieza y litro.
 
 Cada `Compra` lleva fecha (hoy o hasta un año atrás), proveedor (texto libre con sugerencias de los ya
 usados), nota opcional, un producto (una materia prima o un insumo activo), cantidad, unidad y precio por
@@ -197,9 +197,22 @@ unidad; opcionalmente un descuento por porcentaje (hasta 100 %) o por monto (no 
 servidor calcula subtotal = cantidad × precio, descuento y total, en centavos. Las compras no se modifican
 ni se borran (trigger): se cancelan con motivo (`CancelacionCompra`).
 
-Todo lo que se compra se registra aquí. Un insumo se compra en piezas enteras y suma al inventario de
-insumos de producción (`COMPRA`); su cancelación las resta (`CANCELACION_COMPRA`) y se rechaza si
-dejaría el saldo negativo. Las materias primas no tienen inventario: su compra es solo el registro del gasto.
+Todo lo que se compra se registra aquí y suma a su inventario. Un insumo se compra en piezas enteras y suma
+al inventario de insumos de producción (`COMPRA`); su cancelación las resta (`CANCELACION_COMPRA`) y se
+rechaza si dejaría el saldo negativo. Una materia prima se compra en su unidad (kilos y gramos se convierten
+entre sí; litros y piezas no se mezclan) y suma al inventario de materias primas.
+
+Inventario de materias primas de producción (`/produccion/materias-primas`, `GET /api/materias-primas/inventario`):
+libro append-only `MovimientoMateriaPrima` (trigger; el saldo es la suma) que arranca en cero, sin conteo inicial
+obligatorio. Suma con cada compra (`COMPRA`; su cancelación la resta, `CANCELACION_COMPRA`), descuenta la leche de
+cada lote de YogurtBase (`LOTE_YOGURT_BASE`) y la receta de cada saborizado (`SABORIZADO`), y se ajusta con conteos
+físicos (`ConteoMateriaPrima`, `CONTEO` = contado − sistema). Se permite saldo negativo: el consumo nunca bloquea la
+producción. Cada lote de YogurtBase registra la leche usada (una materia prima en litros), los litros de YogurtBase y los
+kilos de natas obtenidos; `GET /api/yogurt-base/rendimiento` (permiso `produccion:read`) los suma por día de elaboración
+con el rendimiento (YogurtBase ÷ leche). El cucharón de yogurt de la producción anterior no se registra. Receta fija de
+saborizado por sabor (`RecetaSaborizado`, cantidad de cada materia prima por litro saborizado obtenido;
+`/configuracion/recetas-saborizado`). Ver el inventario requiere `compras:read`; conteos y recetas, `compras:manage`.
+Datos del proceso por lote (tiempos, temperaturas) quedan para más adelante.
 
 El reporte (periodo de hasta un año con los atajos del reporte de ventas, filtros por producto, proveedor
 y quién registró) muestra total gastado, descuentos, canceladas aparte, desglose por producto y unidad

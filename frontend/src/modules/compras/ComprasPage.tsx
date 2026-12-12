@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { PERIODOS, rangoDePeriodo, type Periodo } from '../reportes/periodos';
 import { vistaPrevia } from './montos';
-import { comprasApi, UNIDADES, unidadCorta, type Compra, type FiltrosCompras, type OpcionesCompras, type ProductoCompra, type TipoDescuento, type UnidadCompra } from '../../shared/api/compras';
+import { comprasApi, UNIDADES, unidadCorta, unidadesCompatibles, type Compra, type FiltrosCompras, type OpcionesCompras, type ProductoCompra, type TipoDescuento, type UnidadCompra } from '../../shared/api/compras';
 
 const pesos = (valor: string | number) => Number(valor).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 const cantidad = (valor: string) => Number(valor).toLocaleString('es-MX', { maximumFractionDigits: 3 });
@@ -68,7 +68,7 @@ function RegistrarCompra({ opciones }: { opciones: OpcionesCompras }) {
       ...(conDescuento ? { descuentoTipo: tipoDescuento, descuentoValor: Number(valorDescuento) } : {}),
     }),
     onSuccess: (compra) => {
-      setAviso(`Compra registrada: ${cantidad(compra.cantidad)} ${unidadCorta(compra.unidad)} de ${compra.producto} por ${pesos(compra.total)}${compra.tipo === 'INSUMO' ? '; se sumó al inventario de insumos' : ''}.`);
+      setAviso(`Compra registrada: ${cantidad(compra.cantidad)} ${unidadCorta(compra.unidad)} de ${compra.producto} por ${pesos(compra.total)}${compra.tipo === 'INSUMO' ? '; se sumó al inventario de insumos' : '; se sumó al inventario de materias primas'}.`);
       setClave(''); setCant(''); setPrecio(''); setConDescuento(false); setValorDescuento(''); setNota('');
       void client.invalidateQueries({ queryKey: ['compras'] });
       void client.invalidateQueries({ queryKey: ['inventario-insumos'] });
@@ -92,7 +92,7 @@ function RegistrarCompra({ opciones }: { opciones: OpcionesCompras }) {
       <label className="grid min-w-0 gap-1 text-sm font-medium">Cantidad<input aria-label="Cantidad" inputMode="decimal" value={cant} aria-invalid={cant !== '' && !cantidadOk} onChange={(e) => setCant(e.currentTarget.value.replace(',', '.'))} placeholder={esInsumo ? 'Piezas' : '0'} className={`${campo} aria-[invalid=true]:border-red-700`} /></label>
       <label className="grid min-w-0 gap-1 text-sm font-medium">Unidad
         <select aria-label="Unidad" value={unidad} disabled={esInsumo} onChange={(e) => setUnidad(e.currentTarget.value as UnidadCompra)} className={`${campo} disabled:bg-slate-100`}>
-          {UNIDADES.map((u) => <option key={u.valor} value={u.valor}>{u.nombre}</option>)}
+          {UNIDADES.filter((u) => !producto || unidadesCompatibles(producto.unidad).includes(u.valor)).map((u) => <option key={u.valor} value={u.valor}>{u.nombre}</option>)}
         </select>
       </label>
       <label className="grid min-w-0 gap-1 text-sm font-medium">Precio por unidad<input aria-label="Precio por unidad" inputMode="decimal" value={precio} aria-invalid={precio !== '' && !precioOk} onChange={(e) => setPrecio(e.currentTarget.value.replace(',', '.'))} placeholder="$ por unidad" className={`${campo} aria-[invalid=true]:border-red-700`} /></label>

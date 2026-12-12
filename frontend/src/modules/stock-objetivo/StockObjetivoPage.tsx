@@ -110,7 +110,7 @@ export function StockObjetivoPage() {
 
   return <section className="space-y-6">
         <div className="mx-auto max-w-5xl space-y-6 px-4 pt-8 sm:px-6">
-      <Link to="/admin/clientes" className="inline-flex min-h-11 items-center underline underline-offset-4">← Volver a Clientes</Link>
+      <Link to="/admin/clientes" className="inline-flex min-h-11 items-center underline underline-offset-4">← Volver a Tiendas Externas</Link>
       <h1 className="text-3xl font-bold">Configurar stock{cliente.data ? ` · ${cliente.data.nombre}` : ''}</h1>
       {feedback && <p role="status" className="rounded-xl bg-emerald-100 p-4 text-emerald-900">{feedback}</p>}
       {!Number.isInteger(clienteId) || clienteId <= 0 ? <p role="alert">Cliente inválido.</p> : failure ? <div role="alert" className="rounded-2xl bg-white p-5 text-red-800"><p>No se pudo cargar el stock: {failure.message}</p><button onClick={() => { void cliente.refetch(); void stock.refetch(); void sabores.refetch(); presentaciones.forEach((query) => { void query.refetch(); }); }} className="mt-3 min-h-11 rounded-full bg-fuchsia-700 px-5 text-white">Reintentar</button></div> : loading ? <p role="status">Cargando stock objetivo…</p> : !cliente.data?.activo ? <p className="rounded-2xl bg-white p-5 text-slate-800">El cliente está inactivo. Actívalo para configurar su stock.</p> : <>

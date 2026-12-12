@@ -46,7 +46,7 @@ export const navItems: NavItem[] = [
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Sabores', to: '/admin/sabores', permission: 'catalogo:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Productos y precios', to: '/admin/pos/productos', permission: 'pos:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Insumos', to: '/configuracion/insumos', permission: 'insumos:manage' },
-  { seccion: 'configuracion', grupo: 'Catálogos', label: 'Clientes', to: '/admin/clientes', permission: 'clientes:manage' },
+  { seccion: 'configuracion', grupo: 'Catálogos', label: 'Tiendas Externas', to: '/admin/clientes', permission: 'clientes:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Repartidores', to: '/admin/repartidores', permission: 'repartidores:manage' },
   { seccion: 'configuracion', grupo: 'Sucursales', label: 'Sucursales', to: '/configuracion/sucursales', permission: 'sucursales:manage' },
   { seccion: 'configuracion', grupo: 'Sucursales', label: 'Objetivos', to: '/sucursales/stock-objetivo', permission: 'sucursales:manage' },

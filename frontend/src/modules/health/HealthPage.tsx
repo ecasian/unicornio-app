@@ -12,7 +12,7 @@ export function HealthPage() {
   return (
     <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-4 p-8">
       <h1 className="text-3xl font-bold">Unicornio</h1>
-      <Link to="/admin/clientes" className="rounded-full bg-fuchsia-700 px-6 py-3 text-center font-semibold text-white">Administrador → Clientes</Link>
+      <Link to="/admin/clientes" className="rounded-full bg-fuchsia-700 px-6 py-3 text-center font-semibold text-white">Administrador → Tiendas Externas</Link>
       <Link to="/admin/repartidores" className="rounded-full border border-fuchsia-700 px-6 py-3 text-center font-semibold text-fuchsia-800">Administrador → Repartidores</Link>
       <Link to="/sucursales" className="rounded-full border border-fuchsia-700 px-6 py-3 text-center font-semibold text-fuchsia-800">Concentrado de sucursales</Link>
       <Link to="/produccion/abastecimiento-sucursales" className="rounded-full border border-fuchsia-700 px-6 py-3 text-center font-semibold text-fuchsia-800">Abastecimiento aprobado de sucursales</Link>

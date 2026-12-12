@@ -32,6 +32,7 @@ export const navItems: NavItem[] = [
   { seccion: 'produccion', label: 'YogurtBase', to: '/produccion/base', permission: 'produccion:read' },
   { seccion: 'produccion', label: 'Inventario', to: '/produccion/inventario', permission: 'inventario-produccion:read' },
   { seccion: 'produccion', label: 'Insumos', to: '/produccion/insumos', permission: 'insumos:read' },
+  { seccion: 'produccion', label: 'Compras', to: '/produccion/compras', permission: 'compras:read' },
   { seccion: 'produccion', label: 'Traspasos', to: '/produccion/traspasos', permission: 'traspasos:read' },
   // Sucursales: qué tienen → qué mandarles → cómo cerró la caja.
   { seccion: 'sucursales', label: 'Inventario en vivo', to: '/inventario-sucursales/vivo', permission: 'inventario-sucursales:read' },
@@ -46,6 +47,7 @@ export const navItems: NavItem[] = [
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Sabores', to: '/admin/sabores', permission: 'catalogo:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Productos y precios', to: '/admin/pos/productos', permission: 'pos:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Insumos', to: '/configuracion/insumos', permission: 'insumos:manage' },
+  { seccion: 'configuracion', grupo: 'Catálogos', label: 'Materias primas', to: '/configuracion/materias-primas', permission: 'compras:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Tiendas Externas', to: '/admin/clientes', permission: 'clientes:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Repartidores', to: '/admin/repartidores', permission: 'repartidores:manage' },
   { seccion: 'configuracion', grupo: 'Sucursales', label: 'Sucursales', to: '/configuracion/sucursales', permission: 'sucursales:manage' },

@@ -2,7 +2,7 @@ import { Body, Controller, Get, Module, Param, ParseIntPipe, Patch, Post, Put } 
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../autenticacion/auth.security.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
-import { ActualizarInsumoDto, CrearInsumoDto, RegistrarConteoInsumosDto, RegistrarEntradaInsumoDto, ReemplazarObjetivosInsumosDto } from './dto.js';
+import { ActualizarInsumoDto, CrearInsumoDto, RegistrarConteoInsumosDto, ReemplazarObjetivosInsumosDto } from './dto.js';
 import { InsumosService } from './insumos.service.js';
 
 @ApiTags('insumos')
@@ -25,10 +25,6 @@ export class InsumosController {
   @Get('inventario-insumos')
   @ApiOperation({ summary: 'Saldo de insumos en producción, avisos de mínimo y últimos movimientos' })
   inventario() { return this.insumos.inventario(); }
-
-  @Post('inventario-insumos/entradas')
-  @ApiOperation({ summary: 'Registrar una entrada del proveedor (presencia en producción, salvo ADMIN_GENERAL)' })
-  entrada(@Body() data: RegistrarEntradaInsumoDto, @CurrentUser() user: AuthenticatedUser) { return this.insumos.registrarEntrada(data, user); }
 
   @Post('inventario-insumos/conteos')
   @ApiOperation({ summary: 'Registrar un conteo físico de insumos (presencia en producción, salvo ADMIN_GENERAL)' })

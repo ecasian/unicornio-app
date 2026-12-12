@@ -39,7 +39,6 @@ beforeEach(() => {
     if (url.endsWith('/insumos/5')) return json({ ...envase, activo: false, updatedAt: 'b' });
     if (url.endsWith('/insumos')) return json([envase]);
     if (url.endsWith('/inventario-insumos/conteos')) return json({ id: 1 }, 201);
-    if (url.endsWith('/inventario-insumos/entradas')) return json({ saldo: 150 }, 201);
     if (url.endsWith('/inventario-insumos')) return json(inventario);
     return json({});
   })));
@@ -92,18 +91,13 @@ describe('Inventario de insumos de producción', () => {
     expect(body('POST', '/inventario-insumos/conteos')).toEqual({ detalles: [{ insumoId: 5, piezas: 90 }], ubicacion: UBICACION_PRUEBA });
   });
 
-  it('muestra el aviso de mínimo y suma paquetes y piezas sueltas en la entrada', async () => {
+  it('muestra el aviso de mínimo; las entradas se registran en Compras', async () => {
     inventario = { conteoInicialRegistrado: true, ultimoConteo: { id: 1, fecha: '2026-12-03T18:00:00Z', actor: 'Dueña' }, saldos: [saldo(90, true)], movimientos: [] };
-    await render(<InventarioInsumosPage />);
+    await render(<InventarioInsumosPage />, ['insumos:read', 'insumos:manage', 'compras:manage']);
     expect(container.textContent).toContain('Bajo el mínimo (100)');
     expect(container.textContent).toContain('3 paq.');
-    await act(async () => button('Registrar entrada').click());
-    await act(async () => escribir(field('Insumo de la entrada'), '5'));
-    await act(async () => { escribir(field('Paquetes'), '2'); escribir(field('Piezas sueltas'), '5'); escribir(field('Nota de la entrada'), 'Factura 123'); });
-    expect(button('Registrar 65 pzas')).toBeDefined();
-    await act(async () => button('Registrar 65 pzas').click()); await flush();
-    expect(body('POST', '/inventario-insumos/entradas')).toEqual({ insumoId: 5, piezas: 65, nota: 'Factura 123' });
-    expect(container.textContent).toContain('Ahora hay 150');
+    expect(button('Registrar entrada')).toBeUndefined();
+    expect(container.querySelector('a[href="/produccion/compras"]')?.textContent).toBe('Registrar compra');
   });
 
   it('solo consulta sin permiso de administrar', async () => {

@@ -27,6 +27,8 @@ import { CortesPosPage } from '../modules/pos/CortesPosPage';
 import { ReporteVentasPage } from '../modules/reportes/ReporteVentasPage';
 import { InsumosCatalogoPage } from '../modules/insumos/InsumosCatalogoPage';
 import { InventarioInsumosPage } from '../modules/insumos/InventarioInsumosPage';
+import { ComprasPage } from '../modules/compras/ComprasPage';
+import { MateriasPrimasPage } from '../modules/compras/MateriasPrimasPage';
 import { ProductosPosPage } from '../modules/pos/ProductosPosPage';
 import { TerminalesPosPage } from '../modules/pos/TerminalesPosPage';
 
@@ -52,6 +54,8 @@ export function AppRouter() {
       <Route path="/sucursales/reporte-ventas" element={<ReporteVentasPage />} />
       <Route path="/produccion/insumos" element={<InventarioInsumosPage />} />
       <Route path="/configuracion/insumos" element={<InsumosCatalogoPage />} />
+      <Route path="/produccion/compras" element={<ComprasPage />} />
+      <Route path="/configuracion/materias-primas" element={<MateriasPrimasPage />} />
       <Route path="/configuracion" element={<ConfiguracionPage />} />
       <Route path="/configuracion/sucursales" element={<SucursalesCatalogoPage />} />
       {/* El Concentrado de necesidades se retiró; su catálogo de sucursales vive en Configuración. */}

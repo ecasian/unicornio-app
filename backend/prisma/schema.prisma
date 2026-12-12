@@ -41,6 +41,8 @@ model UsuarioInterno {
   conteosInsumosSucursal       ConteoInsumoSucursal[]
   conteosInsumos               ConteoInsumoProduccion[]
   movimientosInsumos           MovimientoInsumoProduccion[]
+  compras                      Compra[]
+  cancelacionesCompra          CancelacionCompra[]
   nombre                       String
   username                     String                           @unique @db.VarChar(40)
   email                        String?                          @unique
@@ -1198,6 +1200,7 @@ model Insumo {
   conteos             DetalleConteoInsumoProduccion[]
   movimientos         MovimientoInsumoProduccion[]
   objetivos           StockObjetivoInsumoSucursal[]
+  compras             Compra[]
 }
 
 /// Conteo físico de insumos en producción; el primero es el inventario inicial.
@@ -1229,6 +1232,8 @@ enum TipoMovimientoInsumo {
   TRASPASO_SALIDA
   AJUSTE_TRASPASO
   CANCELACION_TRASPASO
+  COMPRA
+  CANCELACION_COMPRA
 }
 
 /// Libro append-only del inventario de insumos de producción en piezas; el saldo es la suma.
@@ -1240,6 +1245,7 @@ model MovimientoInsumoProduccion {
   nota           String?
   conteoId       Int?
   traspasoId     Int?
+  compraId       Int?
   actorUsuarioId Int
   distanciaM     Int?
   precisionM     Int?
@@ -1247,9 +1253,11 @@ model MovimientoInsumoProduccion {
   insumo         Insumo                  @relation(fields: [insumoId], references: [id], onDelete: Restrict)
   conteo         ConteoInsumoProduccion? @relation(fields: [conteoId], references: [id], onDelete: Restrict)
   traspaso       TraspasoSucursal?       @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
+  compra         Compra?                 @relation(fields: [compraId], references: [id], onDelete: Restrict)
   actor          UsuarioInterno          @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
 
   @@index([insumoId, createdAt])
+  @@index([compraId])
 }
 
 /// Mínimo y máximo de piezas de un insumo en una sucursal.
@@ -1379,4 +1387,75 @@ model DetalleEntregaVisita {
   presentacion   Presentacion  @relation(fields: [presentacionId], references: [id], onDelete: Restrict)
 
   @@id([entregaId, saborId, presentacionId])
+}
+
+// ---- Compras -------------------------------------------------------------------------------
+
+enum UnidadCompra {
+  KILO
+  GRAMO
+  PIEZA
+  LITRO
+}
+
+enum TipoDescuentoCompra {
+  PORCENTAJE
+  MONTO
+}
+
+/// Materia prima que se compra (leche, azúcar, fresa…). No se borra: se desactiva.
+model MateriaPrima {
+  id        Int          @id @default(autoincrement())
+  nombre    String       @unique
+  /// Unidad que se propone al registrar una compra; se puede cambiar en cada compra.
+  unidad    UnidadCompra
+  activo    Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  compras   Compra[]
+}
+
+/// Compra registrada por un administrador; append-only. Lleva una materia prima o un insumo (exactamente uno).
+/// La de un insumo suma sus piezas al inventario de insumos de producción.
+model Compra {
+  id                Int                          @id @default(autoincrement())
+  /// Día de la compra (puede registrarse después).
+  fecha             DateTime                     @db.Date
+  proveedor         String
+  nota              String?
+  materiaPrimaId    Int?
+  insumoId          Int?
+  /// Nombre del producto congelado al registrar.
+  nombreProducto    String
+  cantidad          Decimal                      @db.Decimal(12, 3)
+  unidad            UnidadCompra
+  precioUnitario    Decimal                      @db.Decimal(12, 4)
+  subtotal          Decimal                      @db.Decimal(12, 2)
+  descuentoTipo     TipoDescuentoCompra?
+  /// Porcentaje (0–100) o monto en pesos, según descuentoTipo.
+  descuentoValor    Decimal?                     @db.Decimal(12, 2)
+  descuento         Decimal                      @default(0) @db.Decimal(12, 2)
+  total             Decimal                      @db.Decimal(12, 2)
+  actorUsuarioId    Int
+  createdAt         DateTime                     @default(now())
+  materiaPrima      MateriaPrima?                @relation(fields: [materiaPrimaId], references: [id], onDelete: Restrict)
+  insumo            Insumo?                      @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+  actor             UsuarioInterno               @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
+  cancelacion       CancelacionCompra?
+  movimientosInsumo MovimientoInsumoProduccion[]
+
+  @@index([fecha])
+  @@index([materiaPrimaId, fecha])
+  @@index([insumoId, fecha])
+}
+
+/// Cancelación de una compra con motivo; la compra no se modifica ni se borra.
+model CancelacionCompra {
+  id             Int            @id @default(autoincrement())
+  compraId       Int            @unique
+  motivo         String
+  actorUsuarioId Int
+  createdAt      DateTime       @default(now())
+  compra         Compra         @relation(fields: [compraId], references: [id], onDelete: Restrict)
+  actor          UsuarioInterno @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
 }

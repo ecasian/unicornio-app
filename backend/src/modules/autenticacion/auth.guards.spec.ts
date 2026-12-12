@@ -28,7 +28,15 @@ describe('permission matrix', () => {
     ['GET', '/api/inventario-insumos', 'insumos:read'],
     ['POST', '/api/insumos', 'insumos:manage'],
     ['PATCH', '/api/insumos/4', 'insumos:manage'],
-    ['POST', '/api/inventario-insumos/entradas', 'insumos:manage'],
+    ['GET', '/api/materias-primas', 'compras:manage'],
+    ['POST', '/api/materias-primas', 'compras:manage'],
+    ['PATCH', '/api/materias-primas/3', 'compras:manage'],
+    ['GET', '/api/compras', 'compras:read'],
+    ['GET', '/api/compras/opciones', 'compras:read'],
+    ['GET', '/api/compras/excel', 'compras:read'],
+    ['GET', '/api/compras/pdf', 'compras:read'],
+    ['POST', '/api/compras', 'compras:manage'],
+    ['POST', '/api/compras/12/cancelacion', 'compras:manage'],
     ['POST', '/api/inventario-insumos/conteos', 'insumos:manage'],
     ['GET', '/api/sucursales/2/insumos-objetivo', 'sucursales:read'],
     ['PUT', '/api/sucursales/2/insumos-objetivo', 'sucursales:manage'],
@@ -116,6 +124,9 @@ describe('permission matrix', () => {
 
   it('denies unknown routes and permissions absent from the authenticated user', async () => {
     expect(resolveRequiredPermission('DELETE', '/api/unmapped')).toBeUndefined();
+    // La entrada del proveedor se retiró: las entradas de insumos llegan por Compras.
+    expect(resolveRequiredPermission('POST', '/api/inventario-insumos/entradas')).toBeUndefined();
+    expect(resolveRequiredPermission('DELETE', '/api/compras/12')).toBeUndefined();
     // Las rutas de la terminal no tienen permiso por cookie: solo las abre PosTerminalGuard.
     expect(resolveRequiredPermission('GET', '/api/pos/terminal/catalogo')).toBeUndefined();
     expect(resolveRequiredPermission('POST', '/api/pos/terminal/sesiones')).toBeUndefined();

@@ -100,6 +100,7 @@ describe('permission matrix', () => {
     ['POST', '/api/propuestas-abastecimiento/4/recalcular', 'abastecimiento:manage'],
     ['POST', '/api/propuestas-abastecimiento/4/confirmacion', 'abastecimiento:manage'],
     ['GET', '/api/abastecimiento-sucursales/resumen', 'abastecimiento:read'],
+    ['GET', '/api/propuestas-abastecimiento/aprobada', 'traspasos:manage'],
     ['GET', '/api/inventario-produccion', 'inventario-produccion:read'],
     ['POST', '/api/inventario-produccion/conteos', 'inventario-produccion:manage'],
     ['GET', '/api/traspasos', 'traspasos:read'],

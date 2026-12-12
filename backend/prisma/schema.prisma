@@ -344,6 +344,7 @@ model PropuestaAbastecimiento {
   sucursal           Sucursal                         @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   fuenteReporte      ReporteInventarioSucursal?       @relation(fields: [fuenteReporteId], references: [id], onDelete: Restrict)
   detalles           DetallePropuestaAbastecimiento[]
+  insumos            DetallePropuestaInsumo[]
 
   @@unique([sucursalId, fecha, version])
   @@index([sucursalId, fecha, estado, version])
@@ -355,8 +356,12 @@ model DetallePropuestaAbastecimiento {
   estadoReferencia      EstadoReferenciaAbastecimiento
   objetivoLitros        Decimal?                       @db.Decimal(14, 3)
   objetivoActualizadoAt DateTime?
+  /// Mínimo vigente al calcular (nulo = sin mínimo: todo lo que falta para el máximo se sugiere).
+  minimoLitros          Decimal?                       @db.Decimal(14, 3)
   existenciaLitros      Decimal?                       @db.Decimal(14, 3)
+  /// Lo que falta para el máximo. Si la existencia está arriba del mínimo es opcional y la decisión arranca en cero.
   sugerenciaLitros      Decimal?                       @db.Decimal(14, 3)
+  opcional              Boolean                        @default(false)
   decisionLitros        Decimal?                       @db.Decimal(14, 3)
   propuesta             PropuestaAbastecimiento        @relation(fields: [propuestaId], references: [id], onDelete: Restrict)
   sabor                 Sabor                          @relation(fields: [saborId], references: [id], onDelete: Restrict)
@@ -1211,6 +1216,7 @@ model Insumo {
   movimientos         MovimientoInsumoProduccion[]
   objetivos           StockObjetivoInsumoSucursal[]
   compras             Compra[]
+  detallesPropuesta   DetallePropuestaInsumo[]
 }
 
 /// Conteo físico de insumos en producción; el primero es el inventario inicial.
@@ -1271,6 +1277,27 @@ model MovimientoInsumoProduccion {
 }
 
 /// Mínimo y máximo de piezas de un insumo en una sucursal.
+/// Insumos de una propuesta de abastecimiento (fase B3): mínimo y máximo de la sucursal contra su conteo de insumos
+/// del mismo cierre de turno. La sugerencia es lo que falta para el máximo en paquetes completos; arriba del mínimo es opcional.
+model DetallePropuestaInsumo {
+  propuestaId           Int
+  insumoId              Int
+  estadoReferencia      EstadoReferenciaAbastecimiento
+  minimo                Int
+  maximo                Int
+  objetivoActualizadoAt DateTime
+  piezasPorPaquete      Int?
+  existenciaPiezas      Int?
+  sugerenciaPiezas      Int?
+  opcional              Boolean                        @default(false)
+  decisionPiezas        Int?
+  propuesta             PropuestaAbastecimiento        @relation(fields: [propuestaId], references: [id], onDelete: Restrict)
+  insumo                Insumo                         @relation(fields: [insumoId], references: [id], onDelete: Restrict)
+
+  @@id([propuestaId, insumoId])
+  @@index([insumoId])
+}
+
 model StockObjetivoInsumoSucursal {
   sucursalId Int
   insumoId   Int

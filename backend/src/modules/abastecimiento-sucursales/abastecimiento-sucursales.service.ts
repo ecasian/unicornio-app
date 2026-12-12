@@ -10,6 +10,7 @@ const proposalInclude = {
     include: { sabor: { select: { id: true, nombre: true, activo: true } } },
     orderBy: [{ saborId: 'asc' as const }],
   },
+  insumos: { include: { insumo: { select: { id: true, nombre: true, activo: true } } }, orderBy: [{ insumoId: 'asc' as const }] },
 } satisfies Prisma.PropuestaAbastecimientoInclude;
 
 type Proposal = Prisma.PropuestaAbastecimientoGetPayload<{ include: typeof proposalInclude }>;
@@ -52,6 +53,7 @@ export class AbastecimientoSucursalesService {
       const proposalByBranch = new Map(proposals.map((proposal) => [proposal.sucursalId, proposal]));
       const sources = await loadPropuestaSources(tx, branches.map(({ id }) => id), window.fecha);
       const consolidated = new Map<number, { saborId: number; sabor: string; saborActivo: boolean; litrosDecididos: Prisma.Decimal }>();
+      const consolidatedInsumos = new Map<number, { insumoId: number; insumo: string; piezasDecididas: number }>();
       const alerts: Array<{ tipo: 'BORRADOR' | 'OBSOLESCENCIA'; sucursalId: number; sucursal: string; propuestaId: number; version: number; mensaje: string }> = [];
 
       const sucursales = branches.map((branch) => {
@@ -59,7 +61,7 @@ export class AbastecimientoSucursalesService {
         if (!proposal) return {
           sucursalId: branch.id, sucursal: branch.nombre, sucursalActiva: branch.activo,
           estado: 'SIN_PROPUESTA' as const, version: null, propuestaId: null, confirmadoAt: null,
-          detalle: [],
+          detalle: [], insumos: [],
         };
 
         const source = sources.get(branch.id)!;
@@ -92,10 +94,19 @@ export class AbastecimientoSucursalesService {
             litrosDecididos: decision?.toString() ?? null,
           };
         });
+        const insumos = proposal.insumos.map((item) => {
+          const piezas = approved ? item.decisionPiezas : null;
+          if (approved && piezas) {
+            const aggregate = consolidatedInsumos.get(item.insumoId);
+            if (aggregate) aggregate.piezasDecididas += piezas;
+            else consolidatedInsumos.set(item.insumoId, { insumoId: item.insumoId, insumo: item.insumo.nombre, piezasDecididas: piezas });
+          }
+          return { insumoId: item.insumoId, insumo: item.insumo.nombre, insumoActivo: item.insumo.activo, piezasDecididas: piezas };
+        });
         return {
           sucursalId: branch.id, sucursal: branch.nombre, sucursalActiva: branch.activo,
           estado: status, version: proposal.version, propuestaId: proposal.id,
-          confirmadoAt: proposal.confirmadaAt, detalle,
+          confirmadoAt: proposal.confirmadaAt, detalle, insumos,
         };
       });
 
@@ -114,6 +125,7 @@ export class AbastecimientoSucursalesService {
         timezone: window.timezone,
         sucursales,
         consolidadoPorSabor,
+        consolidadoInsumos: [...consolidatedInsumos.values()].sort((a, b) => a.insumo.localeCompare(b.insumo, 'es')),
         totalLitrosAprobados: total.toString(),
         conteos,
         alertas: alerts,

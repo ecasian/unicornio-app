@@ -34,9 +34,9 @@ beforeEach(() => {
   calls = [];
   created = false;
   proposal = { id: 8, sucursalId: 1, sucursal: { id: 1, nombre: 'Centro', activo: true }, fecha: '2026-11-09', timezone: 'America/Mexico_City', version: 1, estado: 'BORRADOR', obsoleta: false, fuente: { reporteId: 7, fecha: '2026-11-08', turno: 'VESPERTINO', confirmadoAt: '' }, creadaAt: '', confirmadaAt: null, detalles: [
-    { saborId: 10, sabor: 'Fresa', saborActivo: true, estadoReferencia: 'DISPONIBLE', objetivoLitros: '10', objetivoActualizadoAt: '', existenciaLitros: '6.5', sugerenciaLitros: '3.5', decisionLitros: '3.5' },
-    { saborId: 20, sabor: 'Natural', saborActivo: true, estadoReferencia: 'SIN_DATOS', objetivoLitros: null, objetivoActualizadoAt: null, existenciaLitros: '0', sugerenciaLitros: null, decisionLitros: null },
-  ] };
+    { saborId: 10, sabor: 'Fresa', saborActivo: true, estadoReferencia: 'DISPONIBLE', objetivoLitros: '10', objetivoActualizadoAt: '', minimoLitros: null, existenciaLitros: '6.5', sugerenciaLitros: '3.5', opcional: false, decisionLitros: '3.5' },
+    { saborId: 20, sabor: 'Natural', saborActivo: true, estadoReferencia: 'SIN_DATOS', objetivoLitros: null, objetivoActualizadoAt: null, minimoLitros: null, existenciaLitros: '0', sugerenciaLitros: null, opcional: false, decisionLitros: null },
+  ], insumos: [] };
   vi.stubGlobal('confirm', vi.fn(() => false));
   vi.stubGlobal('fetch', withCsrfMock(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });
@@ -44,8 +44,8 @@ beforeEach(() => {
     if (url.includes('/propuestas-abastecimiento?')) return json({ timezone: 'America/Mexico_City', propuestas: created ? [proposal] : [] });
     if (url.endsWith('/propuestas-abastecimiento') && init?.method === 'POST') { created = true; return json(proposal, 201); }
     if (url.endsWith('/decisiones') && init?.method === 'PUT') {
-      const body = JSON.parse(String(init.body)) as { decisiones: { saborId: number; decisionLitros: string | null }[] };
-      proposal = { ...proposal, detalles: proposal.detalles.map((item) => ({ ...item, decisionLitros: body.decisiones.find((decision) => decision.saborId === item.saborId)?.decisionLitros ?? item.decisionLitros })) };
+      const body = JSON.parse(String(init.body)) as { decisiones: { saborId: number; decisionLitros: string | null }[]; insumos: { insumoId: number; decisionPiezas: number | null }[] };
+      proposal = { ...proposal, detalles: proposal.detalles.map((item) => ({ ...item, decisionLitros: body.decisiones.find((decision) => decision.saborId === item.saborId)?.decisionLitros ?? item.decisionLitros })), insumos: proposal.insumos.map((item) => ({ ...item, decisionPiezas: body.insumos.find((d) => d.insumoId === item.insumoId)?.decisionPiezas ?? item.decisionPiezas })) };
       return json(proposal);
     }
     if (url.endsWith('/confirmacion') && init?.method === 'POST') { proposal = { ...proposal, estado: 'CONFIRMADA', confirmadaAt: '2026-11-09T16:00:00.000Z' }; return json(proposal, 201); }
@@ -99,6 +99,31 @@ describe('Propuesta diaria UX', () => {
     expect(container.querySelector('a[href="/produccion/abastecimiento-sucursales?fecha=2026-11-09"]')?.textContent).toContain('Ver abastecimiento aprobado de esta fecha');
     expect(container.querySelector('a[href="/"]')?.textContent).toContain('Volver al inicio');
     expect(calls.some((call) => /pedidos|inventario-sucursales|concentrado/.test(call.url))).toBe(false);
+  });
+
+  it('fase B3: mínimo y opcionales en yogurt e insumos; exige decidir los insumos sin conteo', async () => {
+    proposal = { ...proposal, detalles: [
+      { ...proposal.detalles[0], minimoLitros: '4', existenciaLitros: '6.5', sugerenciaLitros: '3.5', opcional: true, decisionLitros: '0' },
+    ], insumos: [
+      { insumoId: 5, insumo: 'Envase de litro', insumoActivo: true, estadoReferencia: 'DISPONIBLE', minimo: 50, maximo: 150, piezasPorPaquete: 30, existenciaPiezas: 40, sugerenciaPiezas: 120, opcional: false, decisionPiezas: 120 },
+      { insumoId: 6, insumo: 'Cuchara', insumoActivo: true, estadoReferencia: 'SIN_DATOS', minimo: 10, maximo: 30, piezasPorPaquete: null, existenciaPiezas: null, sugerenciaPiezas: null, opcional: false, decisionPiezas: null },
+    ] };
+    await renderProposal();
+    await act(async () => setValue(container.querySelector('input[type="date"]') as HTMLInputElement, '2026-11-09')); await flush();
+    await act(async () => setValue(container.querySelector('select') as HTMLSelectElement, '1'));
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Crear / nueva versión'))!.click()); await flush(); await flush();
+    expect(container.textContent).toContain('4 L · 10 L');
+    expect(container.textContent).toContain('Opcional');
+    expect(container.textContent).toContain('Paquete de 30');
+    expect(container.textContent).toContain('120 pzas');
+    expect(container.textContent).toContain('Sin conteo');
+    const confirmar = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Confirmar propuesta')!;
+    expect(confirmar().disabled).toBe(true);
+    await act(async () => setValue(container.querySelector('input[aria-label="Piezas decididas de Cuchara"]') as HTMLInputElement, '0'));
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Guardar borrador')!.click()); await flush(); await flush();
+    const put = calls.find((call) => call.url.endsWith('/decisiones') && call.init?.method === 'PUT');
+    expect(JSON.parse(String(put?.init?.body)).insumos).toEqual([{ insumoId: 5, decisionPiezas: 120 }, { insumoId: 6, decisionPiezas: 0 }]);
+    expect(confirmar().disabled).toBe(false);
   });
 
   it('shows loading and API error states', async () => {

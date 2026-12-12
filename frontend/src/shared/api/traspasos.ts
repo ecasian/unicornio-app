@@ -62,7 +62,7 @@ export const inventarioProduccionApi = {
 
 export const traspasosApi = {
   list: (estado?: EstadoTraspaso) => request<Traspaso[]>(`/traspasos${estado ? `?estado=${estado}` : ''}`),
-  enviar: (data: { sucursalId: number; detalles: { saborId: number; formato: FormatoTraspaso; cantidad: number }[]; insumos?: { insumoId: number; piezas: number }[]; pedidoIds?: number[]; nota?: string; ubicacion?: Ubicacion }) => request<Traspaso>('/traspasos', json('POST', data)),
+  enviar: (data: { sucursalId: number; detalles: { saborId: number; formato: FormatoTraspaso; cantidad: number }[]; insumos?: { insumoId: number; piezas: number }[]; pedidoIds?: number[]; requisicionIds?: number[]; nota?: string; ubicacion?: Ubicacion }) => request<Traspaso>('/traspasos', json('POST', data)),
   resolver: (id: number, data: { resolucion: ResolucionTraspaso; nota: string }) => request<Traspaso>(`/traspasos/${id}/resolucion`, json('POST', data)),
   cancelar: (id: number, motivo: string) => request<Traspaso>(`/traspasos/${id}/cancelacion`, json('POST', { motivo })),
 };

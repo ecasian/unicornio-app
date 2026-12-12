@@ -116,6 +116,8 @@ describe('rutas autenticadas', () => {
       { tipo: 'TRASPASOS_CON_DIFERENCIA', cantidad: 1 },
       { tipo: 'PROPUESTAS_EN_BORRADOR', cantidad: 1, fecha: '2026-12-01' },
       { tipo: 'CORTES_CON_DIFERENCIA', cantidad: 2, fecha: '2026-11-29' },
+      { tipo: 'REQUISICIONES_ABIERTAS', cantidad: 2 },
+      { tipo: 'SUCURSALES_EN_MINIMO', cantidad: 1 },
     ] });
     await renderRoute('/');
     expect(container.textContent).toContain('Hola, Fer');
@@ -125,6 +127,8 @@ describe('rutas autenticadas', () => {
       ['1 traspaso con diferencia por resolverResolver →', '/produccion/traspasos'],
       ['1 propuesta de abastecimiento en borradorAbrir →', '/sucursales/propuesta-abastecimiento?fecha=2026-12-01'],
       ['2 cortes de ayer con diferenciaVer cortes →', '/admin/pos/cortes?fecha=2026-11-29'],
+      ['2 requisiciones de sucursal por atenderAtender →', '/produccion/traspasos'],
+      ['1 sucursal con yogurt o insumos en el mínimoVer inventario →', '/inventario-sucursales/vivo'],
     ]);
     expect(container.querySelector('nav[aria-label="Secciones"] a[href="/"]')?.getAttribute('aria-current')).toBe('page');
   });

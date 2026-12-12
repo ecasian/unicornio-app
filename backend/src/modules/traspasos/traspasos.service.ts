@@ -10,6 +10,7 @@ import { lockInsumos, saldosInsumos } from '../insumos/insumos.service.js';
 import { registrarTraspasoRecibidoInsumos } from '../insumos/insumos-sucursal.ledger.js';
 import { verificarPresencia } from '../presencia/presencia.js';
 import { DEFAULT_BUSINESS_TIMEZONE, businessCalendarDaysBetween, resolveBusinessDate } from '../produccion/business-date.js';
+import { marcarRequisicionesAtendidas, reabrirRequisicionesDeTraspaso, validarRequisicionesDeTraspaso } from '../requisiciones/requisiciones.service.js';
 import { CancelarTraspasoDto, EnviarTraspasoDto, RecibirTraspasoDto, ResolverTraspasoDto, TraspasosQueryDto } from './dto.js';
 
 const persona = { select: { id: true, nombre: true } } as const;
@@ -25,6 +26,7 @@ const traspasoInclude = {
   },
   detalles: { include: { sabor: { select: { id: true, nombre: true } } }, orderBy: [{ saborId: 'asc' as const }, { formato: 'asc' as const }] },
   insumos: { include: { insumo: { select: { id: true, nombre: true } } }, orderBy: { insumoId: 'asc' as const } },
+  requisiciones: { select: { id: true, estado: true, notaAtencion: true }, orderBy: { id: 'asc' as const } },
 } satisfies Prisma.TraspasoSucursalInclude;
 type TraspasoCompleto = Prisma.TraspasoSucursalGetPayload<{ include: typeof traspasoInclude }>;
 
@@ -113,9 +115,11 @@ export class TraspasosService {
     const claves = data.detalles.map(({ saborId, formato }) => clave(saborId, formato));
     if (new Set(claves).size !== claves.length) throw new BadRequestException('No repitas el mismo sabor y formato en el traspaso');
     const pedidoIds = [...new Set(data.pedidoIds ?? [])];
+    const requisicionIds = [...new Set(data.requisicionIds ?? [])];
     const insumos = data.insumos ?? [];
     const insumoIds = insumos.map(({ insumoId }) => insumoId);
     if (new Set(insumoIds).size !== insumoIds.length) throw new BadRequestException('No repitas insumos en el traspaso');
+    if (requisicionIds.length && !data.detalles.length && !insumos.length) throw new BadRequestException('Agrega lo que surtes de las requisiciones (yogurt o insumos)');
     if (!data.detalles.length && !pedidoIds.length && !insumos.length) throw new BadRequestException('Agrega al menos un sabor, un insumo o un pedido al traspaso');
     const saborIds = [...new Set(data.detalles.map(({ saborId }) => saborId))];
     return this.prisma.$transaction(async (tx) => {
@@ -157,6 +161,9 @@ export class TraspasosService {
         const validos = await tx.pedidoAnticipado.count({ where: { id: { in: pedidoIds }, sucursalId: data.sucursalId, estado: 'CONFIRMADO' } });
         if (validos !== pedidoIds.length) throw new ConflictException('Solo se envían pedidos confirmados de la sucursal destino; actualiza la lista');
       }
+      const requisicionesParcial = (await validarRequisicionesDeTraspaso(
+        tx, requisicionIds, data.sucursalId, litrosPorSabor, new Map(insumos.map((i) => [i.insumoId, i.piezas])), notaLimpia(data.nota),
+      )).parcial;
       const traspaso = await tx.traspasoSucursal.create({ data: {
         sucursalId: data.sucursalId, enviadoPorId: actor.id, notaEnvio: notaLimpia(data.nota),
         envioDistanciaM: presencia?.distanciaM, envioPrecisionM: presencia?.precisionM,
@@ -174,6 +181,7 @@ export class TraspasosService {
         })) });
       }
       if (pedidoIds.length) await tx.pedidoAnticipado.updateMany({ where: { id: { in: pedidoIds } }, data: { estado: 'EN_CAMINO', traspasoId: traspaso.id } });
+      await marcarRequisicionesAtendidas(tx, requisicionIds, traspaso.id, requisicionesParcial, notaLimpia(data.nota));
       const result = this.serialize(await tx.traspasoSucursal.findUniqueOrThrow({ where: { id: traspaso.id }, include: traspasoInclude }));
       await recordMutationSucceededInTransaction(tx);
       return result;
@@ -311,6 +319,7 @@ export class TraspasosService {
       }
       // Los pedidos del traspaso cancelado regresan a confirmados para enviarse en otro.
       await tx.pedidoAnticipado.updateMany({ where: { traspasoId: id, estado: 'EN_CAMINO' }, data: { estado: 'CONFIRMADO', traspasoId: null } });
+      await reabrirRequisicionesDeTraspaso(tx, id);
       await tx.traspasoSucursal.update({ where: { id }, data: {
         estado: EstadoTraspaso.CANCELADO, canceladoPorId: actor.id, canceladoAt: new Date(), motivoCancelacion: motivo,
       } });
@@ -356,6 +365,7 @@ export class TraspasosService {
       insumos: traspaso.insumos.map((linea) => ({
         insumoId: linea.insumoId, insumo: linea.insumo.nombre, piezasEnviadas: linea.piezasEnviadas, piezasRecibidas: linea.piezasRecibidas,
       })),
+      requisiciones: traspaso.requisiciones,
     };
   }
 }

@@ -121,6 +121,8 @@ const rules: PermissionRule[] = [
   { method: 'GET', path: /^\/api\/abastecimiento-sucursales\/resumen$/, permission: 'abastecimiento:read' },
   { method: 'GET', path: /^\/api\/inventario-produccion$/, permission: 'inventario-produccion:read' },
   { method: 'GET', path: /^\/api\/(insumos|inventario-insumos)$/, permission: 'insumos:read' },
+  { method: 'GET', path: /^\/api\/requisiciones$/, permission: 'requisiciones:read' },
+  { method: 'POST', path: /^\/api\/requisiciones\/\d+\/cancelacion$/, permission: 'requisiciones:cancel' },
   { method: 'POST', path: /^\/api\/insumos$/, permission: 'insumos:manage' },
   { method: 'PATCH', path: /^\/api\/insumos\/\d+$/, permission: 'insumos:manage' },
   { method: 'POST', path: /^\/api\/inventario-insumos\/conteos$/, permission: 'insumos:manage' },

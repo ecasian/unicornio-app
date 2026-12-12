@@ -42,9 +42,10 @@ export function InventarioVivoPage() {
         className={`rounded-xl border-2 bg-white p-4 text-left shadow-sm ${sucursal.id === sucursalId ? 'border-emerald-700' : 'border-transparent'}`}>
         <span className="block font-bold">{sucursal.nombre}</span>
         {sucursal.iniciado
-          ? <span className="mt-1 block text-sm text-slate-600">{sucursal.totalLitros} L en total{sucursal.negativos ? '' : ' · sin alertas'}</span>
+          ? <span className="mt-1 block text-sm text-slate-600">{sucursal.totalLitros} L en total{sucursal.negativos || sucursal.enMinimo ? '' : ' · sin alertas'}</span>
           : <span className="mt-1 block text-sm text-amber-800">Arranca con su primer cierre por turno</span>}
         {sucursal.negativos > 0 && <span className="mt-2 inline-block rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-900">{sucursal.negativos} {sucursal.negativos === 1 ? 'sabor' : 'sabores'} en negativo</span>}
+        {(sucursal.enMinimo ?? 0) > 0 && <span className="ml-1 mt-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{sucursal.enMinimo} en el mínimo</span>}
       </button>)}
     </div>}
     {!sucursalId && resumen.data && <p role="status" className="rounded bg-white p-4 text-slate-600">Elige una sucursal para ver su detalle.</p>}
@@ -99,8 +100,8 @@ function Detalle({ data }: { data: InventarioVivoDetalle }) {
             <th className="py-2 pr-3 font-semibold">Sabor</th><th className="py-2 pr-3 text-right font-semibold">Último conteo</th><th className="py-2 pr-3 text-right font-semibold">Ajuste del conteo</th>
             <th className="py-2 pr-3 text-right font-semibold">Recibido</th><th className="py-2 pr-3 text-right font-semibold">Vendido</th><th className="py-2 pr-3 text-right font-semibold">Cancelado</th><th className="py-2 text-right font-semibold">Saldo</th>
           </tr></thead>
-          <tbody>{data.sabores.map((sabor) => <tr key={sabor.saborId} className={`border-b ${sabor.negativo ? 'bg-red-50' : ''}`}>
-            <td className="py-2 pr-3">{sabor.sabor}{sabor.conteoAt && <span className="block text-xs text-slate-500">{fechaHora(sabor.conteoAt)}</span>}</td>
+          <tbody>{data.sabores.map((sabor) => <tr key={sabor.saborId} className={`border-b ${sabor.negativo ? 'bg-red-50' : sabor.enMinimo ? 'bg-amber-50' : ''}`}>
+            <td className="py-2 pr-3">{sabor.sabor}{sabor.enMinimo && <span className="ml-2 rounded bg-amber-100 px-2 text-xs font-semibold text-amber-900">En el mínimo ({sabor.minimoLitros} L)</span>}{sabor.conteoAt && <span className="block text-xs text-slate-500">{fechaHora(sabor.conteoAt)}</span>}</td>
             <td className="py-2 pr-3 text-right">{sabor.contado ?? '—'}</td>
             <td className={`py-2 pr-3 text-right ${Number(sabor.ajusteUltimoConteo) < 0 ? 'text-red-800' : ''}`}>{conSigno(sabor.ajusteUltimoConteo)}</td>
             <td className="py-2 pr-3 text-right">{sabor.recibido}</td>

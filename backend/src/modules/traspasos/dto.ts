@@ -29,6 +29,9 @@ export class EnviarTraspasoDto {
   pedidoIds?: number[];
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => InsumoEnvioTraspasoDto)
   insumos?: InsumoEnvioTraspasoDto[];
+  /** Fase C: requisiciones abiertas de la sucursal que atiende este traspaso. Si surte menos, la nota es obligatoria. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @Type(() => Number) @IsInt({ each: true }) @IsPositive({ each: true })
+  requisicionIds?: number[];
   @IsOptional() @IsString() @Length(0, 500) nota?: string;
   @IsOptional() @ValidateNested() @Type(() => UbicacionDto) ubicacion?: UbicacionDto;
 }

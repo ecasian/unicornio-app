@@ -187,10 +187,19 @@ traspaso, producción ve lo aprobado de hoy para la sucursal (`GET /api/propuest
 4 L, el resto en litros sueltos hacia arriba, y los insumos en paquetes y piezas; se ajusta antes de enviar. El
 abastecimiento aprobado suma también los insumos.
 
-Fase siguiente, ya decidida, con su slice: C) requisiciones extraordinarias
-desde la tablet (varias abiertas; las cancela quien la hizo o un administrador en el ERP;
-producción las atiende con un traspaso, que puede surtir varias, y si manda menos queda
-atendida parcialmente con nota) y avisos por mínimo de las sucursales.
+Fase C (autorizada): requisiciones extraordinarias. La empleada las levanta en la tablet con su PIN (requiere
+internet; idempotente por `uuid`): yogurt en litros por sabor de su surtido e insumos activos que lleva la sucursal, en
+piezas, con nota opcional (`RequisicionSucursal`; sus renglones no se modifican, trigger). Puede haber varias abiertas.
+La cancela, mientras está abierta, quien la hizo en la tablet o un administrador en el ERP con motivo
+(`requisiciones:cancel`). Producción las ve en Traspasos (`requisiciones:read`: `ADMIN_GENERAL` y
+`OPERADOR_PRODUCCION`) y las atiende marcándolas en el traspaso a esa sucursal («Cargar lo pedido» precarga cubetas y
+paquetes); un traspaso puede surtir varias. Si surte menos de lo pedido (sumando las requisiciones, por sabor e insumo),
+quedan atendidas parcialmente y la nota del traspaso es obligatoria; si no, atendidas. Cancelar el traspaso en camino
+las regresa a abiertas. La tablet consulta las de su sucursal (abiertas y de los últimos 31 días) sin saldos. Avisos
+por mínimo: el inicio del ERP muestra, a quien envía traspasos (`traspasos:manage`), las requisiciones abiertas y las
+sucursales con algún sabor (con mínimo configurado) o insumo en su mínimo o debajo según el inventario en vivo (solo
+libros ya iniciados); el inventario en vivo lo marca por sucursal y por sabor. La tablet no muestra estos avisos (conteo
+a ciegas).
 
 ## Compras
 

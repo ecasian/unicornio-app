@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EstadoPedidoAnticipado, EstadoPropuestaAbastecimiento, EstadoTraspaso, EstadoTurnoCaja, Prisma } from '@prisma/client';
+import { sucursalesEnMinimo } from '../inventario-sucursales/minimos.js';
+import { EstadoRequisicion, EstadoPedidoAnticipado, EstadoPropuestaAbastecimiento, EstadoTraspaso, EstadoTurnoCaja, Prisma } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import { insumosBajoMinimo } from '../insumos/insumos.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate, type BusinessDateWindow } from '../produccion/business-date.js';
 
-export type TipoPendiente = 'PEDIDOS_POR_CONFIRMAR' | 'TRASPASOS_CON_DIFERENCIA' | 'PROPUESTAS_EN_BORRADOR' | 'CORTES_CON_DIFERENCIA' | 'INSUMOS_BAJO_MINIMO';
+export type TipoPendiente = 'PEDIDOS_POR_CONFIRMAR' | 'TRASPASOS_CON_DIFERENCIA' | 'PROPUESTAS_EN_BORRADOR' | 'CORTES_CON_DIFERENCIA' | 'INSUMOS_BAJO_MINIMO' | 'REQUISICIONES_ABIERTAS' | 'SUCURSALES_EN_MINIMO';
 export type Pendiente = { tipo: TipoPendiente; cantidad: number; fecha?: string };
 
 /** Permiso que permite actuar sobre cada pendiente: solo se cuenta lo que la cuenta puede resolver. */
@@ -16,6 +17,8 @@ export const PERMISO_PENDIENTE: Record<TipoPendiente, string> = {
   PROPUESTAS_EN_BORRADOR: 'abastecimiento:manage',
   CORTES_CON_DIFERENCIA: 'pos:manage',
   INSUMOS_BAJO_MINIMO: 'insumos:manage',
+  REQUISICIONES_ABIERTAS: 'traspasos:manage',
+  SUCURSALES_EN_MINIMO: 'traspasos:manage',
 };
 
 const diaUtc = (fecha: string) => new Date(`${fecha}T00:00:00.000Z`);
@@ -46,6 +49,10 @@ export class InicioService {
       agregar({ tipo: 'TRASPASOS_CON_DIFERENCIA', cantidad: await this.prisma.traspasoSucursal.count({ where: { estado: EstadoTraspaso.CON_DIFERENCIA } }) });
     }
     if (puede('PROPUESTAS_EN_BORRADOR')) agregar(await this.propuestasEnBorrador(hoy.fecha));
+    if (puede('REQUISICIONES_ABIERTAS')) {
+      agregar({ tipo: 'REQUISICIONES_ABIERTAS', cantidad: await this.prisma.requisicionSucursal.count({ where: { estado: EstadoRequisicion.ABIERTA, sucursal: { activo: true } } }) });
+    }
+    if (puede('SUCURSALES_EN_MINIMO')) agregar({ tipo: 'SUCURSALES_EN_MINIMO', cantidad: (await sucursalesEnMinimo(this.prisma)).length });
     if (puede('INSUMOS_BAJO_MINIMO')) agregar({ tipo: 'INSUMOS_BAJO_MINIMO', cantidad: (await insumosBajoMinimo(this.prisma)).length });
     if (puede('CORTES_CON_DIFERENCIA')) {
       for (const dia of [ayer, hoy]) agregar({ tipo: 'CORTES_CON_DIFERENCIA', cantidad: await this.cortesConDiferencia(dia), fecha: dia.fecha });

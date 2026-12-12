@@ -37,6 +37,7 @@ Puede:
 - consultar pedidos a producción
 - consultar bitácora de movimientos
 - consultar el historial de llegadas por fecha, cliente y repartidor
+- registrar compras de materias primas e insumos y consultar sus reportes (ver «Compras»)
 
 ### Repartidor
 
@@ -139,10 +140,11 @@ insumos (`Insumo`: envases, vasos, tapas, cucharas, servilletas, etiquetas, cint
 que dan de alta los administradores; todo se cuenta en piezas y `piezasPorPaquete` es solo la
 presentación de entrega. No se borran: se desactivan. Producción lleva su inventario de
 insumos en piezas: libro append-only `MovimientoInsumoProduccion` (trigger; el saldo es la
-suma) que arranca con un conteo físico inicial; después, entradas del proveedor (solo cantidad
-y nota, requieren el conteo inicial) y conteos físicos que registran la diferencia contra el
-sistema. Entradas y conteos exigen estar en producción, con la misma regla de presencia del yogurt
-(`ADMIN_GENERAL` opera desde cualquier lugar). Si el saldo
+suma) que arranca con un conteo físico inicial; después, compras de insumos (ver «Compras»;
+requieren el conteo inicial) y conteos físicos que registran la diferencia contra el
+sistema. Los conteos exigen estar en producción, con la misma regla de presencia del yogurt
+(`ADMIN_GENERAL` opera desde cualquier lugar). La «entrada del proveedor» se retiró: sus
+movimientos `ENTRADA` se conservan en el historial. Si el saldo
 de un insumo activo baja de `Insumo.minimoProduccion`, el inicio muestra el pendiente
 «insumos bajo el mínimo» a quien tiene `insumos:manage`. Cada sucursal tiene mínimo y máximo
 de piezas por insumo (`StockObjetivoInsumoSucursal`) y el stock objetivo de yogurt suma un
@@ -180,6 +182,30 @@ como opcional, para yogurt e insumos. C) requisiciones extraordinarias
 desde la tablet (varias abiertas; las cancela quien la hizo o un administrador en el ERP;
 producción las atiende con un traspaso, que puede surtir varias, y si manda menos queda
 atendida parcialmente con nota) y avisos por mínimo de las sucursales.
+
+## Compras
+
+Los dueños autorizaron el registro de compras. Solo los administradores (`ADMIN_GENERAL`, permisos
+`compras:read` y `compras:manage`) registran compras y ven sus reportes
+(`/produccion/compras`, `/api/compras`). Catálogo `MateriaPrima` (leche, azúcar y cada fruta por
+tipo) con una unidad sugerida; no se borra: se desactiva (`/configuracion/materias-primas`). Unidades:
+kilo, gramo, pieza y litro.
+
+Cada `Compra` lleva fecha (hoy o hasta un año atrás), proveedor (texto libre con sugerencias de los ya
+usados), nota opcional, un producto (una materia prima o un insumo activo), cantidad, unidad y precio por
+unidad; opcionalmente un descuento por porcentaje (hasta 100 %) o por monto (no mayor al importe). El
+servidor calcula subtotal = cantidad × precio, descuento y total, en centavos. Las compras no se modifican
+ni se borran (trigger): se cancelan con motivo (`CancelacionCompra`).
+
+Todo lo que se compra se registra aquí. Un insumo se compra en piezas enteras y suma al inventario de
+insumos de producción (`COMPRA`); su cancelación las resta (`CANCELACION_COMPRA`) y se rechaza si
+dejaría el saldo negativo. Las materias primas no tienen inventario: su compra es solo el registro del gasto.
+
+El reporte (periodo de hasta un año con los atajos del reporte de ventas, filtros por producto, proveedor
+y quién registró) muestra total gastado, descuentos, canceladas aparte, desglose por producto y unidad
+(cantidad, precio promedio y total), por proveedor (sin distinguir mayúsculas), por día (por mes con más
+de 62 días) y la lista de compras. Se descarga en Excel (una hoja por sección, montos como números) y en
+PDF (detalle hasta 300 compras; con más, remite al Excel).
 
 ## Presencia física por ubicación
 

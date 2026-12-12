@@ -4,17 +4,19 @@ import { PrismaService } from '../../db/prisma.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { verificarPresencia } from '../presencia/presencia.js';
-import type { ActualizarInsumoDto, CrearInsumoDto, RegistrarConteoInsumosDto, RegistrarEntradaInsumoDto, ReemplazarObjetivosInsumosDto } from './dto.js';
+import type { ActualizarInsumoDto, CrearInsumoDto, RegistrarConteoInsumosDto, ReemplazarObjetivosInsumosDto } from './dto.js';
 
 /** Serializa las escrituras que leen o cambian saldos de insumos de producción. */
 const INSUMOS_LOCK_NAMESPACE = 742_300;
 
 const NOMBRE_TIPO: Readonly<Record<TipoMovimientoInsumo, string>> = {
   CONTEO: 'Ajuste por conteo físico',
-  ENTRADA: 'Entrada del proveedor',
+  ENTRADA: 'Entrada del proveedor (antes de Compras)',
   TRASPASO_SALIDA: 'Salida por traspaso a sucursal',
   AJUSTE_TRASPASO: 'Ajuste por resolución de traspaso',
   CANCELACION_TRASPASO: 'Regresó por cancelación de traspaso',
+  COMPRA: 'Compra',
+  CANCELACION_COMPRA: 'Salió por cancelación de compra',
 };
 
 const selectInsumo = { id: true, nombre: true, piezasPorPaquete: true, minimoProduccion: true, activo: true, createdAt: true, updatedAt: true } as const;
@@ -44,8 +46,8 @@ function errorNombre(error: unknown): never {
 }
 
 /**
- * Insumos (fase A): catálogo en piezas, inventario de producción (conteo inicial, entradas del proveedor
- * y conteos físicos, con presencia física en producción salvo para ADMIN_GENERAL, como el yogurt) y mínimo y
+ * Insumos (fase A): catálogo en piezas, inventario de producción (conteo inicial y conteos físicos, con presencia física en producción salvo para
+ * ADMIN_GENERAL, como el yogurt; las entradas llegan por Compras) y mínimo y
  * máximo por sucursal. Solo ADMIN_GENERAL.
  */
 @Injectable()
@@ -110,24 +112,6 @@ export class InsumosService {
         movimientos: movimientos.map((m) => ({ id: m.id, tipo: m.tipo, descripcion: NOMBRE_TIPO[m.tipo], insumo: m.insumo.nombre, piezas: m.piezas, nota: m.nota, fecha: m.createdAt, actor: m.actor.nombre, traspasoId: m.traspasoId })),
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-  }
-
-  /** Entrada de mercancía del proveedor (solo cantidad y nota). Requiere el conteo inicial. */
-  async registrarEntrada(data: RegistrarEntradaInsumoDto, actor: AuthenticatedUser) {
-    return this.prisma.$transaction(async (tx) => {
-      await lockInsumos(tx);
-      const presencia = await verificarPresencia(tx, data.ubicacion, actor);
-      if (!(await tx.conteoInsumoProduccion.count())) throw new ConflictException('Primero registra el conteo inicial de insumos');
-      const insumo = await tx.insumo.findUnique({ where: { id: data.insumoId }, select: { id: true, nombre: true, activo: true } });
-      if (!insumo?.activo) throw new BadRequestException('El insumo no existe o está inactivo');
-      const nota = data.nota?.trim() || null;
-      const movimiento = await tx.movimientoInsumoProduccion.create({
-        data: { insumoId: insumo.id, tipo: TipoMovimientoInsumo.ENTRADA, piezas: data.piezas, nota, actorUsuarioId: actor.id, distanciaM: presencia?.distanciaM, precisionM: presencia?.precisionM },
-      });
-      const saldo = (await saldosInsumos(tx, [insumo.id])).get(insumo.id) ?? 0;
-      await recordMutationSucceededInTransaction(tx);
-      return { id: movimiento.id, insumoId: insumo.id, insumo: insumo.nombre, piezas: movimiento.piezas, nota, fecha: movimiento.createdAt, saldo };
-    });
   }
 
   /**

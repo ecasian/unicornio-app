@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useOutletContext } from 'react-router';
+import { Link, useOutletContext } from 'react-router';
 import type { AuthUser } from '../../shared/api/auth';
-import { insumosApi, type InventarioInsumos } from '../../shared/api/insumos';
+import { insumosApi } from '../../shared/api/insumos';
 import { requiereUbicacion, ubicacionSiRequiere } from '../../shared/ubicacion';
 
 const ENTERO = /^\d{1,7}$/;
@@ -10,45 +10,9 @@ const fecha = (valor: string) => new Date(valor).toLocaleString('es-MX');
 const enPaquetes = (piezas: number, porPaquete: number | null) =>
   porPaquete && piezas > 0 ? ` · ${Math.floor(piezas / porPaquete)} paq.${piezas % porPaquete ? ` + ${piezas % porPaquete}` : ''}` : '';
 
-type Saldo = InventarioInsumos['saldos'][number];
-
-/** Entrada del proveedor: paquetes y piezas sueltas se suman en piezas. */
-function Entrada({ activos, user, onListo }: { activos: Saldo[]; user: AuthUser | undefined; onListo: (texto: string) => void }) {
-  const client = useQueryClient();
-  const [insumoId, setInsumoId] = useState('');
-  const [paquetes, setPaquetes] = useState('');
-  const [sueltas, setSueltas] = useState('');
-  const [nota, setNota] = useState('');
-  const insumo = activos.find((i) => i.insumoId === Number(insumoId));
-  const porPaquete = insumo?.piezasPorPaquete ?? null;
-  const validos = [paquetes, sueltas].every((v) => v === '' || ENTERO.test(v));
-  const total = validos ? (porPaquete ? Number(paquetes || 0) * porPaquete : 0) + Number(sueltas || 0) : 0;
-  const guardar = useMutation({
-    mutationFn: async () => insumosApi.entrada({ insumoId: Number(insumoId), piezas: total, ...(nota.trim() ? { nota: nota.trim() } : {}) }, await ubicacionSiRequiere(user)),
-    onSuccess: (r) => {
-      onListo(`Entrada guardada: ${total} piezas de ${insumo?.insumo}. Ahora hay ${r.saldo}.`);
-      void client.invalidateQueries({ queryKey: ['inventario-insumos'] });
-    },
-  });
-  return <form aria-label="Entrada del proveedor" onSubmit={(e) => { e.preventDefault(); if (insumo && total > 0) guardar.mutate(); }} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_7rem_7rem_minmax(0,1fr)_auto] lg:items-end">
-    <label className="grid gap-1 text-sm font-medium">Insumo
-      <select aria-label="Insumo de la entrada" value={insumoId} onChange={(e) => setInsumoId(e.currentTarget.value)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3">
-        <option value="">Selecciona…</option>
-        {activos.map((i) => <option key={i.insumoId} value={i.insumoId}>{i.insumo}</option>)}
-      </select>
-    </label>
-    <label className="grid gap-1 text-sm font-medium">Paquetes{porPaquete ? ` de ${porPaquete}` : ''}
-      <input aria-label="Paquetes" inputMode="numeric" disabled={!porPaquete} value={paquetes} onChange={(e) => setPaquetes(e.currentTarget.value.trim())} className="min-h-11 rounded-lg border border-slate-300 px-3 disabled:bg-slate-100" />
-    </label>
-    <label className="grid gap-1 text-sm font-medium">Piezas sueltas<input aria-label="Piezas sueltas" inputMode="numeric" value={sueltas} onChange={(e) => setSueltas(e.currentTarget.value.trim())} className="min-h-11 rounded-lg border border-slate-300 px-3" /></label>
-    <label className="grid gap-1 text-sm font-medium">Nota<input aria-label="Nota de la entrada" value={nota} maxLength={500} onChange={(e) => setNota(e.currentTarget.value)} placeholder="Factura, proveedor…" className="min-h-11 rounded-lg border border-slate-300 px-3" /></label>
-    <button type="submit" disabled={!insumo || total <= 0 || guardar.isPending} className="min-h-11 rounded-lg bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">{guardar.isPending ? 'Guardando…' : `Registrar ${total > 0 ? `${total} pzas` : 'entrada'}`}</button>
-    {guardar.error && <p role="alert" className="text-sm text-red-800 sm:col-span-2 lg:col-span-5">{guardar.error.message}</p>}
-  </form>;
-}
-
 /**
- * Inventario de insumos de producción en piezas: conteo inicial, entradas del proveedor y conteos físicos.
+ * Inventario de insumos de producción en piezas: conteo inicial y conteos físicos; las entradas llegan
+ * por Compras.
  * Registrar exige estar en producción (se pide la ubicación del celular), salvo al administrador general.
  */
 export function InventarioInsumosPage() {
@@ -56,7 +20,7 @@ export function InventarioInsumosPage() {
   const puedeRegistrar = Boolean(user?.permissions?.includes('insumos:manage'));
   const client = useQueryClient();
   const inventario = useQuery({ queryKey: ['inventario-insumos'], queryFn: insumosApi.inventario });
-  const [modo, setModo] = useState<'ver' | 'entrada' | 'conteo'>('ver');
+  const [modo, setModo] = useState<'ver' | 'conteo'>('ver');
   const [valores, setValores] = useState<Record<number, string>>({});
   const [aviso, setAviso] = useState('');
   const datos = inventario.data;
@@ -77,23 +41,19 @@ export function InventarioInsumosPage() {
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-2xl font-semibold">Insumos de producción</h1>
-        <p className="mt-1 text-slate-600">Piezas en el almacén de producción. Suben con las entradas del proveedor; un conteo físico deja el saldo igual a lo contado.</p>
+        <p className="mt-1 text-slate-600">Piezas en el almacén de producción. Suben con las compras de insumos (en Producción → Compras); un conteo físico deja el saldo igual a lo contado.</p>
       </div>
       {puedeRegistrar && datos && modo === 'ver' && <div className="flex flex-wrap gap-2">
-        {datos.conteoInicialRegistrado && <button type="button" onClick={() => cambiarModo('entrada')} className="min-h-11 rounded-lg bg-emerald-700 px-4 font-semibold text-white">Registrar entrada</button>}
+        {datos.conteoInicialRegistrado && user?.permissions?.includes('compras:manage') && <Link to="/produccion/compras" className="inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-4 font-semibold text-white">Registrar compra</Link>}
         <button type="button" onClick={() => cambiarModo('conteo')} className="min-h-11 rounded-lg bg-fuchsia-800 px-4 font-semibold text-white">{datos.conteoInicialRegistrado ? 'Registrar conteo físico' : 'Registrar conteo inicial'}</button>
       </div>}
     </header>
-    {puedeRegistrar && requiereUbicacion(user) && <p className="text-sm text-slate-500">Para registrar entradas y conteos debes estar en producción: se pedirá la ubicación de tu celular.</p>}
+    {puedeRegistrar && requiereUbicacion(user) && <p className="text-sm text-slate-500">Para registrar conteos debes estar en producción: se pedirá la ubicación de tu celular.</p>}
     {inventario.isPending && <p role="status" className="text-slate-600">Cargando inventario…</p>}
     {inventario.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-900">{inventario.error.message}</p>}
     {aviso && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-900">{aviso}</p>}
-    {datos && !datos.conteoInicialRegistrado && <p className="rounded-lg bg-amber-50 p-3 text-amber-950">Todavía no hay conteo inicial. Cuenta físicamente cada insumo y regístralo; después podrás registrar entradas.</p>}
+    {datos && !datos.conteoInicialRegistrado && <p className="rounded-lg bg-amber-50 p-3 text-amber-950">Todavía no hay conteo inicial. Cuenta físicamente cada insumo y regístralo; después las compras de insumos se sumarán al inventario.</p>}
     {datos && !datos.saldos.length && <p className="rounded-lg bg-slate-50 p-3 text-slate-700">No hay insumos dados de alta. Agrégalos en Configuración → Insumos.</p>}
-    {modo === 'entrada' && datos && <div className="space-y-2">
-      <Entrada activos={activos} user={user} onListo={(texto) => { setModo('ver'); setAviso(texto); }} />
-      <button type="button" onClick={() => cambiarModo('ver')} className="min-h-10 rounded-lg border border-slate-300 px-4 text-sm font-semibold">Cerrar</button>
-    </div>}
 
     {datos && datos.saldos.length > 0 && <section aria-label="Saldo de insumos" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       {modo === 'conteo' && <p className="border-b border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Escribe las piezas que hay físicamente. Deja vacío un insumo que no contaste; ese no cambia.</p>}

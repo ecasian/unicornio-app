@@ -32,20 +32,6 @@ export class ActualizarInsumoDto {
   activo?: boolean;
 }
 
-export class RegistrarEntradaInsumoDto {
-  @ApiProperty() @Type(() => Number) @IsInt() @Min(1)
-  insumoId!: number;
-
-  @ApiProperty({ description: 'Piezas que entraron' }) @Type(() => Number) @IsInt() @Min(1) @Max(PIEZAS_MAX)
-  piezas!: number;
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @Length(0, 500)
-  nota?: string;
-
-  @ApiPropertyOptional() @IsOptional() @ValidateNested() @Type(() => UbicacionDto)
-  ubicacion?: UbicacionDto;
-}
-
 export class DetalleConteoInsumoDto {
   @Type(() => Number) @IsInt() @Min(1) insumoId!: number;
   @Type(() => Number) @IsInt() @Min(0) @Max(PIEZAS_MAX) piezas!: number;

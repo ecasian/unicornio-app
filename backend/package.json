@@ -47,7 +47,8 @@
     "verify:turnos-tablet-db": "prisma generate && npm run build && node scripts/verify-turnos-tablet-db.mjs",
     "verify:pedidos-anticipados-db": "prisma generate && npm run build && node scripts/verify-pedidos-anticipados-db.mjs",
     "seed:staging": "node scripts/seed-staging.mjs",
-    "seed:pos-catalogo": "node scripts/seed-pos-catalogo.mjs"
+    "seed:pos-catalogo": "node scripts/seed-pos-catalogo.mjs",
+    "verify:compras-db": "prisma generate && npm run build && node scripts/verify-compras-db.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.4",

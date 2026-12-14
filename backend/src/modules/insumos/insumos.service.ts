@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, TipoMovimientoInsumo } from '@prisma/client';
+import { ClaseInsumo, Prisma, TipoMovimientoInsumo } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
@@ -19,7 +19,11 @@ const NOMBRE_TIPO: Readonly<Record<TipoMovimientoInsumo, string>> = {
   CANCELACION_COMPRA: 'Salió por cancelación de compra',
 };
 
-const selectInsumo = { id: true, nombre: true, piezasPorPaquete: true, minimoProduccion: true, activo: true, createdAt: true, updatedAt: true } as const;
+const selectInsumo = { id: true, nombre: true, clase: true, saborId: true, sabor: { select: { nombre: true } }, piezasPorPaquete: true, minimoProduccion: true, activo: true, createdAt: true, updatedAt: true } as const;
+
+function serializarInsumo<T extends { sabor: { nombre: string } | null }>({ sabor, ...insumo }: T) {
+  return { ...insumo, sabor: sabor?.nombre ?? null };
+}
 type Tx = Prisma.TransactionClient;
 
 export async function lockInsumos(tx: Tx) {
@@ -35,7 +39,7 @@ export async function saldosInsumos(db: Tx | PrismaService, insumoIds?: number[]
 /** Insumos activos con mínimo configurado cuyo saldo de producción quedó por debajo (solo después del conteo inicial). */
 export async function insumosBajoMinimo(db: PrismaService) {
   if (!(await db.conteoInsumoProduccion.count())) return [];
-  const insumos = await db.insumo.findMany({ where: { activo: true, minimoProduccion: { not: null } }, select: { id: true, nombre: true, minimoProduccion: true } });
+  const insumos = await db.insumo.findMany({ where: { activo: true, clase: ClaseInsumo.INSUMO, minimoProduccion: { not: null } }, select: { id: true, nombre: true, minimoProduccion: true } });
   const saldos = await saldosInsumos(db, insumos.map((i) => i.id));
   return insumos.filter((i) => (saldos.get(i.id) ?? 0) < (i.minimoProduccion ?? 0));
 }
@@ -49,21 +53,32 @@ function errorNombre(error: unknown): never {
  * Insumos (fase A): catálogo en piezas, inventario de producción (conteo inicial y conteos físicos, con presencia física en producción salvo para
  * ADMIN_GENERAL, como el yogurt; las entradas llegan por Compras) y mínimo y
  * máximo por sucursal. Solo ADMIN_GENERAL.
+ *
+ * El catálogo también lleva hielitos (uno por sabor), cereales y extras: comparten el mínimo y máximo por sucursal,
+ * el conteo en el cierre, el libro de sucursal, los traspasos, la propuesta y las requisiciones, pero no llevan
+ * inventario en producción (ni compras, conteos ni mínimo de producción).
  */
 @Injectable()
 export class InsumosService {
   constructor(private readonly prisma: PrismaService) {}
 
-  listar() {
-    return this.prisma.insumo.findMany({ select: selectInsumo, orderBy: [{ activo: 'desc' }, { nombre: 'asc' }] });
+  async listar() {
+    return (await this.prisma.insumo.findMany({ select: selectInsumo, orderBy: [{ activo: 'desc' }, { clase: 'asc' }, { nombre: 'asc' }] })).map(serializarInsumo);
   }
 
   async crear(data: CrearInsumoDto) {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const insumo = await tx.insumo.create({ data: { nombre: data.nombre.trim(), piezasPorPaquete: data.piezasPorPaquete ?? null, minimoProduccion: data.minimoProduccion ?? null }, select: selectInsumo });
+        const clase = data.clase ?? ClaseInsumo.INSUMO;
+        if (clase !== ClaseInsumo.INSUMO && data.minimoProduccion != null) throw new BadRequestException('Solo los insumos llevan mínimo de producción');
+        if ((clase === ClaseInsumo.HIELITO) !== (data.saborId != null)) throw new BadRequestException('Elige el sabor del hielito (solo los hielitos llevan sabor)');
+        if (data.saborId != null) {
+          if (!(await tx.sabor.findFirst({ where: { id: data.saborId, activo: true }, select: { id: true } }))) throw new BadRequestException('El sabor no existe o está inactivo');
+          if (await tx.insumo.findFirst({ where: { saborId: data.saborId }, select: { id: true } })) throw new ConflictException('Ya existe el hielito de ese sabor');
+        }
+        const insumo = await tx.insumo.create({ data: { nombre: data.nombre.trim(), clase, saborId: data.saborId ?? null, piezasPorPaquete: data.piezasPorPaquete ?? null, minimoProduccion: data.minimoProduccion ?? null }, select: selectInsumo });
         await recordMutationSucceededInTransaction(tx);
-        return insumo;
+        return serializarInsumo(insumo);
       });
     } catch (error) { errorNombre(error); }
   }
@@ -71,7 +86,9 @@ export class InsumosService {
   async actualizar(id: number, data: ActualizarInsumoDto) {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        if (!(await tx.insumo.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('El insumo no existe');
+        const actual = await tx.insumo.findUnique({ where: { id }, select: { clase: true } });
+        if (!actual) throw new NotFoundException('El insumo no existe');
+        if (actual.clase !== ClaseInsumo.INSUMO && data.minimoProduccion != null) throw new BadRequestException('Solo los insumos llevan mínimo de producción');
         const insumo = await tx.insumo.update({
           where: { id }, select: selectInsumo,
           data: {
@@ -82,7 +99,7 @@ export class InsumosService {
           },
         });
         await recordMutationSucceededInTransaction(tx);
-        return insumo;
+        return serializarInsumo(insumo);
       });
     } catch (error) { errorNombre(error); }
   }
@@ -91,14 +108,15 @@ export class InsumosService {
 
   async inventario() {
     return this.prisma.$transaction(async (tx) => {
-      const [insumos, saldos, ultimoConteo, movimientos] = await Promise.all([
-        tx.insumo.findMany({ select: { id: true, nombre: true, activo: true, piezasPorPaquete: true, minimoProduccion: true }, orderBy: { nombre: 'asc' } }),
+      const [insumos, saldos, ultimoConteo, movimientos, articulos] = await Promise.all([
+        tx.insumo.findMany({ where: { clase: ClaseInsumo.INSUMO }, select: { id: true, nombre: true, activo: true, piezasPorPaquete: true, minimoProduccion: true }, orderBy: { nombre: 'asc' } }),
         saldosInsumos(tx),
         tx.conteoInsumoProduccion.findFirst({ orderBy: { id: 'desc' }, select: { id: true, createdAt: true, actor: { select: { nombre: true } } } }),
         tx.movimientoInsumoProduccion.findMany({
           orderBy: { id: 'desc' }, take: 50,
           select: { id: true, tipo: true, piezas: true, nota: true, createdAt: true, traspasoId: true, insumo: { select: { nombre: true } }, actor: { select: { nombre: true } } },
         }),
+        tx.insumo.findMany({ where: { activo: true, clase: { not: ClaseInsumo.INSUMO } }, select: { id: true, nombre: true, clase: true, piezasPorPaquete: true }, orderBy: [{ clase: 'asc' }, { nombre: 'asc' }] }),
       ]);
       const conteoInicialRegistrado = Boolean(ultimoConteo);
       return {
@@ -109,6 +127,8 @@ export class InsumosService {
           .map((insumo) => ({ insumoId: insumo.id, insumo: insumo.nombre, activo: insumo.activo, piezasPorPaquete: insumo.piezasPorPaquete, minimoProduccion: insumo.minimoProduccion, piezas: saldos.get(insumo.id) ?? 0 }))
           .filter((item) => item.activo || item.piezas !== 0)
           .map((item) => ({ ...item, bajoMinimo: conteoInicialRegistrado && item.activo && item.minimoProduccion !== null && item.piezas < item.minimoProduccion })),
+        // Hielitos, cereales y extras activos: se envían en traspasos sin saldo de producción.
+        articulos: articulos.map((a) => ({ insumoId: a.id, insumo: a.nombre, clase: a.clase, piezasPorPaquete: a.piezasPorPaquete })),
         movimientos: movimientos.map((m) => ({ id: m.id, tipo: m.tipo, descripcion: NOMBRE_TIPO[m.tipo], insumo: m.insumo.nombre, piezas: m.piezas, nota: m.nota, fecha: m.createdAt, actor: m.actor.nombre, traspasoId: m.traspasoId })),
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -124,8 +144,8 @@ export class InsumosService {
     return this.prisma.$transaction(async (tx) => {
       await lockInsumos(tx);
       const presencia = await verificarPresencia(tx, data.ubicacion, actor);
-      const activos = await tx.insumo.findMany({ where: { id: { in: ids }, activo: true }, select: { id: true } });
-      if (activos.length !== ids.length) throw new BadRequestException('Todos los insumos contados deben existir y estar activos');
+      const activos = await tx.insumo.findMany({ where: { id: { in: ids }, activo: true, clase: ClaseInsumo.INSUMO }, select: { id: true } });
+      if (activos.length !== ids.length) throw new BadRequestException('Todos los insumos contados deben existir y estar activos, y llevar inventario en producción');
       const saldos = await saldosInsumos(tx, ids);
       const conteo = await tx.conteoInsumoProduccion.create({ data: { actorUsuarioId: actor.id, distanciaM: presencia?.distanciaM, precisionM: presencia?.precisionM } });
       const detalles = data.detalles.map((d) => ({ conteoId: conteo.id, insumoId: d.insumoId, piezasSistema: saldos.get(d.insumoId) ?? 0, piezasContadas: d.piezas }));
@@ -151,9 +171,9 @@ export class InsumosService {
     if (!sucursal) throw new NotFoundException('Sucursal no encontrada');
     const objetivos = await db.stockObjetivoInsumoSucursal.findMany({
       where: { sucursalId }, orderBy: { insumo: { nombre: 'asc' } },
-      select: { insumoId: true, minimo: true, maximo: true, updatedAt: true, insumo: { select: { nombre: true, activo: true } } },
+      select: { insumoId: true, minimo: true, maximo: true, updatedAt: true, insumo: { select: { nombre: true, activo: true, clase: true } } },
     });
-    return { sucursal, objetivos: objetivos.map((o) => ({ insumoId: o.insumoId, insumo: o.insumo.nombre, insumoActivo: o.insumo.activo, minimo: o.minimo, maximo: o.maximo, updatedAt: o.updatedAt })) };
+    return { sucursal, objetivos: objetivos.map((o) => ({ insumoId: o.insumoId, insumo: o.insumo.nombre, clase: o.insumo.clase, insumoActivo: o.insumo.activo, minimo: o.minimo, maximo: o.maximo, updatedAt: o.updatedAt })) };
   }
 
   objetivosSucursal(sucursalId: number) {

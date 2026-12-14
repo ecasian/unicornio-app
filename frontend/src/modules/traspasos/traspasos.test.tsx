@@ -41,11 +41,12 @@ const traspasoBase = { id: 9, sucursal: { id: 4, nombre: 'Rincón del Colibrí' 
 const inventarioInsumos = { conteoInicialRegistrado: true, ultimoConteo: null, movimientos: [], saldos: [
   { insumoId: 7, insumo: 'Envase de litro', activo: true, piezasPorPaquete: 30, minimoProduccion: null, piezas: 100, bajoMinimo: false },
 ] };
+let insumosOverride: unknown;
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   stubGeolocation();
-  calls = []; aprobadaOverride = null; listaOverride = undefined; saldosOverride = undefined;
+  calls = []; aprobadaOverride = null; listaOverride = undefined; saldosOverride = undefined; insumosOverride = undefined;
   vi.stubGlobal('fetch', withCsrfMock(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });
     if (url.includes('/propuestas-abastecimiento/aprobada')) return json(aprobadaOverride);
@@ -55,7 +56,7 @@ beforeEach(() => {
       requisicion(6, { sucursal: { id: 9, nombre: 'Centro' }, insumos: [{ insumoId: 7, insumo: 'Envase de litro', piezas: 10 }] }),
     ] });
     if (url.endsWith('/inventario-produccion')) return json(saldosOverride ?? saldos);
-    if (url.endsWith('/inventario-insumos')) return json(inventarioInsumos);
+    if (url.endsWith('/inventario-insumos')) return json(insumosOverride ?? inventarioInsumos);
     if (url.endsWith('/inventario-produccion/conteos')) return json({ id: 2 }, 201);
     if (url.endsWith('/sucursales')) return json([{ id: 4, nombre: 'Rincón del Colibrí', activo: true }]);
     if (url.includes('/traspasos/recepcion/4')) return json({ sucursal: { id: 4, nombre: 'Rincón del Colibrí' }, traspasos: [{ ...traspasoBase, estado: 'ENVIADO' }] });
@@ -164,7 +165,7 @@ describe('Inventario de producción y traspasos UX', () => {
   it('envía solo insumos sumando paquetes y piezas sueltas, sin pasar del saldo de producción', async () => {
     await render(<TraspasosPage />, ['traspasos:read', 'traspasos:manage', 'insumos:read']);
     await act(async () => setValue(container.querySelector('select') as HTMLSelectElement, '4'));
-    await act(async () => button('Agregar insumo')!.click());
+    await act(async () => button('Agregar insumo o artículo')!.click());
     await act(async () => button('Quitar')!.click());
     expect(container.querySelector('select[aria-label="Sabor de la línea 1"]')).toBeNull();
     await act(async () => setValue(container.querySelector('select[aria-label="Insumo 1"]') as HTMLSelectElement, '7'));
@@ -176,6 +177,22 @@ describe('Inventario de producción y traspasos UX', () => {
     expect(container.textContent).toContain('65 pzas');
     await act(async () => button('Enviar traspaso')!.click()); await flush();
     expect(body('/traspasos')).toEqual({ sucursalId: 4, ubicacion: UBICACION_PRUEBA, detalles: [], insumos: [{ insumoId: 7, piezas: 65 }] });
+  });
+
+  it('envía hielitos sin saldo de producción aunque no haya conteo inicial de insumos', async () => {
+    insumosOverride = { ...inventarioInsumos, conteoInicialRegistrado: false, articulos: [{ insumoId: 8, insumo: 'Hielito fresa', clase: 'HIELITO', piezasPorPaquete: 12 }] };
+    await render(<TraspasosPage />, ['traspasos:read', 'traspasos:manage', 'insumos:read']);
+    await act(async () => setValue(container.querySelector('select') as HTMLSelectElement, '4'));
+    expect(container.textContent).toContain('Hielitos, cereales y extras sí se pueden enviar');
+    await act(async () => button('Agregar insumo o artículo')!.click());
+    await act(async () => button('Quitar')!.click());
+    const opciones = [...(container.querySelector('select[aria-label="Insumo 1"]') as HTMLSelectElement).options].map((o) => o.textContent);
+    expect(opciones).toEqual(['Seleccionar insumo', 'Hielito fresa · Hielito']);
+    await act(async () => setValue(container.querySelector('select[aria-label="Insumo 1"]') as HTMLSelectElement, '8'));
+    await act(async () => setValue(container.querySelector('input[aria-label="Paquetes del insumo 1"]') as HTMLInputElement, '20'));
+    expect(container.textContent).not.toContain('No alcanzan');
+    await act(async () => button('Enviar traspaso')!.click()); await flush();
+    expect(body('/traspasos')).toEqual({ sucursalId: 4, ubicacion: UBICACION_PRUEBA, detalles: [], insumos: [{ insumoId: 8, piezas: 240 }] });
   });
 
   it('muestra los insumos enviados y recibidos de cada traspaso', async () => {

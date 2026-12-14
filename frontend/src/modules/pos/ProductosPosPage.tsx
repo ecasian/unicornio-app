@@ -213,9 +213,10 @@ function RecetaForm({ producto, onDone }: { producto: ProductoPos; onDone: () =>
     onSuccess: () => { void client.invalidateQueries({ queryKey: ['pos', 'productos'] }); onDone(); },
   });
   const enReceta = new Set(producto.receta.map((r) => r.insumoId));
-  const visibles = (insumos.data ?? []).filter((i) => i.activo || enReceta.has(i.id));
+  // Los hielitos no van en receta: cada uno se descuenta por el sabor vendido.
+  const visibles = (insumos.data ?? []).filter((i) => i.clase !== 'HIELITO' && (i.activo || enReceta.has(i.id)));
   return <form aria-label={`Receta de ${producto.nombre}`} className="space-y-3 rounded-lg bg-slate-50 p-3" onSubmit={(event) => { event.preventDefault(); guardar.mutate(); }}>
-    <p className="text-sm text-slate-600">Piezas de cada insumo que descuenta una unidad vendida. Deja vacío lo que no lleva. Servilletas, cintas y bolsas de camiseta no van en la receta: se ven en el conteo del cierre.</p>
+    <p className="text-sm text-slate-600">Piezas de cada insumo que descuenta una unidad vendida. Deja vacío lo que no lleva. Servilletas, cintas y bolsas de camiseta no van en la receta: se ven en el conteo del cierre. Para cereales y extras, pon 1 pieza del artículo; los hielitos se descuentan solos por sabor.</p>
     {insumos.isPending && <p role="status" className="text-sm text-slate-600">Cargando insumos…</p>}
     {insumos.error && <p role="alert" className="text-sm text-red-800">{insumos.error.message}</p>}
     {insumos.data && !visibles.length && <p className="text-sm text-slate-600">No hay insumos dados de alta. Agrégalos en Configuración → Insumos.</p>}

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ClaseInsumo } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsInt, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { UbicacionDto } from '../presencia/presencia.js';
 
 const PIEZAS_MAX = 9_999_999;
@@ -8,6 +9,14 @@ const PIEZAS_MAX = 9_999_999;
 export class CrearInsumoDto {
   @ApiProperty({ example: 'Envase de litro' }) @IsString() @Length(1, 80) @Matches(/\S/)
   nombre!: string;
+
+  @ApiPropertyOptional({ enum: ClaseInsumo, description: 'INSUMO (por defecto), HIELITO, CEREAL o EXTRA; no cambia después' })
+  @IsOptional() @IsEnum(ClaseInsumo)
+  clase?: ClaseInsumo;
+
+  @ApiPropertyOptional({ description: 'Sabor del hielito (obligatorio solo para HIELITO)' })
+  @IsOptional() @IsInt() @Min(1)
+  saborId?: number | null;
 
   @ApiPropertyOptional({ example: 30, description: 'Presentación de entrega (piezas por paquete); nulo si no aplica' })
   @IsOptional() @IsInt() @Min(1) @Max(100000)

@@ -124,7 +124,7 @@ export class InventarioVivoService {
   }
 
   /**
-   * Insumos de la sucursal en piezas (fase B): por insumo, lo contado en su último cierre, lo vendido y regresado
+   * Insumos de la sucursal en piezas (fase B), con hielitos, cereales y extras (ordenados por clase): por insumo, lo contado en su último cierre, lo vendido y regresado
    * por cancelaciones después, el saldo y su mínimo y máximo. Incluye los que lleva la sucursal aunque no tengan
    * movimientos.
    */
@@ -162,18 +162,19 @@ export class InventarioVivoService {
         actual.contado = (actual.contado ?? 0) + mov.piezas;
       }
     }
-    const nombres = new Map((await this.prisma.insumo.findMany({ where: { id: { in: [...porInsumo.keys()] } }, select: { id: true, nombre: true } })).map((i) => [i.id, i.nombre]));
+    const datos = new Map((await this.prisma.insumo.findMany({ where: { id: { in: [...porInsumo.keys()] } }, select: { id: true, nombre: true, clase: true } })).map((i) => [i.id, i]));
+    const orden = { INSUMO: 0, HIELITO: 1, CEREAL: 2, EXTRA: 3 } as const;
     const objetivo = new Map(objetivos.map((o) => [o.insumoId, o]));
     return {
       iniciado: inicio !== null, inicioAt: inicio,
       lista: [...porInsumo].map(([insumoId, a]) => {
         const o = objetivo.get(insumoId);
         return {
-          insumoId, insumo: nombres.get(insumoId) ?? '', conteoAt: a.conteoAt, contado: a.contado, ajusteUltimoConteo: a.ajusteUltimoConteo,
+          insumoId, insumo: datos.get(insumoId)?.nombre ?? '', clase: datos.get(insumoId)?.clase ?? 'INSUMO', conteoAt: a.conteoAt, contado: a.contado, ajusteUltimoConteo: a.ajusteUltimoConteo,
           recibido: a.recibido, vendido: a.vendido, cancelado: a.cancelado, saldo: a.saldo, negativo: a.saldo < 0,
           minimo: o?.minimo ?? null, maximo: o?.maximo ?? null, bajoMinimo: inicio !== null && o !== undefined && a.saldo <= o.minimo,
         };
-      }).sort((x, y) => x.insumo.localeCompare(y.insumo, 'es')),
+      }).sort((x, y) => orden[x.clase] - orden[y.clase] || x.insumo.localeCompare(y.insumo, 'es')),
     };
   }
 }

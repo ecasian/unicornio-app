@@ -13,7 +13,7 @@ export const requisicionInclude = {
   solicitadaPor: persona,
   canceladaPor: persona,
   sabores: { include: { sabor: { select: { id: true, nombre: true } } }, orderBy: { saborId: 'asc' as const } },
-  insumos: { include: { insumo: { select: { id: true, nombre: true } } }, orderBy: { insumoId: 'asc' as const } },
+  insumos: { include: { insumo: { select: { id: true, nombre: true, clase: true } } }, orderBy: { insumoId: 'asc' as const } },
 } satisfies Prisma.RequisicionSucursalInclude;
 type RequisicionCompleta = Prisma.RequisicionSucursalGetPayload<{ include: typeof requisicionInclude }>;
 type Tx = Prisma.TransactionClient;
@@ -26,7 +26,7 @@ export function serializarRequisicion(r: RequisicionCompleta) {
     traspasoId: r.traspasoId, atendidaAt: r.atendidaAt, notaAtencion: r.notaAtencion,
     canceladaPor: r.canceladaPor, canceladaAt: r.canceladaAt, motivoCancelacion: r.motivoCancelacion,
     sabores: r.sabores.map((d) => ({ saborId: d.saborId, sabor: d.sabor.nombre, litros: d.litros.toString() })),
-    insumos: r.insumos.map((d) => ({ insumoId: d.insumoId, insumo: d.insumo.nombre, piezas: d.piezas })),
+    insumos: r.insumos.map((d) => ({ insumoId: d.insumoId, insumo: d.insumo.nombre, clase: d.insumo.clase, piezas: d.piezas })),
   };
 }
 

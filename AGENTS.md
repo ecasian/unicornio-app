@@ -94,8 +94,8 @@ horarios de turno, conteos de inventario de apertura y cierre en la tablet de la
 sucursal (fase 6 del POS), propuestas de abastecimiento, traspasos de producción a
 sucursal recibidos en la tablet, historial de traspasos de la sucursal en la tablet (sin saldos de
 inventario), inventario de yogurt en tiempo real (fase 5 del
-POS), pedidos anticipados (fase 7 del POS) y mínimo y máximo de yogurt e insumos por sucursal
-(ver «Insumos»). Cualquier funcionalidad nueva de sucursal fuera de esa lista requiere
+POS), pedidos anticipados (fase 7 del POS), mínimo y máximo de yogurt e insumos por sucursal
+e inventario de hielitos, cereales y extras (ver «Insumos»). Cualquier funcionalidad nueva de sucursal fuera de esa lista requiere
 autorización explícita.
 
 El cierre por QR, las invitaciones y los equipos personales de las empleadas se
@@ -199,6 +199,16 @@ por mínimo: el inicio del ERP muestra, a quien envía traspasos (`traspasos:man
 sucursales con algún sabor (con mínimo configurado) o insumo en su mínimo o debajo según el inventario en vivo (solo
 libros ya iniciados); el inventario en vivo lo marca por sucursal y por sabor. La tablet no muestra estos avisos (conteo
 a ciegas).
+
+Hielitos, cereales y extras (autorizado): el catálogo de insumos lleva una clase (`Insumo.clase`: `INSUMO`, `HIELITO`,
+`CEREAL`, `EXTRA`; en el ERP, «Insumos y artículos»). Los hielitos se llevan por sabor (`Insumo.saborId`, uno por sabor);
+la clase y el sabor no cambian después de crearse. Usan todo lo de las fases B1 a C (mínimo y máximo por sucursal, conteo a
+ciegas en el cierre agrupado por clase, libro de la sucursal, traspasos, propuesta y requisiciones), pero producción no lleva
+su inventario: no se cuentan ni se compran en producción, no llevan mínimo de producción y un traspaso los envía y los
+resuelve o cancela sin movimientos de producción ni conteo inicial de insumos (no hay tope de saldo). La venta de un producto
+de categoría `HIELITO` descuenta una pieza del hielito de su sabor (en mitad y mitad, el primero); los hielitos no van en
+receta. Cereales y extras se descuentan por la receta del producto (1 pieza del artículo). El cereal que empaca una sucursal
+llega a las demás pasando por producción.
 
 ## Compras
 
@@ -326,8 +336,7 @@ identifica por el uuid del turno y es idempotente. Cancelaciones, corte X y cort
 de turnos ajenos siguen requiriendo internet.
 
 Fase 5 (autorizada): inventario de yogurt de cada sucursal en tiempo real, solo en
-litros por sabor (hielitos, cereales y extras quedan para otra fase; los insumos tienen su propia
-sección). Libro
+litros por sabor (insumos, hielitos, cereales y extras tienen su propia sección en «Insumos»). Libro
 append-only `MovimientoInventarioSucursal` (trigger); el saldo es la suma. Arranca con el
 primer cierre por turno confirmado de la sucursal (`CONTEO_INICIAL`); lo ocurrido hasta
 ese momento no se registra. Después: `TRASPASO_RECIBIDO` (solo lo recibido), `VENTA`

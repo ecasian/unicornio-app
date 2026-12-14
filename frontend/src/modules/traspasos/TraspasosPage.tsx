@@ -5,7 +5,7 @@ import type { AuthUser } from '../../shared/api/auth';
 import { sucursalesApi } from '../../shared/api/sucursales';
 import { ubicacionSiRequiere } from '../../shared/ubicacion';
 import { pedidosAnticipadosApi, sumarDias } from '../../shared/api/pedidos-anticipados';
-import { insumosApi } from '../../shared/api/insumos';
+import { NOMBRE_CLASE, insumosApi, type ClaseInsumo } from '../../shared/api/insumos';
 import { propuestasAbastecimientoApi } from '../../shared/api/propuestas-abastecimiento';
 import { ESTADO_REQUISICION, requisicionesApi, resumenRequisicion, type Requisicion } from '../../shared/api/requisiciones';
 import { repartirLitros, repartirPiezas } from './precarga';
@@ -47,7 +47,12 @@ export function TraspasosPage() {
   // Insumos (fase B2): solo quien puede ver el inventario de insumos de producción los agrega.
   const conInsumos = permisos.includes('insumos:read');
   const inventarioInsumos = useQuery({ queryKey: ['inventario-insumos'], queryFn: insumosApi.inventario, enabled: puedeEnviar && conInsumos });
-  const insumosActivos = inventarioInsumos.data?.saldos.filter((i) => i.activo) ?? [];
+  // Insumos con su saldo de producción (requieren su conteo inicial) y hielitos, cereales y extras sin saldo.
+  const conConteoInsumos = inventarioInsumos.data?.conteoInicialRegistrado === true;
+  const insumosActivos: { insumoId: number; insumo: string; clase: ClaseInsumo; piezasPorPaquete: number | null; piezas: number | null }[] = [
+    ...(conConteoInsumos ? inventarioInsumos.data!.saldos.filter((i) => i.activo).map((i) => ({ ...i, clase: 'INSUMO' as const })) : []),
+    ...(inventarioInsumos.data?.articulos ?? []).map((a) => ({ ...a, piezas: null })),
+  ];
   const piezasDe = (linea: LineaInsumo) => {
     const insumo = insumosActivos.find((i) => i.insumoId === linea.insumoId);
     if (![linea.paquetes, linea.sueltas].every((v) => v === '' || ENTERO.test(v))) return null;
@@ -55,7 +60,10 @@ export function TraspasosPage() {
   };
   const insumosCompletos = lineasInsumo.every((l) => l.insumoId && (piezasDe(l) ?? 0) > 0);
   const insumosRepetidos = new Set(lineasInsumo.map((l) => l.insumoId)).size !== lineasInsumo.length;
-  const insumosExcedidos = lineasInsumo.filter((l) => l.insumoId && (piezasDe(l) ?? 0) > (insumosActivos.find((i) => i.insumoId === l.insumoId)?.piezas ?? 0));
+  const insumosExcedidos = lineasInsumo.filter((l) => {
+    const disponible = insumosActivos.find((i) => i.insumoId === l.insumoId)?.piezas;
+    return l.insumoId && disponible !== null && (piezasDe(l) ?? 0) > (disponible ?? 0);
+  });
   const actualizarInsumo = (key: number, cambio: Partial<LineaInsumo>) => setLineasInsumo((actual) => actual.map((l) => (l.key === key ? { ...l, ...cambio } : l)));
   const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
   const confirmados = useQuery({
@@ -122,7 +130,7 @@ export function TraspasosPage() {
     }),
     onSuccess: (traspaso) => {
       const piezas = (traspaso.insumos ?? []).reduce((suma, i) => suma + i.piezasEnviadas, 0);
-      setNotice(`Traspaso #${traspaso.id} enviado a ${traspaso.sucursal.nombre}: ${traspaso.litrosEnviados} L${piezas ? ` y ${piezas} piezas de insumos` : ''}. Se descontó de producción y queda en camino hasta que la sucursal lo reciba.`);
+      setNotice(`Traspaso #${traspaso.id} enviado a ${traspaso.sucursal.nombre}: ${traspaso.litrosEnviados} L${piezas ? ` y ${piezas} piezas de insumos y artículos` : ''}. Se descontó de producción y queda en camino hasta que la sucursal lo reciba.`);
       setLineas([lineaNueva()]); setLineasInsumo([]); setNota(''); setConNota(false); setPedidoIds([]); setRequisicionIds([]);
       void client.invalidateQueries({ queryKey: ['inventario-insumos'] });
       void client.invalidateQueries({ queryKey: ['pedidos-anticipados'] });
@@ -175,8 +183,8 @@ export function TraspasosPage() {
       </ul>
       <button type="button" onClick={() => setLineas((current) => [...current, lineaNueva()])} className="min-h-11 rounded border border-fuchsia-800 px-4 font-semibold text-fuchsia-900">Agregar sabor</button>
       {conInsumos && <fieldset className="space-y-3 rounded border p-3">
-        <legend className="px-1 text-sm font-semibold">Insumos (piezas)</legend>
-        {inventarioInsumos.data && !inventarioInsumos.data.conteoInicialRegistrado && <p className="text-sm text-amber-900">Producción todavía no registra el conteo inicial de insumos; regístralo en Producción → Insumos para enviarlos.</p>}
+        <legend className="px-1 text-sm font-semibold">Insumos y artículos (piezas)</legend>
+        {inventarioInsumos.data && !conConteoInsumos && <p className="text-sm text-amber-900">Producción todavía no registra el conteo inicial de insumos; regístralo en Producción → Insumos para enviarlos. Hielitos, cereales y extras sí se pueden enviar.</p>}
         {lineasInsumo.map((linea, index) => {
           const insumo = insumosActivos.find((i) => i.insumoId === linea.insumoId);
           const piezas = piezasDe(linea);
@@ -184,7 +192,7 @@ export function TraspasosPage() {
             <label className="grid min-w-0 gap-1 text-sm">Insumo
               <select aria-label={`Insumo ${index + 1}`} value={linea.insumoId} onChange={(event) => actualizarInsumo(linea.key, { insumoId: event.currentTarget.value ? Number(event.currentTarget.value) : '', paquetes: '' })} className="min-h-11 w-full min-w-0 rounded border px-3">
                 <option value="">Seleccionar insumo</option>
-                {insumosActivos.map((i) => <option key={i.insumoId} value={i.insumoId}>{i.insumo} · hay {i.piezas}</option>)}
+                {insumosActivos.map((i) => <option key={i.insumoId} value={i.insumoId}>{i.insumo} · {i.piezas === null ? NOMBRE_CLASE[i.clase] : `hay ${i.piezas}`}</option>)}
               </select>
             </label>
             <label className="grid min-w-0 gap-1 text-sm">Paquetes{insumo?.piezasPorPaquete ? ` de ${insumo.piezasPorPaquete}` : ''}
@@ -197,7 +205,7 @@ export function TraspasosPage() {
             <button type="button" onClick={() => setLineasInsumo((actual) => actual.filter((l) => l.key !== linea.key))} className="min-h-11 rounded px-3 text-red-800 underline">Quitar</button>
           </div>;
         })}
-        <button type="button" disabled={!inventarioInsumos.data?.conteoInicialRegistrado} onClick={() => setLineasInsumo((actual) => [...actual, insumoNuevo()])} className="min-h-11 rounded border border-slate-500 px-4 font-semibold text-slate-800 disabled:opacity-50">Agregar insumo</button>
+        <button type="button" disabled={!insumosActivos.length} onClick={() => setLineasInsumo((actual) => [...actual, insumoNuevo()])} className="min-h-11 rounded border border-slate-500 px-4 font-semibold text-slate-800 disabled:opacity-50">Agregar insumo o artículo</button>
         {insumosRepetidos && <p className="text-sm text-amber-900">Hay dos líneas con el mismo insumo; súmalas en una sola.</p>}
         {insumosExcedidos.length > 0 && <p className="text-sm text-red-800">No alcanzan los insumos de producción: {insumosExcedidos.map((l) => { const i = insumosActivos.find((x) => x.insumoId === l.insumoId)!; return `${i.insumo} (se envían ${piezasDe(l)}, hay ${i.piezas})`; }).join('; ')}.</p>}
       </fieldset>}

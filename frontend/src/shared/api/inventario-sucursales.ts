@@ -1,3 +1,4 @@
+import type { ClaseInsumo } from './insumos';
 import { request } from './request';
 
 export type TurnoInventario = 'MATUTINO' | 'VESPERTINO';
@@ -50,7 +51,7 @@ export type InventarioVivoDetalle = {
   /** Insumos en piezas (fase B): arrancan con el primer conteo de insumos de un cierre. */
   insumos: {
     iniciado: boolean; inicioAt: string | null;
-    lista: { insumoId: number; insumo: string; conteoAt: string | null; contado: number | null; ajusteUltimoConteo: number; recibido: number; vendido: number; cancelado: number; saldo: number; negativo: boolean; minimo: number | null; maximo: number | null; bajoMinimo: boolean }[];
+    lista: { insumoId: number; insumo: string; clase: ClaseInsumo; conteoAt: string | null; contado: number | null; ajusteUltimoConteo: number; recibido: number; vendido: number; cancelado: number; saldo: number; negativo: boolean; minimo: number | null; maximo: number | null; bajoMinimo: boolean }[];
   };
   movimientos: {
     id: number; tipo: TipoMovimientoVivo; litros: string; ocurridoAt: string; registradoAt: string; sabor: { id: number; nombre: string };

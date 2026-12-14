@@ -130,8 +130,7 @@ Un traspaso solo se cancela mientras está en camino (no recibido), con motivo
 obligatorio, por `ADMIN_GENERAL` o por quien lo envió; sus litros regresan a
 producción. No se envían traspasos hasta que producción registre su conteo
 inicial; los saborizados previos no se acreditan por separado.
-Las entregas a tiendas externas todavía no descuentan del inventario de
-producción.
+Las entregas a tiendas externas descuentan del inventario de producción (ver «Predicción de ventas»).
 
 ## Insumos
 
@@ -655,7 +654,12 @@ Solo el mismo día de la visita; volver a guardar crea una corrección versionad
 (trigger). Los agotados son las combinaciones contadas en cero. `/admin/visitas` muestra por visita entregado y
 merma en litros equivalentes, agotados y la venta estimada desde la visita anterior de la tienda: existencia
 anterior − merma anterior + entregado anterior − existencia actual (sin dato si falta el levantamiento o la
-entrega de alguna de las dos). La entrega no descuenta del inventario de producción ni cambia el pedido.
+entrega de alguna de las dos). La entrega no cambia el pedido. Al guardarla, lo entregado sale del inventario de producción en litros
+equivalentes por sabor (`ENTREGA_TIENDA`; la merma no cuenta); una corrección registra solo la diferencia
+(`AJUSTE_ENTREGA_TIENDA`). Se permite saldo negativo: el yogurt ya se entregó y nunca se bloquea al repartidor.
+Solo descuentan las entregas registradas con el conteo inicial de producción hecho
+(`EntregaVisita.descuentaProduccion`); si la primera versión de una visita no descontó, sus correcciones tampoco.
+Las entregas anteriores a este cambio no se descuentan.
 
 ## Fuera del alcance autorizado
 

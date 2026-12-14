@@ -67,7 +67,7 @@ export function InventarioProduccionPage() {
       <h2 className="text-xl font-bold">Últimos movimientos</h2>
       <ul className="mt-3 divide-y text-sm">
         {inventario.data.movimientos.map((item) => <li key={item.id} className="flex flex-wrap justify-between gap-2 py-2">
-          <span>{fecha(item.fecha)} · {item.descripcion}{item.traspasoId ? ` #${item.traspasoId}` : ''} · {item.sabor}{item.actor ? ` · ${item.actor}` : ''}</span>
+          <span>{fecha(item.fecha)} · {item.descripcion}{item.traspasoId ? ` #${item.traspasoId}` : ''}{item.tienda ? ` · ${item.tienda}` : ''} · {item.sabor}{item.actor ? ` · ${item.actor}` : ''}</span>
           <span className={`font-semibold ${item.litros.startsWith('-') ? 'text-red-800' : 'text-emerald-800'}`}>{item.litros.startsWith('-') ? '' : '+'}{item.litros} L</span>
         </li>)}
       </ul>

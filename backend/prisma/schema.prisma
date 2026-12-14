@@ -626,6 +626,8 @@ enum TipoMovimientoProduccion {
   TRASPASO_SALIDA
   AJUSTE_TRASPASO
   CANCELACION_TRASPASO
+  ENTREGA_TIENDA
+  AJUSTE_ENTREGA_TIENDA
 }
 
 enum FormatoTraspaso {
@@ -680,15 +682,18 @@ model MovimientoInventarioProduccion {
   conteoId            Int?
   acondicionamientoId Int?                         @unique
   traspasoId          Int?
+  entregaVisitaId     Int?
   actorUsuarioId      Int?
   createdAt           DateTime                     @default(now())
   sabor               Sabor                        @relation(fields: [saborId], references: [id], onDelete: Restrict)
   conteo              ConteoProduccion?            @relation(fields: [conteoId], references: [id], onDelete: Restrict)
   acondicionamiento   AcondicionamientoYogurtBase? @relation(fields: [acondicionamientoId], references: [id], onDelete: Restrict)
   traspaso            TraspasoSucursal?            @relation(fields: [traspasoId], references: [id], onDelete: Restrict)
+  entregaVisita       EntregaVisita?               @relation(fields: [entregaVisitaId], references: [id], onDelete: Restrict)
   actor               UsuarioInterno?              @relation(fields: [actorUsuarioId], references: [id], onDelete: Restrict)
 
   @@index([saborId, createdAt])
+  @@index([entregaVisitaId])
 }
 
 /// Traspaso de producción a sucursal: se descuenta al enviar y se acredita a la sucursal lo recibido.
@@ -1407,14 +1412,17 @@ model DetalleTraspasoInsumo {
 /// Entrega real y merma de una visita a tienda, capturadas después del levantamiento. Una corrección crea
 /// una versión nueva (corrigeEntregaId); la vigente es la que nadie corrigió.
 model EntregaVisita {
-  id               Int                    @id @default(autoincrement())
-  visitaClienteId  Int
-  corrigeEntregaId Int?                   @unique
-  createdAt        DateTime               @default(now())
-  visitaCliente    VisitaCliente          @relation(fields: [visitaClienteId], references: [id], onDelete: Restrict)
-  corrigeEntrega   EntregaVisita?         @relation("CorreccionesEntrega", fields: [corrigeEntregaId], references: [id], onDelete: Restrict)
-  corregidaPor     EntregaVisita?         @relation("CorreccionesEntrega")
-  detalles         DetalleEntregaVisita[]
+  id                    Int                              @id @default(autoincrement())
+  visitaClienteId       Int
+  corrigeEntregaId      Int?                             @unique
+  /// Si lo entregado se descuenta del inventario de producción (entregas nuevas con conteo inicial).
+  descuentaProduccion   Boolean                          @default(false)
+  createdAt             DateTime                         @default(now())
+  visitaCliente         VisitaCliente                    @relation(fields: [visitaClienteId], references: [id], onDelete: Restrict)
+  corrigeEntrega        EntregaVisita?                   @relation("CorreccionesEntrega", fields: [corrigeEntregaId], references: [id], onDelete: Restrict)
+  corregidaPor          EntregaVisita?                   @relation("CorreccionesEntrega")
+  detalles              DetalleEntregaVisita[]
+  movimientosProduccion MovimientoInventarioProduccion[]
 
   @@index([visitaClienteId])
 }

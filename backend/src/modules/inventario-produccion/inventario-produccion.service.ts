@@ -13,6 +13,8 @@ const NOMBRE_TIPO: Readonly<Record<TipoMovimientoProduccion, string>> = {
   TRASPASO_SALIDA: 'Salida por traspaso a sucursal',
   AJUSTE_TRASPASO: 'Ajuste por resolución de traspaso',
   CANCELACION_TRASPASO: 'Regresó por cancelación de traspaso',
+  ENTREGA_TIENDA: 'Salida por entrega a tienda',
+  AJUSTE_ENTREGA_TIENDA: 'Ajuste por corrección de entrega a tienda',
 };
 
 @Injectable()
@@ -27,7 +29,10 @@ export class InventarioProduccionService {
         tx.conteoProduccion.findFirst({ orderBy: { id: 'desc' }, select: { id: true, createdAt: true, actor: { select: { nombre: true } } } }),
         tx.movimientoInventarioProduccion.findMany({
           orderBy: { id: 'desc' }, take: 50,
-          select: { id: true, tipo: true, litros: true, createdAt: true, traspasoId: true, sabor: { select: { nombre: true } }, actor: { select: { nombre: true } } },
+          select: {
+            id: true, tipo: true, litros: true, createdAt: true, traspasoId: true, sabor: { select: { nombre: true } }, actor: { select: { nombre: true } },
+            entregaVisita: { select: { visitaCliente: { select: { cliente: { select: { nombre: true } } } } } },
+          },
         }),
       ]);
       return {
@@ -41,6 +46,7 @@ export class InventarioProduccionService {
         movimientos: movimientos.map((item) => ({
           id: item.id, tipo: item.tipo, descripcion: NOMBRE_TIPO[item.tipo], sabor: item.sabor.nombre,
           litros: item.litros.toString(), fecha: item.createdAt, actor: item.actor?.nombre ?? null, traspasoId: item.traspasoId,
+          tienda: item.entregaVisita?.visitaCliente.cliente.nombre ?? null,
         })),
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });

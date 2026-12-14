@@ -1,11 +1,13 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
-import { Prisma } from '@prisma/client';
+import { Prisma, TipoMovimientoProduccion } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayNotEmpty, IsArray, IsInt, Max, Min, ValidateNested } from 'class-validator';
 import { PrismaService } from '../../db/prisma.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
+import { CurrentUser, type AuthenticatedUser } from '../autenticacion/auth.security.js';
+import { lockInventarioProduccion } from '../inventario-produccion/inventario-produccion.ledger.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE } from '../stock-objetivo/stock-objetivo.service.js';
 
@@ -33,6 +35,7 @@ const entregaInclude = {
 
 const vista = (e: Prisma.EntregaVisitaGetPayload<{ include: typeof entregaInclude }>) => ({
   id: e.id, visitaClienteId: e.visitaClienteId, corrigeEntregaId: e.corrigeEntregaId, createdAt: e.createdAt, vigente: e.corregidaPor === null,
+  descuentaProduccion: e.descuentaProduccion,
   detalles: e.detalles.map((d) => ({
     saborId: d.saborId, sabor: d.sabor.nombre, presentacionId: d.presentacionId, presentacion: d.presentacion.nombre, entregado: d.entregado, merma: d.merma,
   })),
@@ -41,6 +44,9 @@ const vista = (e: Prisma.EntregaVisitaGetPayload<{ include: typeof entregaInclud
 /**
  * Entrega real y merma de una visita a tienda (requisito de la predicción de ventas): se capturan después del
  * levantamiento, con sus mismas combinaciones. Volver a registrar el mismo día crea una corrección versionada.
+ * Lo entregado sale del inventario de producción (litros equivalentes por sabor); una corrección registra solo la
+ * diferencia. Descuentan las entregas nuevas con el conteo inicial de producción hecho; si la primera versión de
+ * una visita no descontó, sus correcciones tampoco. Se permite saldo negativo: el yogurt ya se entregó.
  */
 @Injectable()
 export class EntregasService {
@@ -57,7 +63,7 @@ export class EntregasService {
     return { entrega: entrega ? vista(entrega) : null };
   }
 
-  async registrar(clienteId: number, visitaId: number, data: RegistrarEntregaDto) {
+  async registrar(clienteId: number, visitaId: number, data: RegistrarEntregaDto, actor?: AuthenticatedUser) {
     const claves = data.detalles.map((d) => `${d.saborId}:${d.presentacionId}`);
     if (new Set(claves).size !== claves.length) throw new BadRequestException('No repitas una combinación de sabor y presentación');
     try {
@@ -78,14 +84,19 @@ export class EntregasService {
           throw new BadRequestException('Captura la entrega y la merma de cada combinación del levantamiento, incluso en cero');
         }
         await tx.$queryRaw`SELECT id FROM "EntregaVisita" WHERE "visitaClienteId" = ${visitaId} FOR UPDATE`;
-        const anterior = await tx.entregaVisita.findFirst({ where: { visitaClienteId: visitaId, corregidaPor: null }, select: { id: true } });
+        const anterior = await tx.entregaVisita.findFirst({ where: { visitaClienteId: visitaId, corregidaPor: null }, select: { id: true, descuentaProduccion: true } });
+        // Siempre después del candado del cliente: candado del inventario de producción.
+        await lockInventarioProduccion(tx);
+        const conConteoInicial = Boolean(await tx.conteoProduccion.findFirst({ select: { id: true } }));
+        const descuentaProduccion = anterior ? anterior.descuentaProduccion : conConteoInicial;
         const entrega = await tx.entregaVisita.create({
           data: {
-            visitaClienteId: visitaId, corrigeEntregaId: anterior?.id ?? null,
+            visitaClienteId: visitaId, corrigeEntregaId: anterior?.id ?? null, descuentaProduccion,
             detalles: { create: data.detalles.map(({ saborId, presentacionId, entregado, merma }) => ({ saborId, presentacionId, entregado, merma })) },
           },
           include: entregaInclude,
         });
+        if (descuentaProduccion) await descontarDeProduccion(tx, entrega, visitaId, Boolean(anterior), actor?.id ?? null);
         await recordMutationSucceededInTransaction(tx);
         return vista(entrega);
       });
@@ -96,6 +107,37 @@ export class EntregasService {
       throw error;
     }
   }
+}
+
+/**
+ * Lleva el inventario de producción a «menos lo entregado» en esta visita: compara los litros de la versión nueva
+ * con lo que ya descontaron las versiones anteriores y registra la diferencia por sabor.
+ */
+async function descontarDeProduccion(
+  tx: Prisma.TransactionClient,
+  entrega: Prisma.EntregaVisitaGetPayload<{ include: typeof entregaInclude }>,
+  visitaId: number,
+  esCorreccion: boolean,
+  actorUsuarioId: number | null,
+) {
+  const objetivo = new Map<number, Prisma.Decimal>();
+  for (const d of entrega.detalles) {
+    const litros = new Prisma.Decimal(d.presentacion.litrosEquivalentes).times(d.entregado);
+    objetivo.set(d.saborId, (objetivo.get(d.saborId) ?? new Prisma.Decimal(0)).minus(litros));
+  }
+  const previos = await tx.movimientoInventarioProduccion.groupBy({
+    by: ['saborId'], where: { entregaVisita: { visitaClienteId: visitaId }, NOT: { entregaVisitaId: entrega.id } }, _sum: { litros: true },
+  });
+  const descontado = new Map(previos.map((p) => [p.saborId, p._sum.litros ?? new Prisma.Decimal(0)]));
+  const saborIds = [...new Set([...objetivo.keys(), ...descontado.keys()])].sort((a, b) => a - b);
+  const movimientos = saborIds
+    .map((saborId) => ({ saborId, litros: (objetivo.get(saborId) ?? new Prisma.Decimal(0)).minus(descontado.get(saborId) ?? new Prisma.Decimal(0)) }))
+    .filter(({ litros }) => !litros.isZero())
+    .map(({ saborId, litros }) => ({
+      saborId, litros, entregaVisitaId: entrega.id, actorUsuarioId,
+      tipo: esCorreccion ? TipoMovimientoProduccion.AJUSTE_ENTREGA_TIENDA : TipoMovimientoProduccion.ENTREGA_TIENDA,
+    }));
+  if (movimientos.length) await tx.movimientoInventarioProduccion.createMany({ data: movimientos });
 }
 
 @ApiTags('visitas-cliente')
@@ -111,7 +153,12 @@ export class EntregasController {
 
   @Post()
   @ApiOperation({ summary: 'Registrar (o corregir el mismo día) la entrega real y la merma de una visita' })
-  registrar(@Param('clienteId', ParseIntPipe) clienteId: number, @Param('visitaId', ParseIntPipe) visitaId: number, @Body() data: RegistrarEntregaDto) {
-    return this.entregas.registrar(clienteId, visitaId, data);
+  registrar(
+    @Param('clienteId', ParseIntPipe) clienteId: number,
+    @Param('visitaId', ParseIntPipe) visitaId: number,
+    @Body() data: RegistrarEntregaDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.entregas.registrar(clienteId, visitaId, data, actor);
   }
 }

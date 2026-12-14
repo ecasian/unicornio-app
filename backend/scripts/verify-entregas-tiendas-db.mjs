@@ -32,7 +32,9 @@ try {
   assert.equal(await prisma.entregaVisita.count(), 0, 'La base debe estar vacía de entregas');
   const s = randomUUID().slice(0, 6);
   const litro = await prisma.presentacion.findFirstOrThrow({ where: { litrosEquivalentes: 1 } });
-  const [fresa, nuez] = await Promise.all(['Fresa', 'Nuez'].map((nombre) => prisma.sabor.create({ data: { nombre: `${nombre} ${s}` } })));
+  // En orden: los movimientos se comparan ordenados por saborId (Fresa primero).
+  const fresa = await prisma.sabor.create({ data: { nombre: `Fresa ${s}` } });
+  const nuez = await prisma.sabor.create({ data: { nombre: `Nuez ${s}` } });
   await prisma.saborPresentacion.createMany({ data: [fresa, nuez].map((sabor) => ({ saborId: sabor.id, presentacionId: litro.id, habilitada: true })) });
   const tienda = await prisma.cliente.create({ data: { nombre: `Abarrotes ${s}`, celular: '5512345678', direccion: 'Calle 1', manejaMedioLitro: false } });
   await prisma.stockObjetivo.createMany({ data: [{ clienteId: tienda.id, saborId: fresa.id, presentacionId: litro.id, cantidad: 10 }, { clienteId: tienda.id, saborId: nuez.id, presentacionId: litro.id, cantidad: 5 }] });

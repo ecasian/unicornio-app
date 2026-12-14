@@ -1,0 +1,83 @@
+# Pruebas automáticas del ERP en cada pull request y en main: lint, pruebas y build del backend y del frontend,
+# Prisma (validación, migraciones desde cero y que coincidan con el esquema) y los verificadores PostgreSQL.
+# Corre contra un PostgreSQL desechable del propio runner: nunca toca staging ni producción.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: unicornio
+          POSTGRES_PASSWORD: unicornio-ci
+          POSTGRES_DB: unicornio_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U unicornio"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://unicornio:unicornio-ci@localhost:5432/unicornio_ci
+      SHADOW_DATABASE_URL: postgresql://unicornio:unicornio-ci@localhost:5432/unicornio_shadow
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Prisma validate
+        run: npx prisma validate
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Migraciones desde cero
+        run: npx prisma migrate deploy
+      - name: Las migraciones coinciden con el esquema
+        run: |
+          PGPASSWORD=unicornio-ci psql -h localhost -U unicornio -d postgres -c "CREATE DATABASE unicornio_shadow"
+          npx prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url "$SHADOW_DATABASE_URL" --exit-code
+      - name: Verificadores PostgreSQL
+        run: node scripts/ci-verificadores.mjs
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

@@ -27,7 +27,9 @@ function setValue(input: HTMLInputElement | HTMLSelectElement, value: string) {
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-const saldos = { conteoInicialRegistrado: true, ultimoConteo: { id: 1, fecha: '2026-11-21T08:00:00.000Z', actor: 'Operador' }, movimientos: [],
+const saldos = { conteoInicialRegistrado: true, ultimoConteo: { id: 1, fecha: '2026-11-21T08:00:00.000Z', actor: 'Operador' }, movimientos: [
+  { id: 9, tipo: 'ENTREGA_TIENDA', descripcion: 'Salida por entrega a tienda', sabor: 'Fresa', litros: '-6', fecha: '2026-11-21T09:00:00.000Z', actor: 'Jonathan', traspasoId: null, tienda: 'Abarrotes Lupita' },
+],
   saldos: [{ saborId: 1, sabor: 'Fresa', activo: true, litros: '25' }, { saborId: 2, sabor: 'Nuez', activo: true, litros: '3' }] };
 const traspasoBase = { id: 9, sucursal: { id: 4, nombre: 'Rincón del Colibrí' }, enviadoPor: { id: 2, nombre: 'Operador' }, enviadoAt: '2026-11-21T09:00:00.000Z', notaEnvio: null,
   recibidoPor: null, recibidoAt: null, notaRecepcion: null, resueltoPor: null, resueltoAt: null, resolucion: null, notaResolucion: null, litrosEnviados: '21', litrosRecibidos: null,
@@ -82,6 +84,7 @@ describe('Inventario de producción y traspasos UX', () => {
   it('registers a production count only with the counted flavors', async () => {
     await render(<InventarioProduccionPage />, ['inventario-produccion:read', 'inventario-produccion:manage']);
     expect(container.textContent).toContain('25 L');
+    expect(container.textContent).toContain('Salida por entrega a tienda · Abarrotes Lupita · Fresa · Jonathan');
     await act(async () => button('Registrar conteo físico')!.click());
     await act(async () => setValue(container.querySelector('input[aria-label="Litros contados de Fresa"]') as HTMLInputElement, '24,5'));
     expect(button('Guardar conteo (1 sabores)')!.disabled).toBe(false);

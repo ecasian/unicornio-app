@@ -50,7 +50,7 @@ export type InventarioProduccion = {
   conteoInicialRegistrado: boolean;
   ultimoConteo: { id: number; fecha: string; actor: string } | null;
   saldos: { saborId: number; sabor: string; activo: boolean; litros: string }[];
-  movimientos: { id: number; tipo: string; descripcion: string; sabor: string; litros: string; fecha: string; actor: string | null; traspasoId: number | null }[];
+  movimientos: { id: number; tipo: string; descripcion: string; sabor: string; litros: string; fecha: string; actor: string | null; traspasoId: number | null; tienda?: string | null }[];
 };
 
 const json = (method: string, body: unknown) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

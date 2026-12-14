@@ -317,8 +317,19 @@ ventas del turno abierto, con motivo y usuario/contraseña de un administrador
 `CancelacionVentaPos` sin modificar la venta y el corte las descuenta. Turnos
 cerrados, movimientos y cancelaciones no se modifican (triggers). La contraseña del
 administrador nunca se guarda ni se audita. El ERP consulta los cortes por día
-(`/admin/pos/cortes`, permiso `pos:manage`). La aprobación remota de cancelaciones
-queda para la vista remota de los dueños.
+(`/admin/pos/cortes`, permiso `pos:manage`).
+
+Cancelaciones a distancia (autorizado): además de la contraseña en la tablet, la cajera
+puede pedir con motivo que un administrador apruebe la cancelación de una venta de su turno
+abierto (requiere internet; idempotente por `uuid`; una sola pendiente por venta;
+`SolicitudCancelacionVentaPos`, solo cambia de pendiente a su estado final, trigger). Solo
+`ADMIN_GENERAL` (permiso `pos:cancelaciones-remotas`) la aprueba o la rechaza con motivo en
+el ERP (`/sucursales/cancelaciones`, se actualiza sola; aparece en los pendientes del
+inicio). Aprobar tiene el mismo efecto que la contraseña (`CancelacionVentaPos` con quien
+aprobó). La solicitud vence si el turno se corta sin respuesta (la venta no se cancela; la
+tablet lo advierte antes del corte) o si la venta se cancela antes con contraseña. La tablet
+revisa la respuesta, imprime el comprobante y abre el cajón si hay efectivo que devolver.
+Sin notificaciones push.
 
 Fase 4 (autorizada): operación sin internet. La tablet guarda en una cola local
 (SQLite) toda apertura de turno, venta, movimiento de caja y corte Z, y la sube en
@@ -618,7 +629,7 @@ Secure, CSRF, sesiones y permisos en ese environment.
 
 Los dueños autorizaron el inicio del ERP web con pendientes y un tablero de
 indicadores. Los pendientes (`GET /api/inicio/pendientes`) muestran a cada cuenta
-solo lo que puede resolver: pedidos anticipados por confirmar, traspasos con
+solo lo que puede resolver: cancelaciones de venta por aprobar, pedidos anticipados por confirmar, traspasos con
 diferencia, propuestas de abastecimiento en borrador y cortes de ayer y hoy con
 diferencia; no crean estados nuevos. El tablero (`GET /api/tablero`, permiso
 `tablero:read`, solo `ADMIN_GENERAL`) es de solo lectura y usa los periodos hoy

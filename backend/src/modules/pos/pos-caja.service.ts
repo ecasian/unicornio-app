@@ -2,9 +2,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { ConfigService } from '@nestjs/config';
 import { MomentoConteoInventario, Prisma, TipoMovimientoCaja } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service.js';
-import { registrarCancelacion } from '../inventario-sucursales/inventario-vivo.ledger.js';
 import { registrarConteoCaja } from '../inventario-sucursales/conteo-caja.js';
-import { registrarCancelacionInsumos, registrarConteoInsumos, renglonesConteoInsumos, type RenglonConteoInsumo } from '../insumos/insumos-sucursal.ledger.js';
+import { registrarConteoInsumos, renglonesConteoInsumos, type RenglonConteoInsumo } from '../insumos/insumos-sucursal.ledger.js';
 import type { RenglonConteo } from '../inventario-sucursales/surtido.js';
 import { turnoParaApertura } from '../sucursales/horarios.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
@@ -15,6 +14,7 @@ import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/bu
 import type { AutorizacionAdminDto } from './dto.js';
 import type { TerminalAutenticada } from './pos-terminales.service.js';
 import { formatoFolio } from './folio.js';
+import { aplicarCancelacion, vencerSolicitudes } from './cancelacion-venta.js';
 
 const D = (valor: string | number) => new Prisma.Decimal(valor);
 const PERMISO_AUTORIZAR = 'pos:autorizar';
@@ -382,6 +382,8 @@ export class PosCajaService {
         const renglones = await renglonesConteoInsumos(tx, abierto.sucursalId, insumos.renglones, insumos.tolerante);
         await registrarConteoInsumos(tx, { id: abierto.id, sucursalId: abierto.sucursalId }, renglones, { at: cerradoAt, usuarioId: cajera.id, sinConexion: Boolean(opciones.sinConexion) });
       }
+      // Las cancelaciones pedidas a distancia que nadie contestó vencen con el corte.
+      await vencerSolicitudes(tx, { turnoId: abierto.id });
       await tx.turnoCaja.update({
         where: { id: abierto.id },
         data: {
@@ -409,7 +411,10 @@ export class PosCajaService {
     if (!turno) return { ventas: [] };
     const ventas = await this.prisma.ventaPos.findMany({
       where: { turnoId: turno.id },
-      select: { id: true, consecutivo: true, total: true, descuento: true, vendidaAt: true, pagos: { select: { metodo: true, monto: true } }, cancelacion: { select: { motivo: true, createdAt: true } }, _count: { select: { detalles: true } } },
+      select: {
+        id: true, consecutivo: true, total: true, descuento: true, vendidaAt: true, pagos: { select: { metodo: true, monto: true } }, cancelacion: { select: { motivo: true, createdAt: true } }, _count: { select: { detalles: true } },
+        solicitudesCancelacion: { where: { estado: 'PENDIENTE' }, select: { id: true } },
+      },
       orderBy: { consecutivo: 'desc' },
       take: 200,
     });
@@ -417,6 +422,7 @@ export class PosCajaService {
       ventas: ventas.map((venta) => ({
         id: venta.id, folio: formatoFolio(terminal.id, venta.consecutivo), total: venta.total.toFixed(2), descuento: venta.descuento.toFixed(2), vendidaAt: venta.vendidaAt, renglones: venta._count.detalles,
         pagos: venta.pagos.map((pago) => ({ metodo: pago.metodo, monto: pago.monto.toFixed(2) })), cancelada: Boolean(venta.cancelacion),
+        cancelacionPedida: venta.solicitudesCancelacion.length > 0,
       })),
     };
   }
@@ -434,12 +440,10 @@ export class PosCajaService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.turnoPropioBloqueado(tx, terminal.id, abierto.usuarioId);
-        const cancelacion = await tx.cancelacionVentaPos.create({
-          data: { ventaId: venta.id, turnoId: abierto.id, solicitadaPorId: cajera.id, autorizadaPorId: admin.id, motivo: data.motivo.trim() },
-        });
-        // La cancelación regresa al inventario de la sucursal los litros que la venta había descontado.
-        await registrarCancelacion(tx, cancelacion, terminal.sucursal.id);
-        await registrarCancelacionInsumos(tx, cancelacion, terminal.sucursal.id);
+        // La cancelación regresa al inventario de la sucursal lo que la venta había descontado; una solicitud a distancia
+        // pendiente de esta venta queda vencida.
+        const cancelacion = await aplicarCancelacion(tx, { ventaId: venta.id, turnoId: abierto.id, sucursalId: terminal.sucursal.id, solicitadaPorId: cajera.id, autorizadaPorId: admin.id, motivo: data.motivo });
+        await vencerSolicitudes(tx, { ventaId: venta.id });
         await tx.eventoAuditoria.create({ data: {
           actorUsuarioId: cajera.id, accion: 'POS_SALE_CANCELLED', ruta: `/api/pos/terminal/ventas/${venta.id}/cancelacion`, metodo: 'POST', resultado: 'SUCCESS', requestId,
           metadata: { ventaId: venta.id, cancelacionId: cancelacion.id, autorizadoPorId: admin.id },

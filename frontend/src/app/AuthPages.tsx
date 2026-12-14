@@ -249,6 +249,8 @@ function describirPendiente(pendiente: Pendiente, hoy: string) {
   const n = pendiente.cantidad;
   const plural = (uno: string, varios: string) => (n === 1 ? uno : varios);
   switch (pendiente.tipo) {
+    case 'CANCELACIONES_POR_APROBAR':
+      return { texto: `${n} ${plural('cancelación de venta esperando tu aprobación', 'cancelaciones de venta esperando tu aprobación')}`, accion: 'Responder', to: '/sucursales/cancelaciones' };
     case 'PEDIDOS_POR_CONFIRMAR':
       return { texto: `${n} ${plural('pedido anticipado por confirmar', 'pedidos anticipados por confirmar')}`, accion: 'Revisar', to: '/produccion/pedidos-anticipados' };
     case 'TRASPASOS_CON_DIFERENCIA':

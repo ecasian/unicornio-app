@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { IsUUID, ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { CategoriaProductoPos } from '@prisma/client';
 
 const PRECIO = /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/;
@@ -331,6 +331,21 @@ export class CancelarVentaDto {
 
   @ApiProperty({ type: AutorizacionAdminDto }) @ValidateNested() @Type(() => AutorizacionAdminDto)
   autorizacion!: AutorizacionAdminDto;
+}
+
+
+/** Cancelación pedida a distancia: la aprueba o rechaza un administrador en el ERP. */
+export class SolicitarCancelacionDto {
+  @ApiProperty({ description: 'Generado por la tablet; reenviarlo devuelve la misma solicitud' }) @IsUUID()
+  uuid!: string;
+
+  @ApiProperty({ example: 'El cliente cambió de opinión' }) @IsString() @Length(3, 200) @Matches(/\S{2,}/)
+  motivo!: string;
+}
+
+export class RechazarCancelacionDto {
+  @ApiProperty({ example: 'La venta sí se entregó' }) @IsString() @Length(3, 200) @Matches(/\S{2,}/)
+  motivo!: string;
 }
 
 // ---- Fase 4: sincronización de la cola de la tablet ---------------------------

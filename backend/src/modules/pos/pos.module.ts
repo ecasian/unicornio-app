@@ -2,6 +2,8 @@ import { RequisicionesModule } from '../requisiciones/requisiciones.module.js';
 import { Module } from '@nestjs/common';
 import { PosAdminController } from './pos-admin.controller.js';
 import { CancelacionesRemotasController } from './cancelaciones-remotas.controller.js';
+import { EnVivoController } from './en-vivo.controller.js';
+import { PosEnVivoService } from './pos-en-vivo.service.js';
 import { PosCancelacionesRemotasService } from './pos-cancelaciones-remotas.service.js';
 import { PedidosAnticipadosController } from './pedidos-anticipados.controller.js';
 import { PosPedidosService } from './pos-pedidos.service.js';
@@ -16,7 +18,7 @@ import { TraspasosModule } from '../traspasos/traspasos.module.js';
 
 @Module({
   imports: [TraspasosModule, RequisicionesModule],
-  controllers: [PosAdminController, PosTerminalController, PedidosAnticipadosController, CancelacionesRemotasController],
-  providers: [PosTerminalesService, PosCatalogoService, PosVentasService, PosCajaService, PosSincronizacionService, PosPedidosService, PosCancelacionesRemotasService, PosTerminalGuard],
+  controllers: [PosAdminController, PosTerminalController, PedidosAnticipadosController, CancelacionesRemotasController, EnVivoController],
+  providers: [PosTerminalesService, PosCatalogoService, PosVentasService, PosCajaService, PosSincronizacionService, PosPedidosService, PosCancelacionesRemotasService, PosEnVivoService, PosTerminalGuard],
 })
 export class PosModule {}

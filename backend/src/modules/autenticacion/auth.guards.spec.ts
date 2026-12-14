@@ -103,6 +103,8 @@ describe('permission matrix', () => {
     ['GET', '/api/propuestas-abastecimiento/aprobada', 'traspasos:manage'],
     ['GET', '/api/requisiciones', 'requisiciones:read'],
     ['POST', '/api/requisiciones/3/cancelacion', 'requisiciones:cancel'],
+    ['GET', '/api/pos/en-vivo', 'vista-remota:read'],
+    ['GET', '/api/pos/en-vivo/2', 'vista-remota:read'],
     ['GET', '/api/pos/cancelaciones-remotas', 'pos:cancelaciones-remotas'],
     ['POST', '/api/pos/cancelaciones-remotas/3/aprobacion', 'pos:cancelaciones-remotas'],
     ['POST', '/api/pos/cancelaciones-remotas/3/rechazo', 'pos:cancelaciones-remotas'],

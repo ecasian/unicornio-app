@@ -411,7 +411,15 @@ la mitad no cabe en tres decimales, el redondeo queda en el primero); la cancela
 regresa lo descontado. Aplica también en la cola sin internet. Los pedidos anticipados
 siguen con un solo sabor por renglón.
 
-Fase siguiente planeada, con su propio slice: vista remota para los dueños.
+Vista remota para los dueños (autorizada): pantalla «En vivo» del ERP (`/sucursales/en-vivo`,
+`GET /api/pos/en-vivo` y `/api/pos/en-vivo/:sucursalId`, permiso `vista-remota:read`, solo
+`ADMIN_GENERAL`), de solo lectura y para el celular; se actualiza cada 30 segundos. Por sucursal activa:
+si la tablet está en línea (contacto en los últimos 5 minutos), la caja abierta (cajera, turno y el
+efectivo que debería haber, calculado como el corte X, sin imprimir ni avisar en la tablet), la venta del
+día por la hora de la tablet sin canceladas (tickets, por método de pago y canceladas aparte), sabores e
+insumos en el mínimo, cancelaciones por aprobar y pedidos anticipados por confirmar o para hoy, con
+enlaces a sus pantallas. El detalle de una sucursal agrega los métodos de pago, lo que está en el mínimo y
+los últimos 10 tickets del día con sus productos. No registra ventas ni cambia nada.
 Fuera del POS por ahora: facturación CFDI, integración con terminal bancaria,
 crédito a clientes y programas de lealtad.
 

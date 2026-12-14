@@ -24,6 +24,7 @@ import { PedidosAnticipadosPage } from '../modules/pedidos-anticipados/PedidosAn
 import { UbicacionesPage } from '../modules/ubicaciones/UbicacionesPage';
 import { QueProducirPage } from '../modules/que-producir/QueProducirPage';
 import { CortesPosPage } from '../modules/pos/CortesPosPage';
+import { CancelacionesRemotasPage } from '../modules/pos/CancelacionesRemotasPage';
 import { ReporteVentasPage } from '../modules/reportes/ReporteVentasPage';
 import { InsumosCatalogoPage } from '../modules/insumos/InsumosCatalogoPage';
 import { InventarioInsumosPage } from '../modules/insumos/InventarioInsumosPage';
@@ -53,6 +54,7 @@ export function AppRouter() {
       <Route path="/admin/pos/terminales" element={<TerminalesPosPage />} />
       <Route path="/admin/pos/productos" element={<ProductosPosPage />} />
       <Route path="/admin/pos/cortes" element={<CortesPosPage />} />
+      <Route path="/sucursales/cancelaciones" element={<CancelacionesRemotasPage />} />
       <Route path="/sucursales/reporte-ventas" element={<ReporteVentasPage />} />
       <Route path="/produccion/insumos" element={<InventarioInsumosPage />} />
       <Route path="/configuracion/insumos" element={<InsumosCatalogoPage />} />

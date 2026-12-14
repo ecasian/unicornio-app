@@ -39,6 +39,7 @@ export const navItems: NavItem[] = [
   { seccion: 'sucursales', label: 'Inventario en vivo', to: '/inventario-sucursales/vivo', permission: 'inventario-sucursales:read' },
   { seccion: 'sucursales', label: 'Inventario por turno', to: '/inventario-sucursales/consulta', permission: 'inventario-sucursales:read' },
   { seccion: 'sucursales', label: 'Propuestas', to: '/sucursales/propuesta-abastecimiento', permission: 'abastecimiento:manage' },
+  { seccion: 'sucursales', label: 'Cancelaciones', to: '/sucursales/cancelaciones', permission: 'pos:cancelaciones-remotas' },
   { seccion: 'sucursales', label: 'Cortes de caja', to: '/admin/pos/cortes', permission: 'pos:manage' },
   { seccion: 'sucursales', label: 'Reporte de ventas', to: '/sucursales/reporte-ventas', permission: 'reportes-ventas:read' },
   // Reparto a tiendas externas.

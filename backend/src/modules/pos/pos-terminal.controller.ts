@@ -1,11 +1,12 @@
 import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PosTerminalRoute } from '../autenticacion/auth.security.js';
-import { AbrirTurnoDto, CancelarPedidoDto, CancelarVentaDto, CrearPedidoDto, EntregarPedidoDto, RangoPedidosQuery, CorteXDto, CorteZDto, EmparejarTerminalDto, IniciarSesionPosDto, MovimientoCajaDto, RegistrarVentaDto, SincronizarDto } from './dto.js';
+import { AbrirTurnoDto, CancelarPedidoDto, CancelarVentaDto, SolicitarCancelacionDto, CrearPedidoDto, EntregarPedidoDto, RangoPedidosQuery, CorteXDto, CorteZDto, EmparejarTerminalDto, IniciarSesionPosDto, MovimientoCajaDto, RegistrarVentaDto, SincronizarDto } from './dto.js';
 import { PosSincronizacionService } from './pos-sincronizacion.service.js';
 import { esTokenBienFormado } from './pos-tokens.js';
 import { CABECERA_SESION_POS } from './pos-terminal.guard.js';
 import { PosCajaService } from './pos-caja.service.js';
+import { PosCancelacionesRemotasService } from './pos-cancelaciones-remotas.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
 import { PosVentasService } from './pos-ventas.service.js';
@@ -31,6 +32,7 @@ export class PosTerminalController {
     private readonly ventas: PosVentasService, private readonly caja: PosCajaService,
     private readonly sincronizacion: PosSincronizacionService, private readonly traspasos: TraspasosService,
     private readonly pedidos: PosPedidosService, private readonly requisiciones: RequisicionesService,
+    private readonly cancelacionesRemotas: PosCancelacionesRemotasService,
   ) {}
 
   @Post('emparejamiento')
@@ -227,6 +229,20 @@ export class PosTerminalController {
   @ApiOperation({ summary: 'Cancelar una venta del turno abierto con autorización de administrador' })
   cancelarVenta(@Param('id', ParseIntPipe) id: number, @Body() data: CancelarVentaDto, @Req() request: PosRequest) {
     return this.caja.cancelarVenta(request.posTerminal!, request.authUser!, id, data, request.auditRequestId);
+  }
+
+  @Post('ventas/:id/solicitud-cancelacion')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Pedir que un administrador apruebe a distancia la cancelación de una venta del turno abierto' })
+  solicitarCancelacion(@Param('id', ParseIntPipe) id: number, @Body() data: SolicitarCancelacionDto, @Req() request: PosRequest) {
+    return this.cancelacionesRemotas.solicitar(request.posTerminal!, request.authUser!, id, data, request.auditRequestId);
+  }
+
+  @Get('turno/solicitudes-cancelacion')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Cancelaciones pedidas a distancia en el turno abierto y su respuesta' })
+  solicitudesCancelacion(@Req() request: PosRequest) {
+    return this.cancelacionesRemotas.delTurno(request.posTerminal!);
   }
 
   @Post('sesiones')

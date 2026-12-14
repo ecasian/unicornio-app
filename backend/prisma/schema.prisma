@@ -232,6 +232,7 @@ model Sabor {
   movimientosSucursal             MovimientoInventarioSucursal[]
   detallesPedidoAnticipado        DetallePedidoAnticipado[]
   recetaSaborizado                RecetaSaborizado[]
+  hielitos                        Insumo[]
 }
 
 model LoteYogurtBase {
@@ -1210,8 +1211,22 @@ model PagoPedidoAnticipado {
 
 /// Insumo que producción almacena y reparte a las sucursales (envases, vasos, tapas, cucharas…).
 /// Todo se cuenta en piezas; `piezasPorPaquete` es solo la presentación de entrega. No se borra: se desactiva.
+/// Clase de artículo del catálogo de insumos. Solo INSUMO lleva inventario en producción (compras, conteos y traspasos
+/// descuentan); hielitos, cereales y extras solo se controlan en las sucursales.
+enum ClaseInsumo {
+  INSUMO
+  HIELITO
+  CEREAL
+  EXTRA
+}
+
 model Insumo {
   id                  Int                             @id @default(autoincrement())
+  /// No cambia después de crearse.
+  clase               ClaseInsumo                     @default(INSUMO)
+  /// Sabor del hielito (uno por sabor); nulo en las demás clases. No cambia después de crearse.
+  saborId             Int?
+  sabor               Sabor?                          @relation(fields: [saborId], references: [id], onDelete: Restrict)
   detallesRequisicion DetalleRequisicionInsumo[]
   traspasos           DetalleTraspasoInsumo[]
   conteosSucursal     DetalleConteoInsumoSucursal[]

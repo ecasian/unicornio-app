@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { insumosApi } from '../../shared/api/insumos';
+import { NOMBRE_CLASE, insumosApi } from '../../shared/api/insumos';
 
 const ENTERO = /^\d{1,7}$/;
 type Par = { minimo: string; maximo: string };
 
-/** Mínimo y máximo de piezas por insumo de una sucursal. Vacíos = sin objetivo; los de insumos inactivos se conservan. */
+/** Mínimo y máximo de piezas por insumo (y hielito, cereal o extra) de una sucursal. Vacíos = sin objetivo; los inactivos se conservan. */
 export function ObjetivosInsumosSucursal({ sucursalId, activa }: { sucursalId: number; activa: boolean }) {
   const client = useQueryClient();
   const insumos = useQuery({ queryKey: ['insumos'], queryFn: insumosApi.listar });
@@ -39,8 +39,8 @@ export function ObjetivosInsumosSucursal({ sucursalId, activa }: { sucursalId: n
   const sucio = Object.keys(ediciones).length > 0;
 
   return <section aria-label="Insumos de la sucursal" className="rounded-xl bg-white p-5 shadow-sm">
-    <h2 className="text-xl font-bold">Insumos · mínimo y máximo</h2>
-    <p className="mt-1 text-sm text-slate-600">Piezas que la sucursal debe tener. Al llegar al mínimo se debe surtir; el surtido completa hasta el máximo. Deja ambos vacíos para no llevar ese insumo.</p>
+    <h2 className="text-xl font-bold">Insumos y artículos · mínimo y máximo</h2>
+    <p className="mt-1 text-sm text-slate-600">Piezas que la sucursal debe tener de cada insumo, hielito, cereal y extra. Al llegar al mínimo se debe surtir; el surtido completa hasta el máximo. Deja ambos vacíos para no llevarlo; lo que lleva se cuenta en cada cierre de turno.</p>
     {(insumos.isPending || objetivos.isPending) && <p role="status" className="mt-3 text-slate-600">Cargando insumos…</p>}
     {(insumos.error || objetivos.error) && <p role="alert" className="mt-3 rounded bg-red-100 p-3 text-red-900">{(insumos.error ?? objetivos.error)?.message}</p>}
     {insumos.data && !activos.length && <p className="mt-3 text-slate-600">No hay insumos activos. Agrégalos en Configuración → Insumos.</p>}
@@ -49,7 +49,7 @@ export function ObjetivosInsumosSucursal({ sucursalId, activa }: { sucursalId: n
       {activos.map((i) => {
         const { minimo, maximo } = actual(i.id);
         return <div key={i.id} className="grid grid-cols-2 items-center gap-3 rounded border p-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem]">
-          <span className="col-span-2 sm:col-span-1">{i.nombre}</span>
+          <span className="col-span-2 sm:col-span-1">{i.nombre}{i.clase !== 'INSUMO' && <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{NOMBRE_CLASE[i.clase]}</span>}</span>
           <input aria-label={`Mínimo de ${i.nombre}`} inputMode="numeric" placeholder="Mín." value={minimo} disabled={!activa || guardar.isPending} onChange={(e) => cambiar(i.id, 'minimo', e.currentTarget.value)} className="min-h-11 w-full min-w-0 rounded border px-2" />
           <input aria-label={`Máximo de ${i.nombre}`} inputMode="numeric" placeholder="Máx." value={maximo} disabled={!activa || guardar.isPending} onChange={(e) => cambiar(i.id, 'maximo', e.currentTarget.value)} className="min-h-11 w-full min-w-0 rounded border px-2" />
         </div>;

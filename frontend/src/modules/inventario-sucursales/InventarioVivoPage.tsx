@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { NOMBRE_CLASE } from '../../shared/api/insumos';
 import { useSearchParams } from 'react-router';
 import { inventarioSucursalesApi, type InventarioVivoDetalle, type TipoMovimientoVivo } from '../../shared/api/inventario-sucursales';
 
@@ -58,10 +59,10 @@ function Insumos({ data }: { data: InventarioVivoDetalle }) {
   const { insumos } = data;
   if (!insumos.lista.length) return null;
   return <section aria-label="Insumos de la sucursal" className="rounded-xl bg-white p-5 shadow-sm">
-    <h2 className="text-lg font-bold">Insumos (piezas)</h2>
+    <h2 className="text-lg font-bold">Insumos y artículos (piezas)</h2>
     {!insumos.iniciado
       ? <p className="mt-1 text-sm text-amber-900">Los insumos arrancan con el primer conteo de insumos de un cierre de turno en la tablet.</p>
-      : <p className="mt-1 text-sm text-slate-600">Cada venta descuenta la receta de sus productos; el conteo de cada cierre ajusta el saldo a lo contado.</p>}
+      : <p className="mt-1 text-sm text-slate-600">Cada venta descuenta la receta de sus productos y cada hielito el de su sabor; el conteo de cada cierre ajusta el saldo a lo contado.</p>}
     <div className="mt-3 overflow-x-auto">
       <table className="w-full min-w-[640px] text-sm">
         <thead><tr className="border-b text-left text-slate-600">
@@ -69,7 +70,7 @@ function Insumos({ data }: { data: InventarioVivoDetalle }) {
           <th className="py-2 pr-3 text-right font-semibold">Recibido</th><th className="py-2 pr-3 text-right font-semibold">Vendido</th><th className="py-2 pr-3 text-right font-semibold">Cancelado</th><th className="py-2 pr-3 text-right font-semibold">Mín. – máx.</th><th className="py-2 text-right font-semibold">Saldo</th>
         </tr></thead>
         <tbody>{insumos.lista.map((i) => <tr key={i.insumoId} className={`border-b ${i.negativo ? 'bg-red-50' : i.bajoMinimo ? 'bg-amber-50' : ''}`}>
-          <td className="py-2 pr-3">{i.insumo}{i.bajoMinimo && <span className="ml-2 rounded bg-amber-100 px-2 text-xs font-semibold text-amber-900">En el mínimo</span>}{i.conteoAt && <span className="block text-xs text-slate-500">{fechaHora(i.conteoAt)}</span>}</td>
+          <td className="py-2 pr-3">{i.insumo}{i.clase !== 'INSUMO' && <span className="ml-2 rounded bg-slate-100 px-2 text-xs text-slate-700">{NOMBRE_CLASE[i.clase]}</span>}{i.bajoMinimo && <span className="ml-2 rounded bg-amber-100 px-2 text-xs font-semibold text-amber-900">En el mínimo</span>}{i.conteoAt && <span className="block text-xs text-slate-500">{fechaHora(i.conteoAt)}</span>}</td>
           <td className="py-2 pr-3 text-right">{i.contado ?? '—'}</td>
           <td className={`py-2 pr-3 text-right ${i.ajusteUltimoConteo < 0 ? 'text-red-800' : ''}`}>{i.ajusteUltimoConteo > 0 ? '+' : ''}{i.ajusteUltimoConteo}</td>
           <td className="py-2 pr-3 text-right">{i.recibido}</td>

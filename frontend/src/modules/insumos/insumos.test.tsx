@@ -24,7 +24,7 @@ function escribir(element: HTMLInputElement | HTMLSelectElement, value: string) 
   element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
 }
 
-const envase = { id: 5, nombre: 'Envase de litro', piezasPorPaquete: 30, minimoProduccion: 100, activo: true, createdAt: '', updatedAt: 'a' };
+const envase = { id: 5, nombre: 'Envase de litro', clase: 'INSUMO', saborId: null, sabor: null, piezasPorPaquete: 30, minimoProduccion: 100, activo: true, createdAt: '', updatedAt: 'a' };
 const saldo = (piezas: number, bajoMinimo: boolean) => ({ insumoId: 5, insumo: 'Envase de litro', activo: true, piezasPorPaquete: 30, minimoProduccion: 100, piezas, bajoMinimo });
 
 beforeEach(() => {
@@ -37,7 +37,8 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     if (url.endsWith('/insumos') && method === 'POST') return json({ ...envase, id: 6, nombre: 'Vaso grande' }, 201);
     if (url.endsWith('/insumos/5')) return json({ ...envase, activo: false, updatedAt: 'b' });
-    if (url.endsWith('/insumos')) return json([envase]);
+    if (url.endsWith('/insumos')) return json([envase, { ...envase, id: 7, nombre: 'Hielito fresa', clase: 'HIELITO', saborId: 1, sabor: 'Fresa', minimoProduccion: null }]);
+    if (url.endsWith('/sabores')) return json([{ id: 1, nombre: 'Fresa', activo: true }, { id: 2, nombre: 'Nuez', activo: true }, { id: 3, nombre: 'Mango', activo: false }]);
     if (url.endsWith('/inventario-insumos/conteos')) return json({ id: 1 }, 201);
     if (url.endsWith('/inventario-insumos')) return json(inventario);
     return json({});
@@ -61,11 +62,26 @@ describe('Catálogo de insumos', () => {
     expect(container.textContent).toContain('Mínimo 100 pzas');
     await act(async () => { escribir(field('Nombre del insumo'), ' Vaso grande '); escribir(field('Piezas por paquete'), '50'); });
     await act(async () => button('Agregar').click()); await flush();
-    expect(body('POST', '/insumos')).toEqual({ nombre: 'Vaso grande', piezasPorPaquete: 50, minimoProduccion: null });
+    expect(body('POST', '/insumos')).toEqual({ nombre: 'Vaso grande', clase: 'INSUMO', piezasPorPaquete: 50, minimoProduccion: null });
     await act(async () => escribir(field('Piezas por paquete'), '0'));
     expect(button('Agregar').disabled).toBe(true);
     await act(async () => button('Desactivar').click()); await flush();
     expect(body('PATCH', '/insumos/5')).toEqual({ activo: false });
+  });
+
+  it('da de alta un hielito con su sabor, sin mínimo de producción', async () => {
+    await render(<InsumosCatalogoPage />);
+    expect(container.textContent).toContain('Hielito · Fresa');
+    expect(container.textContent).toContain('Solo en sucursales');
+    await act(async () => escribir(field('Tipo'), 'HIELITO'));
+    expect(field('Mínimo en producción')).toBeNull();
+    // Solo los sabores activos que todavía no tienen hielito.
+    expect([...field<HTMLSelectElement>('Sabor del hielito').options].map((o) => o.textContent)).toEqual(['Seleccionar sabor', 'Nuez']);
+    expect(button('Agregar').disabled).toBe(true);
+    await act(async () => escribir(field('Sabor del hielito'), '2'));
+    expect(field<HTMLInputElement>('Nombre del insumo').value).toBe('Hielito nuez');
+    await act(async () => button('Agregar').click()); await flush();
+    expect(body('POST', '/insumos')).toEqual({ nombre: 'Hielito nuez', clase: 'HIELITO', saborId: 2, piezasPorPaquete: null });
   });
 });
 

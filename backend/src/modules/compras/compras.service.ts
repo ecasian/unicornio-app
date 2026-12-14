@@ -129,7 +129,8 @@ export class ComprasService {
   async opciones(now = new Date()) {
     const [materias, insumos, proveedores, registros] = await Promise.all([
       this.prisma.materiaPrima.findMany({ select: { id: true, nombre: true, unidad: true, activo: true }, orderBy: { nombre: 'asc' } }),
-      this.prisma.insumo.findMany({ select: { id: true, nombre: true, activo: true }, orderBy: { nombre: 'asc' } }),
+      // Hielitos, cereales y extras no se compran aquí: no llevan inventario en producción.
+      this.prisma.insumo.findMany({ where: { clase: 'INSUMO' }, select: { id: true, nombre: true, activo: true }, orderBy: { nombre: 'asc' } }),
       this.prisma.compra.groupBy({ by: ['proveedor'], orderBy: { proveedor: 'asc' } }),
       this.prisma.compra.groupBy({ by: ['actorUsuarioId'] }),
     ]);
@@ -163,8 +164,9 @@ export class ComprasService {
       if (data.insumoId) {
         if (data.unidad !== UnidadCompra.PIEZA || !Number.isInteger(data.cantidad)) throw new BadRequestException('Los insumos se compran en piezas enteras');
         await lockInsumos(tx);
-        const insumo = await tx.insumo.findUnique({ where: { id: data.insumoId }, select: { nombre: true, activo: true } });
+        const insumo = await tx.insumo.findUnique({ where: { id: data.insumoId }, select: { nombre: true, activo: true, clase: true } });
         if (!insumo?.activo) throw new BadRequestException('El insumo no existe o está inactivo');
+        if (insumo.clase !== 'INSUMO') throw new BadRequestException('Los hielitos, cereales y extras no se registran en Compras');
         if (!(await tx.conteoInsumoProduccion.count())) throw new ConflictException('Primero registra el conteo inicial de insumos en Producción → Insumos');
         nombreProducto = insumo.nombre;
       } else {

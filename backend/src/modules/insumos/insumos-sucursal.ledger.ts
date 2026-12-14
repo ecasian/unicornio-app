@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { Prisma, TipoMovimientoInsumoSucursal } from '@prisma/client';
+import { ClaseInsumo, Prisma, TipoMovimientoInsumoSucursal } from '@prisma/client';
 import { lockInventarioSucursal } from '../inventario-sucursales/inventario-vivo.ledger.js';
 
 /**
@@ -21,12 +21,15 @@ type Receta = Map<number, Array<{ insumoId: number; piezas: number }>>;
 
 const TIPOS_CONTEO: TipoMovimientoInsumoSucursal[] = [TipoMovimientoInsumoSucursal.CONTEO_INICIAL, TipoMovimientoInsumoSucursal.AJUSTE_CONTEO];
 
-/** Insumos que lleva cada sucursal: activos con mínimo y máximo configurados. */
+/** Orden en que la tablet cuenta: insumos, hielitos, cereales y extras. */
+const ORDEN_CLASE: Readonly<Record<ClaseInsumo, number>> = { INSUMO: 0, HIELITO: 1, CEREAL: 2, EXTRA: 3 };
+
+/** Insumos (y hielitos, cereales y extras) que lleva cada sucursal: activos con mínimo y máximo configurados. */
 export async function surtidoInsumos(tx: Pick<Tx, 'stockObjetivoInsumoSucursal'>, sucursalId: number) {
   const filas = await tx.stockObjetivoInsumoSucursal.findMany({
-    where: { sucursalId, insumo: { activo: true } }, select: { insumo: { select: { id: true, nombre: true } } },
+    where: { sucursalId, insumo: { activo: true } }, select: { insumo: { select: { id: true, nombre: true, clase: true } } },
   });
-  return filas.map((f) => f.insumo).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  return filas.map((f) => f.insumo).sort((a, b) => ORDEN_CLASE[a.clase] - ORDEN_CLASE[b.clase] || a.nombre.localeCompare(b.nombre, 'es'));
 }
 
 export async function inicioInsumos(tx: Pick<Tx, 'movimientoInsumoSucursal'>, sucursalId: number): Promise<Date | null> {
@@ -86,11 +89,34 @@ export async function registrarConteoInsumos(
   await tx.movimientoInsumoSucursal.createMany({ data: renglones.map((r) => ({ ...base, insumoId: r.insumoId, tipo: TipoMovimientoInsumoSucursal.AJUSTE_CONTEO, piezas: r.piezas - (teoricos.get(r.insumoId) ?? 0) })) });
 }
 
-/** Piezas por insumo que descuentan los renglones de una venta según la receta de cada producto. */
-export function piezasDeRenglones(renglones: Array<{ productoId: number; cantidad: number }>, recetas: Receta): Map<number, number> {
+/**
+ * Piezas por insumo que descuentan los renglones de una venta según la receta de cada producto. Un renglón de hielito
+ * (producto de categoría HIELITO) descuenta además una pieza por unidad del hielito de su sabor; en mitad y mitad, del
+ * primer sabor.
+ */
+export function piezasDeRenglones(
+  renglones: Array<{ productoId: number; cantidad: number; saborId?: number | null }>, recetas: Receta, hielitos?: Hielitos,
+): Map<number, number> {
   const total = new Map<number, number>();
-  for (const r of renglones) for (const { insumoId, piezas } of recetas.get(r.productoId) ?? []) total.set(insumoId, (total.get(insumoId) ?? 0) + piezas * r.cantidad);
+  const sumar = (insumoId: number, piezas: number) => total.set(insumoId, (total.get(insumoId) ?? 0) + piezas);
+  for (const r of renglones) {
+    for (const { insumoId, piezas } of recetas.get(r.productoId) ?? []) sumar(insumoId, piezas * r.cantidad);
+    const hielito = hielitos && r.saborId != null && hielitos.productos.has(r.productoId) ? hielitos.porSabor.get(r.saborId) : undefined;
+    if (hielito) sumar(hielito, r.cantidad);
+  }
   return total;
+}
+
+type Hielitos = { productos: Set<number>; porSabor: Map<number, number> };
+
+/** Productos de hielito entre los vendidos y el hielito activo de cada sabor. */
+export async function hielitosDe(tx: Pick<Tx, 'productoPos' | 'insumo'>, productoIds: number[]): Promise<Hielitos> {
+  const productos = productoIds.length
+    ? new Set((await tx.productoPos.findMany({ where: { id: { in: productoIds }, categoria: 'HIELITO' }, select: { id: true } })).map((p) => p.id))
+    : new Set<number>();
+  if (!productos.size) return { productos, porSabor: new Map() };
+  const filas = await tx.insumo.findMany({ where: { clase: ClaseInsumo.HIELITO, activo: true }, select: { id: true, saborId: true } });
+  return { productos, porSabor: new Map(filas.map((f) => [f.saborId!, f.id])) };
 }
 
 export async function recetasDe(tx: Pick<Tx, 'recetaInsumoProducto'>, productoIds: number[]): Promise<Receta> {

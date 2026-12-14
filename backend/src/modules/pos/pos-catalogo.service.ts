@@ -173,8 +173,9 @@ export class PosCatalogoService {
       const filas = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM "ProductoPos" WHERE id = ${id} FOR UPDATE`;
       if (!filas.length) throw new NotFoundException('Producto no encontrado');
       const previos = new Set((await tx.recetaInsumoProducto.findMany({ where: { productoId: id }, select: { insumoId: true } })).map((r) => r.insumoId));
-      const existentes = ids.size ? await tx.insumo.findMany({ where: { id: { in: [...ids] } }, select: { id: true, activo: true } }) : [];
+      const existentes = ids.size ? await tx.insumo.findMany({ where: { id: { in: [...ids] } }, select: { id: true, activo: true, clase: true } }) : [];
       if (existentes.length !== ids.size) throw new BadRequestException('Algún insumo no existe');
+      if (existentes.some((i) => i.clase === 'HIELITO')) throw new BadRequestException('Los hielitos no van en receta: se descuentan por el sabor vendido');
       // Un insumo inactivo solo puede quedarse si ya estaba en la receta.
       if (existentes.some((i) => !i.activo && !previos.has(i.id))) throw new BadRequestException('No se puede agregar un insumo inactivo a la receta');
       await tx.recetaInsumoProducto.deleteMany({ where: { productoId: id, insumoId: { notIn: [...ids] } } });

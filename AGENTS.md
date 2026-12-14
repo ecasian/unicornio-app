@@ -723,6 +723,7 @@ Todo slice debe comenzar informando: `Environment Preflight: READY`, `BLOCKED` o
 
 - Mantener diffs pequeños; respetar arquitectura y contratos; agregar pruebas pertinentes; evitar dependencias innecesarias y mantenimiento oportunista. Explicar decisiones no evidentes.
 - Al terminar ejecutar backend lint/tests/build y frontend lint/tests/build; Prisma validate y migrate status cuando apliquen; verificadores PostgreSQL pertinentes; `git diff --check`; revisar también archivos nuevos no rastreados y hacer code review final.
+- GitHub Actions (`.github/workflows/ci.yml`) repite en cada pull request y en `main`, contra un PostgreSQL desechable del runner: lint, pruebas y build de backend y frontend, Prisma validate, migraciones desde cero, que coincidan con el esquema y los verificadores de `backend/scripts/ci-verificadores.mjs` (localmente: `DATABASE_URL=<PostgreSQL local> node scripts/ci-verificadores.mjs [filtro]`). Un verificador nuevo se agrega a esa lista con su base aislada.
 - Informar resultados, limitaciones, hallazgos, impacto y entorno utilizado.
 
 ### Criterio de entrega y seguridad

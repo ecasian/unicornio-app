@@ -36,6 +36,7 @@ export const navItems: NavItem[] = [
   { seccion: 'produccion', label: 'Materias primas', to: '/produccion/materias-primas', permission: 'compras:read' },
   { seccion: 'produccion', label: 'Traspasos', to: '/produccion/traspasos', permission: 'traspasos:read' },
   // Sucursales: qué tienen → qué mandarles → cómo cerró la caja.
+  { seccion: 'sucursales', label: 'En vivo', to: '/sucursales/en-vivo', permission: 'vista-remota:read' },
   { seccion: 'sucursales', label: 'Inventario en vivo', to: '/inventario-sucursales/vivo', permission: 'inventario-sucursales:read' },
   { seccion: 'sucursales', label: 'Inventario por turno', to: '/inventario-sucursales/consulta', permission: 'inventario-sucursales:read' },
   { seccion: 'sucursales', label: 'Propuestas', to: '/sucursales/propuesta-abastecimiento', permission: 'abastecimiento:manage' },

@@ -36,6 +36,9 @@ jobs:
     env:
       DATABASE_URL: postgresql://unicornio:unicornio-ci@localhost:5432/unicornio_ci
       SHADOW_DATABASE_URL: postgresql://unicornio:unicornio-ci@localhost:5432/unicornio_shadow
+      # Algunos verificadores levantan servicios que exigen el origen público y la zona del negocio.
+      PUBLIC_ORIGIN: http://localhost:5173
+      BUSINESS_TIMEZONE: America/Mexico_City
     defaults:
       run:
         working-directory: backend

@@ -16,6 +16,7 @@ import { PosCajaService } from '../dist/modules/pos/pos-caja.service.js';
 import { PosCatalogoService } from '../dist/modules/pos/pos-catalogo.service.js';
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
 import { PosVentasService } from '../dist/modules/pos/pos-ventas.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/insumos_sucursal_test') {
@@ -56,7 +57,7 @@ try {
   await prisma.stockObjetivoInsumoSucursal.createMany({ data: [vasoChico, tapa, cuchara].map((i) => ({ sucursalId: sucursal.id, insumoId: i.id, minimo: 10, maximo: 100 })) });
 
   // Recetas.
-  const vaso = await catalogo.crearProducto({ nombre: `Insumos ${s} Vaso chico`, categoria: 'VASO', requiereSabor: true, precioBase: '40', toppingsIncluidos: 0, orden: 0, litrosYogurt: '0.290' });
+  const vaso = await catalogo.crearProducto({ nombre: `Insumos ${s} Vaso chico`, categoriaId: CATEGORIA.VASO, requiereSabor: true, precioBase: '40', toppingsIncluidos: 0, orden: 0, litrosYogurt: '0.290' });
   const conReceta = await catalogo.reemplazarReceta(vaso.id, [{ insumoId: vasoChico.id, piezas: 1 }, { insumoId: tapa.id, piezas: 1 }, { insumoId: cuchara.id, piezas: 2 }]);
   assert.deepEqual(conReceta.receta.map((r) => [r.insumo.replace(` ${s}`, ''), r.piezas]), [['Cuchara', 2], ['Tapa chica', 1], ['Vaso chico', 1]]);
   await rechaza(catalogo.reemplazarReceta(vaso.id, [{ insumoId: tapa.id, piezas: 1 }, { insumoId: tapa.id, piezas: 2 }]), /No repitas insumos/, 'Insumo repetido');

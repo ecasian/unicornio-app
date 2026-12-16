@@ -12,6 +12,7 @@ import { AuthService } from '../dist/modules/autenticacion/auth.service.js';
 import { hashPassword } from '../dist/modules/autenticacion/password-hasher.js';
 import { PosCatalogoService } from '../dist/modules/pos/pos-catalogo.service.js';
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/pos_terminales_test') {
@@ -124,11 +125,11 @@ try {
   assert.equal(await terminales.autenticarSesion(terminal, sesion3.sesionToken), null);
 
   // Catálogo con precio base, precio específico y sabores de la sucursal.
-  const vaso = await catalogo.crearProducto({ nombre: `POS ${suffix} Vaso chico`, categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 2, precioBase: '41', orden: 1 });
-  const granola = await catalogo.crearProducto({ nombre: `POS ${suffix} Granola chica`, categoria: 'CEREAL', requiereSabor: false, precioBase: '30.00', orden: 2 });
-  const baja = await catalogo.crearProducto({ nombre: `POS ${suffix} Descontinuado`, categoria: 'EXTRA', requiereSabor: false, precioBase: '5' });
+  const vaso = await catalogo.crearProducto({ nombre: `POS ${suffix} Vaso chico`, categoriaId: CATEGORIA.VASO, requiereSabor: true, toppingsIncluidos: 2, precioBase: '41', orden: 1 });
+  const granola = await catalogo.crearProducto({ nombre: `POS ${suffix} Granola chica`, categoriaId: CATEGORIA.CEREAL, requiereSabor: false, precioBase: '30.00', orden: 2 });
+  const baja = await catalogo.crearProducto({ nombre: `POS ${suffix} Descontinuado`, categoriaId: CATEGORIA.EXTRA, requiereSabor: false, precioBase: '5' });
   created.productos.push(vaso.id, granola.id, baja.id);
-  await expectReject(catalogo.crearProducto({ nombre: vaso.nombre, categoria: 'VASO', requiereSabor: true, precioBase: '1' }), /Ya existe un producto/, 'Nombre duplicado');
+  await expectReject(catalogo.crearProducto({ nombre: vaso.nombre, categoriaId: CATEGORIA.VASO, requiereSabor: true, precioBase: '1' }), /Ya existe un producto/, 'Nombre duplicado');
   await catalogo.actualizarProducto(baja.id, { activo: false });
   const conPrecio = await catalogo.reemplazarPreciosSucursal(vaso.id, [{ sucursalId: sanFernando.id, precio: '52' }]);
   assert.deepEqual(conPrecio.preciosSucursal.map(({ precio }) => precio), ['52.00']);

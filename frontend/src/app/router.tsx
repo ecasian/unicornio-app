@@ -35,6 +35,7 @@ import { MateriasPrimasPage } from '../modules/compras/MateriasPrimasPage';
 import { InventarioMateriasPrimasPage } from '../modules/compras/InventarioMateriasPrimasPage';
 import { RecetasSaborizadoPage } from '../modules/compras/RecetasSaborizadoPage';
 import { ProductosPosPage } from '../modules/pos/ProductosPosPage';
+import { CategoriasPosPage } from '../modules/pos/CategoriasPosPage';
 import { TerminalesPosPage } from '../modules/pos/TerminalesPosPage';
 
 export function AppRouter() {
@@ -55,6 +56,7 @@ export function AppRouter() {
       <Route path="/admin/ubicaciones" element={<UbicacionesPage />} />
       <Route path="/admin/pos/terminales" element={<TerminalesPosPage />} />
       <Route path="/admin/pos/productos" element={<ProductosPosPage />} />
+      <Route path="/admin/pos/categorias" element={<CategoriasPosPage />} />
       <Route path="/admin/pos/cortes" element={<CortesPosPage />} />
       <Route path="/sucursales/cancelaciones" element={<CancelacionesRemotasPage />} />
       <Route path="/sucursales/en-vivo" element={<EnVivoPage />} />

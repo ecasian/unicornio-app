@@ -14,6 +14,7 @@ import { PrismaClient } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { ReporteVentasService } from '../dist/modules/reportes/reporte-ventas.service.js';
 import { escribirExcel, escribirPdf } from '../dist/modules/reportes/reporte-ventas.export.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/reporte_ventas_test') {
@@ -43,7 +44,7 @@ try {
   const [ana, rosa, duena] = [await usuario('Ana'), await usuario('Rosa'), await usuario('Dueña')];
   const caja = (sucursal) => prisma.terminalPos.create({ data: { sucursalId: sucursal.id, nombre: `Caja ${sucursal.nombre}` } });
   const [tColibri, tCarranza, tOtra] = [await caja(colibri), await caja(carranza), await caja(otra)];
-  const producto = (nombre, categoria, precioBase, litrosYogurt = null, extra = {}) => prisma.productoPos.create({ data: { nombre, categoria, requiereSabor: true, precioBase, litrosYogurt, ...extra } });
+  const producto = (nombre, categoria, precioBase, litrosYogurt = null, extra = {}) => prisma.productoPos.create({ data: { nombre, categoriaId: CATEGORIA[categoria], esHielito: categoria === 'HIELITO', requiereSabor: true, precioBase, litrosYogurt, ...extra } });
   const litro = await producto('Litro', 'LITRO', 100, '1');
   const vaso = await producto('Vaso chico', 'VASO', 40, '0.290');
   const hielito = await producto('Hielito', 'HIELITO', 15);

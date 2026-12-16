@@ -10,6 +10,7 @@ import { PosPedidosService } from './pos-pedidos.service.js';
 import { PosCajaService } from './pos-caja.service.js';
 import { PosSincronizacionService } from './pos-sincronizacion.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
+import { PosCategoriasService } from './pos-categorias.service.js';
 import { PosTerminalController } from './pos-terminal.controller.js';
 import { PosTerminalGuard } from './pos-terminal.guard.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
@@ -19,6 +20,6 @@ import { TraspasosModule } from '../traspasos/traspasos.module.js';
 @Module({
   imports: [TraspasosModule, RequisicionesModule],
   controllers: [PosAdminController, PosTerminalController, PedidosAnticipadosController, CancelacionesRemotasController, EnVivoController],
-  providers: [PosTerminalesService, PosCatalogoService, PosVentasService, PosCajaService, PosSincronizacionService, PosPedidosService, PosCancelacionesRemotasService, PosEnVivoService, PosTerminalGuard],
+  providers: [PosTerminalesService, PosCatalogoService, PosCategoriasService, PosVentasService, PosCajaService, PosSincronizacionService, PosPedidosService, PosCancelacionesRemotasService, PosEnVivoService, PosTerminalGuard],
 })
 export class PosModule {}

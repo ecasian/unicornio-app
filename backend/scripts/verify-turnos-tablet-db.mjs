@@ -22,6 +22,7 @@ import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service
 import { PosVentasService } from '../dist/modules/pos/pos-ventas.service.js';
 import { HorariosService } from '../dist/modules/sucursales/horarios.service.js';
 import { TraspasosService } from '../dist/modules/traspasos/traspasos.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/turnos_tablet_test') {
@@ -93,7 +94,7 @@ try {
   assert.equal(await prisma.reporteInventarioSucursal.count({ where: { turnoCajaId: turno.id } }), 1);
 
   // 3) Venta durante el turno y corte antes de la hora: sin internet se rechaza.
-  const vaso = await catalogo.crearProducto({ nombre: `Turnos ${s} Vaso`, categoria: 'VASO', requiereSabor: true, precioBase: '41', litrosYogurt: '0.5' });
+  const vaso = await catalogo.crearProducto({ nombre: `Turnos ${s} Vaso`, categoriaId: CATEGORIA.VASO, requiereSabor: true, precioBase: '41', litrosYogurt: '0.5' });
   const version = (await catalogo.catalogoTerminal(terminal)).version;
   const venta = await sync.sincronizar(terminal, sesionAna, [op('VENTA', ana.id, aLas('10:00'), {
     turnoUuid: turnoAna, consecutivo: 1, vendidaAt: aLas('10:00'), versionCatalogo: version,

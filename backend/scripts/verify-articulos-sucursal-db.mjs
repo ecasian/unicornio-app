@@ -19,6 +19,7 @@ import { PosCatalogoService } from '../dist/modules/pos/pos-catalogo.service.js'
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
 import { PosVentasService } from '../dist/modules/pos/pos-ventas.service.js';
 import { TraspasosService } from '../dist/modules/traspasos/traspasos.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/articulos_sucursal_test') {
@@ -84,8 +85,8 @@ try {
     [['Hielito fresa', 'HIELITO'], ['Hielito nuez', 'HIELITO'], ['Granola chica', 'CEREAL'], ['Botella de agua', 'EXTRA']], 'Artículos para los traspasos');
 
   // Productos: el hielito descuenta por sabor (no va en receta); la granola por receta.
-  const hielito = await catalogo.crearProducto({ nombre: `Hielito ${s}`, categoria: 'HIELITO', requiereSabor: true, precioBase: '18', toppingsIncluidos: 0, orden: 0 });
-  const granolaPos = await catalogo.crearProducto({ nombre: `Granola chica ${s}`, categoria: 'CEREAL', requiereSabor: false, precioBase: '30', toppingsIncluidos: 0, orden: 0 });
+  const hielito = await catalogo.crearProducto({ nombre: `Hielito ${s}`, categoriaId: CATEGORIA.HIELITO, esHielito: true, requiereSabor: true, precioBase: '18', toppingsIncluidos: 0, orden: 0 });
+  const granolaPos = await catalogo.crearProducto({ nombre: `Granola chica ${s}`, categoriaId: CATEGORIA.CEREAL, requiereSabor: false, precioBase: '30', toppingsIncluidos: 0, orden: 0 });
   await rechaza(catalogo.reemplazarReceta(hielito.id, [{ insumoId: hFresa.id, piezas: 1 }]), /Los hielitos no van en receta/, 'Hielito en receta');
   await rechaza(prisma.recetaInsumoProducto.create({ data: { productoId: hielito.id, insumoId: hNuez.id, piezas: 1 } }), /no van en receta/, 'Regla de datos: receta de hielito');
   await catalogo.reemplazarReceta(granolaPos.id, [{ insumoId: granola.id, piezas: 1 }]);

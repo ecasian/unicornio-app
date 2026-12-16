@@ -38,6 +38,7 @@ const VERIFICADORES = [
   ['tablero_indicadores_test', 'verify-tablero-db.mjs'],
   ['vista_remota_test', 'verify-vista-remota-db.mjs'],
   ['errores_servidor_test', 'verify-errores-servidor-db.mjs'],
+  ['categorias_pos_test', 'verify-categorias-pos-db.mjs'],
 ];
 const PLANTILLA = 'ci_verificadores_plantilla';
 

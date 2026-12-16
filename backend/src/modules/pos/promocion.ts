@@ -16,12 +16,10 @@ export function regalosGanados(unidadesQueCuentan: number): number {
 
 /**
  * Promoción 2x1 en hielitos (autorizada por los dueños): todos los días y en todas las
- * sucursales, de cada dos hielitos del ticket, de cualquier sabor, uno sale gratis. Si
+ * sucursales, de cada dos hielitos del ticket (productos con `esHielito`), de cualquier sabor, uno sale gratis. Si
  * tienen precios distintos, salen gratis los más baratos. Se cobra como descuento sobre
  * el ticket; los renglones conservan su precio.
  */
-export const CATEGORIA_2X1 = 'HIELITO';
-
 export function descuento2x1(preciosUnitarios: Prisma.Decimal[]): Prisma.Decimal {
   const ordenados = [...preciosUnitarios].sort((a, b) => a.comparedTo(b));
   const gratis = Math.floor(ordenados.length / 2);

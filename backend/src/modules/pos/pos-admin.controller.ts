@@ -4,9 +4,11 @@ import { IsInt, IsOptional, Matches, Min } from 'class-validator';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../autenticacion/auth.security.js';
 import type { AuthenticatedRequest, AuthenticatedUser } from '../autenticacion/auth.security.js';
+import { ActualizarCategoriaDto, CrearCategoriaDto } from './dto.js';
 import { ActualizarProductoDto, ConfigurarImpresoraDto, ConfigurarTicketDto, CrearProductoDto, CrearTerminalDto, ReemplazarPreciosSucursalDto, ReemplazarRecetaDto } from './dto.js';
 import { PosCajaService } from './pos-caja.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
+import { PosCategoriasService } from './pos-categorias.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
 
 class CortesQuery {
@@ -21,7 +23,27 @@ class CortesQuery {
 @ApiTags('pos-admin')
 @Controller('pos')
 export class PosAdminController {
-  constructor(private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService, private readonly caja: PosCajaService) {}
+  constructor(
+    private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService, private readonly caja: PosCajaService,
+    private readonly categorias: PosCategoriasService,
+  ) {}
+
+  @Get('categorias')
+  @ApiOperation({ summary: 'Categorías del punto de venta con cuántos productos tiene cada una' })
+  listarCategorias() {
+    return this.categorias.listar();
+  }
+
+  @Post('categorias')
+  crearCategoria(@Body() data: CrearCategoriaDto) {
+    return this.categorias.crear(data);
+  }
+
+  @Patch('categorias/:id')
+  @ApiOperation({ summary: 'Renombrar, cambiar ícono u orden, activar o desactivar (sin productos activos) una categoría' })
+  actualizarCategoria(@Param('id', ParseIntPipe) id: number, @Body() data: ActualizarCategoriaDto) {
+    return this.categorias.actualizar(id, data);
+  }
 
   @Get('terminales')
   @ApiOperation({ summary: 'Listar terminales de caja' })

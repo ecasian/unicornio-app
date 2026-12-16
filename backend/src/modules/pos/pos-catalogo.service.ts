@@ -6,12 +6,13 @@ import { aHora } from '../sucursales/horarios.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import type { ActualizarProductoDto, ConfigurarTicketDto, CrearProductoDto, PrecioSucursalDto } from './dto.js';
 import type { TerminalAutenticada } from './pos-terminales.service.js';
-import { CARGO_CAMBIO_REGALO, CATEGORIA_2X1, REGALO_CADA } from './promocion.js';
+import { CARGO_CAMBIO_REGALO, REGALO_CADA } from './promocion.js';
+import { categoriaActiva } from './pos-categorias.service.js';
 import { surtidoInsumos } from '../insumos/insumos-sucursal.ledger.js';
 
 const selectProducto = {
-  id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true, activo: true,
-  cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true, litrosYogurt: true, createdAt: true, updatedAt: true,
+  id: true, nombre: true, categoriaId: true, categoria: { select: { nombre: true } }, esHielito: true, requiereSabor: true, toppingsIncluidos: true,
+  precioBase: true, orden: true, activo: true, cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true, litrosYogurt: true, createdAt: true, updatedAt: true,
   pedidoAnticipado: true, ventaMostrador: true, kgNatas: true, precioIgualA: { select: { id: true, nombre: true } },
   preciosSucursal: { select: { sucursalId: true, precio: true, sucursal: { select: { nombre: true } } }, orderBy: { sucursalId: 'asc' } },
   recetaInsumos: { select: { insumoId: true, piezas: true, insumo: { select: { nombre: true, activo: true } } }, orderBy: { insumo: { nombre: 'asc' } } },
@@ -21,7 +22,8 @@ type FilaProducto = Prisma.ProductoPosGetPayload<{ select: typeof selectProducto
 
 function vistaProducto(producto: FilaProducto) {
   return {
-    id: producto.id, nombre: producto.nombre, categoria: producto.categoria, requiereSabor: producto.requiereSabor,
+    id: producto.id, nombre: producto.nombre, categoriaId: producto.categoriaId, categoria: producto.categoria.nombre, esHielito: producto.esHielito,
+    requiereSabor: producto.requiereSabor,
     toppingsIncluidos: producto.toppingsIncluidos, precioBase: producto.precioBase.toFixed(2), orden: producto.orden, activo: producto.activo,
     cuentaParaRegalo: producto.cuentaParaRegalo, regaloPredeterminado: producto.regaloPredeterminado, canjeableComoRegalo: producto.canjeableComoRegalo,
     litrosYogurt: producto.litrosYogurt?.toFixed(3) ?? null,
@@ -85,16 +87,17 @@ export class PosCatalogoService {
   constructor(private readonly prisma: PrismaService) {}
 
   async listarProductos() {
-    const productos = await this.prisma.productoPos.findMany({ select: selectProducto, orderBy: [{ categoria: 'asc' }, { orden: 'asc' }, { id: 'asc' }] });
+    const productos = await this.prisma.productoPos.findMany({ select: selectProducto, orderBy: [{ categoria: { orden: 'asc' } }, { orden: 'asc' }, { id: 'asc' }] });
     return productos.map(vistaProducto);
   }
 
   async crearProducto(data: CrearProductoDto) {
     validarBanderas(data);
     const producto = await this.prisma.$transaction(async (tx) => {
+      await categoriaActiva(tx, data.categoriaId);
       const creado = await tx.productoPos.create({
         data: {
-          nombre: data.nombre.trim(), categoria: data.categoria, requiereSabor: data.requiereSabor,
+          nombre: data.nombre.trim(), categoriaId: data.categoriaId, esHielito: data.esHielito ?? false, requiereSabor: data.requiereSabor,
           toppingsIncluidos: data.toppingsIncluidos ?? 0, precioBase: new Prisma.Decimal(data.precioBase), orden: data.orden ?? 0,
           cuentaParaRegalo: data.cuentaParaRegalo ?? false, regaloPredeterminado: data.regaloPredeterminado ?? false, canjeableComoRegalo: data.canjeableComoRegalo ?? false,
           litrosYogurt: litrosYogurt(data.litrosYogurt) ?? null,
@@ -112,12 +115,16 @@ export class PosCatalogoService {
   async actualizarProducto(id: number, data: ActualizarProductoDto) {
     validarBanderas(data);
     const producto = await this.prisma.$transaction(async (tx) => {
-      const existente = await tx.productoPos.findUnique({ where: { id }, select: { id: true } });
+      const existente = await tx.productoPos.findUnique({ where: { id }, select: { id: true, activo: true, categoriaId: true } });
       if (!existente) throw new NotFoundException('Producto no encontrado');
+      // Un producto activo solo puede estar en una categoría activa (al moverlo o al activarlo).
+      const categoriaFinal = data.categoriaId ?? existente.categoriaId;
+      const quedaActivo = data.activo ?? existente.activo;
+      if (quedaActivo && (data.categoriaId !== undefined || (data.activo === true && !existente.activo))) await categoriaActiva(tx, categoriaFinal);
       const actualizado = await tx.productoPos.update({
         where: { id },
         data: {
-          nombre: data.nombre?.trim(), categoria: data.categoria, requiereSabor: data.requiereSabor, toppingsIncluidos: data.toppingsIncluidos,
+          nombre: data.nombre?.trim(), categoriaId: data.categoriaId, esHielito: data.esHielito, requiereSabor: data.requiereSabor, toppingsIncluidos: data.toppingsIncluidos,
           precioBase: data.precioBase === undefined ? undefined : new Prisma.Decimal(data.precioBase), orden: data.orden, activo: data.activo,
           cuentaParaRegalo: data.cuentaParaRegalo, regaloPredeterminado: data.regaloPredeterminado, canjeableComoRegalo: data.canjeableComoRegalo,
           litrosYogurt: litrosYogurt(data.litrosYogurt),
@@ -226,15 +233,15 @@ export class PosCatalogoService {
    */
   async catalogoTerminal(terminal: TerminalAutenticada) {
     const { sucursal } = terminal;
-    const [productos, objetivos, datos, config, horarios, insumos] = await Promise.all([
+    const [productos, objetivos, datos, config, horarios, insumos, categorias] = await Promise.all([
       this.prisma.productoPos.findMany({
-        where: { activo: true, ventaMostrador: true },
+        where: { activo: true, ventaMostrador: true, categoria: { activo: true } },
         select: {
-          id: true, nombre: true, categoria: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true,
+          id: true, nombre: true, categoriaId: true, esHielito: true, requiereSabor: true, toppingsIncluidos: true, precioBase: true, orden: true,
           cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true,
           preciosSucursal: { where: { sucursalId: sucursal.id }, select: { precio: true } },
         },
-        orderBy: [{ categoria: 'asc' }, { orden: 'asc' }, { id: 'asc' }],
+        orderBy: [{ categoria: { orden: 'asc' } }, { orden: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.stockObjetivoSucursal.findMany({
         where: { sucursalId: sucursal.id, sabor: { activo: true } },
@@ -247,6 +254,7 @@ export class PosCatalogoService {
       this.prisma.configuracionTicketPos.findUnique({ where: { id: 1 }, select: { mensaje: true } }),
       this.prisma.horarioTurnoSucursal.findMany({ where: { sucursalId: sucursal.id }, select: { turno: true, inicioMinutos: true, finMinutos: true }, orderBy: { inicioMinutos: 'asc' } }),
       surtidoInsumos(this.prisma, sucursal.id),
+      this.prisma.categoriaPos.findMany({ where: { activo: true }, select: { id: true, nombre: true, icono: true }, orderBy: [{ orden: 'asc' }, { id: 'asc' }] }),
     ]);
     const contenido = {
       sucursal,
@@ -255,7 +263,10 @@ export class PosCatalogoService {
         mensaje: config?.mensaje ?? '¡Gracias por tu compra!',
       },
       impresora: datos.impresoraHost ? { host: datos.impresoraHost, puerto: datos.impresoraPuerto } : null,
-      promocion: { regaloCada: REGALO_CADA, cargoCambio: CARGO_CAMBIO_REGALO, dosPorUnoCategoria: CATEGORIA_2X1 },
+      // El 2x1 aplica a los productos con esHielito.
+      promocion: { regaloCada: REGALO_CADA, cargoCambio: CARGO_CAMBIO_REGALO },
+      // Pestañas de la tablet, en orden: solo las categorías activas que tienen productos de mostrador.
+      categorias: categorias.filter((categoria) => productos.some((producto) => producto.categoriaId === categoria.id)),
       // Horario de turnos de la sucursal (fase 6): el corte se habilita a la hora de fin del turno.
       horarios: horarios.map((h) => ({ turno: h.turno, inicio: aHora(h.inicioMinutos), fin: aHora(h.finMinutos) })),
       sabores: objetivos.map(({ sabor }) => sabor).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),

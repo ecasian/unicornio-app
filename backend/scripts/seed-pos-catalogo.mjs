@@ -53,6 +53,9 @@ const MENU = [
 const prisma = new PrismaClient();
 try {
   const sanFernando = await prisma.sucursal.findFirst({ where: { nombre: { contains: 'San Fernando', mode: 'insensitive' } }, select: { id: true, nombre: true } });
+  // Categorías del catálogo por su ícono (las sembró la migración de categorías).
+  const categorias = new Map((await prisma.categoriaPos.findMany({ select: { id: true, icono: true } })).map((c) => [c.icono, c.id]));
+  const categoriaId = (categoria) => categorias.get(categoria === 'PEDIDO_ANTICIPADO' ? 'PEDIDO' : categoria);
   let creados = 0;
   let preciosSucursal = 0;
   for (const [index, [nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, precioSanFernando]] of MENU.entries()) {
@@ -65,7 +68,7 @@ try {
         regaloPredeterminado: nombre === 'Trigo inflado 100 g',
         canjeableComoRegalo: categoria === 'CEREAL' && / 100 g$/.test(nombre) && !/^(Trigo inflado|Coco tostado)/.test(nombre),
       };
-      producto = await prisma.productoPos.create({ data: { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden: (index + 1) * 10, ...promocion }, select: { id: true } });
+      producto = await prisma.productoPos.create({ data: { nombre, categoriaId: categoriaId(categoria), esHielito: categoria === 'HIELITO', requiereSabor, toppingsIncluidos, precioBase, orden: (index + 1) * 10, ...promocion }, select: { id: true } });
       creados += 1;
     }
     if (sanFernando && precioSanFernando) {

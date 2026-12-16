@@ -141,8 +141,8 @@ export class PosPedidosService {
     const [productos, sabores, cupo] = await Promise.all([
       this.prisma.productoPos.findMany({
         where: { activo: true, pedidoAnticipado: true },
-        select: { id: true, nombre: true, categoria: true, requiereSabor: true, kgNatas: true, orden: true, ...conPrecio(terminal.sucursal.id) },
-        orderBy: [{ categoria: 'asc' }, { orden: 'asc' }, { id: 'asc' }],
+        select: { id: true, nombre: true, categoria: { select: { nombre: true } }, requiereSabor: true, kgNatas: true, orden: true, ...conPrecio(terminal.sucursal.id) },
+        orderBy: [{ categoria: { orden: 'asc' } }, { orden: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.sabor.findMany({ where: { activo: true }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } }),
       this.cupoNatas(),
@@ -150,7 +150,7 @@ export class PosPedidosService {
     return {
       // Producción entrega en un máximo de 48 horas: la tablet propone pasado mañana; el cliente puede pedir otra fecha.
       hoy: this.hoy(), primeraFecha: sumarDias(this.hoy(), 1), fechaSugerida: sumarDias(this.hoy(), DIAS_ENTREGA), ultimaFecha: sumarDias(this.hoy(), DIAS_MAXIMOS), cupoNatasKgDia: cupo.toFixed(3), sabores,
-      productos: productos.map(({ preciosSucursal, precioBase, precioIgualA, kgNatas, ...p }) => ({ ...p, precio: precioEnSucursal({ preciosSucursal, precioBase, precioIgualA }).toFixed(2), kgNatas: kgNatas?.toFixed(3) ?? null })),
+      productos: productos.map(({ preciosSucursal, precioBase, precioIgualA, kgNatas, categoria, ...p }) => ({ ...p, categoria: categoria.nombre, precio: precioEnSucursal({ preciosSucursal, precioBase, precioIgualA }).toFixed(2), kgNatas: kgNatas?.toFixed(3) ?? null })),
     };
   }
 

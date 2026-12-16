@@ -1,13 +1,39 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsUUID, ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
-import { CategoriaProductoPos } from '@prisma/client';
+import { IconoCategoriaPos } from '@prisma/client';
 
 const PRECIO = /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/;
 const PRECIO_MENSAJE = 'El precio debe ser un número no negativo con hasta dos decimales';
-const CATEGORIAS = Object.values(CategoriaProductoPos);
+const ICONOS = Object.values(IconoCategoriaPos);
+const NOMBRE_CATEGORIA = /^(?=.*\S)[^<>]{1,40}$/;
 const LITROS = /^[0-5](?:\.\d{1,3})?$/;
 const LITROS_MENSAJE = 'Los litros deben ser mayores que 0 y hasta 5, con hasta tres decimales';
+
+export class CrearCategoriaDto {
+  @ApiProperty({ example: 'Bebidas' }) @IsString() @Matches(NOMBRE_CATEGORIA, { message: 'El nombre lleva de 1 a 40 caracteres' })
+  nombre!: string;
+
+  @ApiProperty({ enum: ICONOS }) @IsIn(ICONOS)
+  icono!: IconoCategoriaPos;
+
+  @ApiPropertyOptional({ default: 0 }) @IsOptional() @IsInt() @Min(0) @Max(9999)
+  orden?: number;
+}
+
+export class ActualizarCategoriaDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @Matches(NOMBRE_CATEGORIA, { message: 'El nombre lleva de 1 a 40 caracteres' })
+  nombre?: string;
+
+  @ApiPropertyOptional({ enum: ICONOS }) @IsOptional() @IsIn(ICONOS)
+  icono?: IconoCategoriaPos;
+
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(9999)
+  orden?: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsBoolean()
+  activo?: boolean;
+}
 
 export class CrearTerminalDto {
   @ApiProperty() @IsInt() @Min(1)
@@ -34,8 +60,11 @@ export class CrearProductoDto {
   @ApiProperty({ example: 'Vaso chico 290 ml' }) @IsString() @Length(1, 80) @Matches(/\S/)
   nombre!: string;
 
-  @ApiProperty({ enum: CATEGORIAS }) @IsIn(CATEGORIAS)
-  categoria!: CategoriaProductoPos;
+  @ApiProperty({ description: 'Categoría activa del catálogo' }) @IsInt() @Min(1)
+  categoriaId!: number;
+
+  @ApiPropertyOptional({ default: false, description: 'Hielito: entra al 2x1 de hielitos y descuenta la pieza del hielito de su sabor' }) @IsOptional() @IsBoolean()
+  esHielito?: boolean;
 
   @ApiProperty() @IsBoolean()
   requiereSabor!: boolean;
@@ -81,8 +110,11 @@ export class ActualizarProductoDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) @Matches(/\S/)
   nombre?: string;
 
-  @ApiPropertyOptional({ enum: CATEGORIAS }) @IsOptional() @IsIn(CATEGORIAS)
-  categoria?: CategoriaProductoPos;
+  @ApiPropertyOptional({ description: 'Categoría activa del catálogo' }) @IsOptional() @IsInt() @Min(1)
+  categoriaId?: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsBoolean()
+  esHielito?: boolean;
 
   @ApiPropertyOptional() @IsOptional() @IsBoolean()
   requiereSabor?: boolean;

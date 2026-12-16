@@ -7,12 +7,13 @@ import { insumosBajoMinimo } from '../insumos/insumos.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate, type BusinessDateWindow } from '../produccion/business-date.js';
 
-export type TipoPendiente = 'CANCELACIONES_POR_APROBAR' | 'PEDIDOS_POR_CONFIRMAR' | 'TRASPASOS_CON_DIFERENCIA' | 'PROPUESTAS_EN_BORRADOR' | 'CORTES_CON_DIFERENCIA' | 'INSUMOS_BAJO_MINIMO' | 'REQUISICIONES_ABIERTAS' | 'SUCURSALES_EN_MINIMO' | 'ERRORES_SERVIDOR';
+export type TipoPendiente = 'CANCELACIONES_POR_APROBAR' | 'DESCUENTOS_POR_APROBAR' | 'PEDIDOS_POR_CONFIRMAR' | 'TRASPASOS_CON_DIFERENCIA' | 'PROPUESTAS_EN_BORRADOR' | 'CORTES_CON_DIFERENCIA' | 'INSUMOS_BAJO_MINIMO' | 'REQUISICIONES_ABIERTAS' | 'SUCURSALES_EN_MINIMO' | 'ERRORES_SERVIDOR';
 export type Pendiente = { tipo: TipoPendiente; cantidad: number; fecha?: string };
 
 /** Permiso que permite actuar sobre cada pendiente: solo se cuenta lo que la cuenta puede resolver. */
 export const PERMISO_PENDIENTE: Record<TipoPendiente, string> = {
   CANCELACIONES_POR_APROBAR: 'pos:cancelaciones-remotas',
+  DESCUENTOS_POR_APROBAR: 'pos:descuentos',
   PEDIDOS_POR_CONFIRMAR: 'pedidos-anticipados:manage',
   TRASPASOS_CON_DIFERENCIA: 'traspasos:resolve',
   PROPUESTAS_EN_BORRADOR: 'abastecimiento:manage',
@@ -47,6 +48,9 @@ export class InicioService {
     // Primero: una cajera espera la respuesta con el cliente enfrente.
     if (puede('CANCELACIONES_POR_APROBAR')) {
       agregar({ tipo: 'CANCELACIONES_POR_APROBAR', cantidad: await this.prisma.solicitudCancelacionVentaPos.count({ where: { estado: 'PENDIENTE' } }) });
+    }
+    if (puede('DESCUENTOS_POR_APROBAR')) {
+      agregar({ tipo: 'DESCUENTOS_POR_APROBAR', cantidad: await this.prisma.solicitudDescuentoPos.count({ where: { estado: 'PENDIENTE' } }) });
     }
     if (puede('PEDIDOS_POR_CONFIRMAR')) {
       agregar({ tipo: 'PEDIDOS_POR_CONFIRMAR', cantidad: await this.prisma.pedidoAnticipado.count({ where: { estado: EstadoPedidoAnticipado.PENDIENTE } }) });

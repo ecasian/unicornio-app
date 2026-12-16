@@ -1,12 +1,13 @@
-import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PosTerminalRoute } from '../autenticacion/auth.security.js';
-import { AbrirTurnoDto, CancelarPedidoDto, CancelarVentaDto, SolicitarCancelacionDto, CrearPedidoDto, EntregarPedidoDto, RangoPedidosQuery, CorteXDto, CorteZDto, EmparejarTerminalDto, IniciarSesionPosDto, MovimientoCajaDto, RegistrarVentaDto, SincronizarDto } from './dto.js';
+import { AbrirTurnoDto, CancelarPedidoDto, CancelarVentaDto, SolicitarCancelacionDto, SolicitarDescuentoDto, CrearPedidoDto, EntregarPedidoDto, RangoPedidosQuery, CorteXDto, CorteZDto, EmparejarTerminalDto, IniciarSesionPosDto, MovimientoCajaDto, RegistrarVentaDto, SincronizarDto } from './dto.js';
 import { PosSincronizacionService } from './pos-sincronizacion.service.js';
 import { esTokenBienFormado } from './pos-tokens.js';
 import { CABECERA_SESION_POS } from './pos-terminal.guard.js';
 import { PosCajaService } from './pos-caja.service.js';
 import { PosCancelacionesRemotasService } from './pos-cancelaciones-remotas.service.js';
+import { PosDescuentosService } from './pos-descuentos.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
 import { PosTerminalesService } from './pos-terminales.service.js';
 import { PosVentasService } from './pos-ventas.service.js';
@@ -32,7 +33,7 @@ export class PosTerminalController {
     private readonly ventas: PosVentasService, private readonly caja: PosCajaService,
     private readonly sincronizacion: PosSincronizacionService, private readonly traspasos: TraspasosService,
     private readonly pedidos: PosPedidosService, private readonly requisiciones: RequisicionesService,
-    private readonly cancelacionesRemotas: PosCancelacionesRemotasService,
+    private readonly cancelacionesRemotas: PosCancelacionesRemotasService, private readonly descuentos: PosDescuentosService,
   ) {}
 
   @Post('emparejamiento')
@@ -243,6 +244,28 @@ export class PosTerminalController {
   @ApiOperation({ summary: 'Cancelaciones pedidas a distancia en el turno abierto y su respuesta' })
   solicitudesCancelacion(@Req() request: PosRequest) {
     return this.cancelacionesRemotas.delTurno(request.posTerminal!);
+  }
+
+  @Post('descuentos')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Pedir que un administrador apruebe un descuento para el ticket armado' })
+  solicitarDescuento(@Body() data: SolicitarDescuentoDto, @Req() request: PosRequest) {
+    return this.descuentos.solicitar(request.posTerminal!, request.authUser!, data, request.auditRequestId);
+  }
+
+  @Post('descuentos/:uuid/retiro')
+  @HttpCode(200)
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Retirar la solicitud de descuento pendiente' })
+  retirarDescuento(@Param('uuid', new ParseUUIDPipe()) uuid: string, @Req() request: PosRequest) {
+    return this.descuentos.retirar(request.posTerminal!, uuid);
+  }
+
+  @Get('turno/descuentos')
+  @PosTerminalRoute('cajera')
+  @ApiOperation({ summary: 'Descuentos pedidos en el turno abierto y su respuesta' })
+  descuentosDelTurno(@Req() request: PosRequest) {
+    return this.descuentos.delTurno(request.posTerminal!);
   }
 
   @Post('sesiones')

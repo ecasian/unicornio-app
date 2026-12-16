@@ -126,6 +126,7 @@ export type CorteCaja = {
   cierreAutorizadoPor: Persona | null;
   resumen: {
     ventas: number; totalVentas: string;
+    descuentosAutorizados?: { ventas: number; total: string };
     porMetodo: { EFECTIVO: string; TARJETA_CREDITO: string; TARJETA_DEBITO: string; TRANSFERENCIA: string };
     cancelaciones: number; totalCancelado: string; efectivoCancelado: string;
     entradas: string; retiros: string; aperturasCajon: number; fondoInicial: string; efectivoEsperado: string;

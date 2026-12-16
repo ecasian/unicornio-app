@@ -303,6 +303,17 @@ descuento) no se modifica (trigger). Una venta de la app anterior sin desglose s
 La migración convirtió el 2x1 en hielitos en la primera promoción (categoría Hielitos, todos los días, todas las sucursales) y
 le atribuyó el descuento de las ventas anteriores. El ticket impreso muestra un renglón por promoción.
 
+Descuento manual (autorizado por el desarrollador): la cajera lo pide en la tablet para el ticket armado, por porcentaje
+entero (1 a 99) o por monto (menor al ticket), con motivo (requiere internet; idempotente por `uuid`). El servidor calcula el
+descuento sobre la suma de importes y guarda los renglones con su huella (`SolicitudDescuentoPos`; solo cambia de pendiente a
+su estado final, trigger). Una sola pendiente por turno: una nueva, o cambiar el ticket en la tablet, retira la anterior. Solo
+`ADMIN_GENERAL` (permiso `pos:descuentos`) lo aprueba o lo rechaza con motivo en el ERP (`/sucursales/descuentos`, se actualiza
+sola; aparece en los pendientes del inicio). El aprobado reemplaza las promociones del ticket (sin desglose, trigger) y lo usa una
+sola venta (`VentaPos.solicitudDescuentoId`) del mismo turno y cajera con exactamente los mismos renglones y el mismo descuento;
+en la cola sin internet, si ya no coincide, la venta se registra tal como se cobró con la diferencia `DESCUENTO`. Lo pendiente
+vence con el corte Z. El corte, el reporte de ventas y su Excel y PDF muestran los descuentos autorizados aparte de los de
+promociones; el ticket impreso lo muestra como «Descuento autorizado».
+
 Fase 2 (autorizada): venta y ticket. La tablet arma el ticket, genera el `uuid` de
 la venta (idempotencia: reenviarlo devuelve la misma venta) y el consecutivo de su
 folio (`<terminal>-<consecutivo>`, único por terminal; el ERP informa el último al
@@ -690,7 +701,7 @@ anterior, o desde/hasta), sucursales marcadas con casillas (al menos una), cajer
 (tickets que lo incluyen). Los días son de `BUSINESS_TIMEZONE` y cuenta la hora de la tablet.
 La venta neta excluye las canceladas. Muestra resumen (venta neta, tickets, ticket promedio,
 descuentos por promociones), venta por sucursal, por día (por mes con más de 62 días), por producto, por
-sabor en litros (mitad y mitad reparte la mitad), por promoción (tickets, unidades y descuento), por método de pago y por cajera; los tickets
+sabor en litros (mitad y mitad reparte la mitad), por promoción (tickets, unidades y descuento), los descuentos autorizados aparte, por método de pago y por cajera; los tickets
 por página con su detalle (productos, sabores, precios, promociones, pagos); las cancelaciones aparte
 (qué, cuánto, quién autorizó y el motivo) y los pedidos anticipados aparte (anticipos,
 liquidaciones y devoluciones cobrados en el periodo, sin sumarse a la venta de mostrador; el

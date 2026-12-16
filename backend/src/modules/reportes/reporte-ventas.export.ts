@@ -64,6 +64,7 @@ export async function escribirExcel(salida: Writable, reporte: Reporte, servicio
   resumen.addRow({ concepto: 'Generado por', valor: generadoPor }).commit();
   const montos: [string, number][] = [
     ['Venta neta', num(reporte.resumen.ventaNeta)], ['Ticket promedio', num(reporte.resumen.ticketPromedio)], ['Descuentos por promociones', num(reporte.resumen.descuentos)],
+    ['Descuentos autorizados', num(reporte.resumen.descuentosAutorizados.total)],
     ['Monto cancelado', num(reporte.resumen.canceladas.total)], ['Pedidos anticipados: cobrado neto', num(reporte.pedidos.neto)],
   ];
   resumen.addRow({ concepto: 'Tickets', valor: reporte.resumen.tickets }).commit();
@@ -75,8 +76,8 @@ export async function escribirExcel(salida: Writable, reporte: Reporte, servicio
   }
   resumen.commit();
 
-  const sucursales = hoja('Por sucursal', [{ header: 'Sucursal', key: 'nombre', width: 28 }, { header: 'Tickets', key: 'tickets', width: 10 }, { header: 'Venta neta', key: 'venta', width: 16, dinero: true }, { header: 'Descuentos por promociones', key: 'descuentos', width: 16, dinero: true }]);
-  for (const s of reporte.porSucursal) sucursales.addRow({ ...s, venta: num(s.venta), descuentos: num(s.descuentos) }).commit();
+  const sucursales = hoja('Por sucursal', [{ header: 'Sucursal', key: 'nombre', width: 28 }, { header: 'Tickets', key: 'tickets', width: 10 }, { header: 'Venta neta', key: 'venta', width: 16, dinero: true }, { header: 'Descuentos por promociones', key: 'descuentos', width: 16, dinero: true }, { header: 'Descuentos autorizados', key: 'descuentosAutorizados', width: 16, dinero: true }]);
+  for (const s of reporte.porSucursal) sucursales.addRow({ ...s, venta: num(s.venta), descuentos: num(s.descuentos), descuentosAutorizados: num(s.descuentosAutorizados) }).commit();
   sucursales.commit();
 
   const periodos = hoja(reporte.filtros.agrupacion === 'DIA' ? 'Por día' : 'Por mes', [{ header: 'Periodo', key: 'etiqueta', width: 26 }, { header: 'Fecha', key: 'periodo', width: 12 }, { header: 'Tickets', key: 'tickets', width: 10 }, { header: 'Venta neta', key: 'venta', width: 16, dinero: true }]);
@@ -114,7 +115,7 @@ export async function escribirExcel(salida: Writable, reporte: Reporte, servicio
   for await (const v of servicio.ticketsCompletos(filtros)) {
     const comunes = {
       folio: formatoFolio(v.terminalId, v.consecutivo), fecha: fechaHora(v.vendidaAt, tz), sucursal: v.sucursal.nombre, cajera: v.usuario.nombre,
-      descuento: Number(v.descuento), promociones: v.descuentosPromocion.map((p) => `${p.nombrePromocion} -${p.descuento.toFixed(2)}`).join(' · '), total: Number(v.total), pagos: v.pagos.map((p) => `${METODO_LEGIBLE[p.metodo] ?? p.metodo} ${p.monto.toFixed(2)}`).join(' · '),
+      descuento: Number(v.descuento), promociones: v.solicitudDescuento ? `Descuento autorizado -${v.descuento.toFixed(2)}` : v.descuentosPromocion.map((p) => `${p.nombrePromocion} -${p.descuento.toFixed(2)}`).join(' · '), total: Number(v.total), pagos: v.pagos.map((p) => `${METODO_LEGIBLE[p.metodo] ?? p.metodo} ${p.monto.toFixed(2)}`).join(' · '),
       cancelada: v.cancelacion ? 'Sí' : '', sinConexion: v.sinConexion ? 'Sí' : '',
     };
     for (const d of v.detalles) {
@@ -198,13 +199,14 @@ export async function escribirPdf(salida: Writable, reporte: Reporte, servicio: 
   titulo('Resumen');
   tabla([{ titulo: 'Concepto', ancho: 3 }, { titulo: 'Valor', ancho: 2, derecha: true }], [
     ['Venta neta', pesos(reporte.resumen.ventaNeta)], ['Tickets', String(reporte.resumen.tickets)], ['Ticket promedio', pesos(reporte.resumen.ticketPromedio)],
-    ['Descuentos por promociones', pesos(reporte.resumen.descuentos)], ['Tickets cancelados', `${reporte.resumen.canceladas.tickets} · ${pesos(reporte.resumen.canceladas.total)}`],
+    ['Descuentos por promociones', pesos(reporte.resumen.descuentos)],
+    ['Descuentos autorizados', `${reporte.resumen.descuentosAutorizados.tickets} · ${pesos(reporte.resumen.descuentosAutorizados.total)}`], ['Tickets cancelados', `${reporte.resumen.canceladas.tickets} · ${pesos(reporte.resumen.canceladas.total)}`],
     ['Pedidos anticipados: cobrado neto (aparte)', pesos(reporte.pedidos.neto)],
   ]);
 
   titulo('Por sucursal');
-  tabla([{ titulo: 'Sucursal', ancho: 3 }, { titulo: 'Tickets', ancho: 1, derecha: true }, { titulo: 'Venta neta', ancho: 2, derecha: true }, { titulo: 'Descuentos', ancho: 2, derecha: true }],
-    reporte.porSucursal.map((s) => [s.nombre, String(s.tickets), pesos(s.venta), pesos(s.descuentos)]));
+  tabla([{ titulo: 'Sucursal', ancho: 3 }, { titulo: 'Tickets', ancho: 1, derecha: true }, { titulo: 'Venta neta', ancho: 2, derecha: true }, { titulo: 'Promociones', ancho: 2, derecha: true }, { titulo: 'Autorizados', ancho: 2, derecha: true }],
+    reporte.porSucursal.map((s) => [s.nombre, String(s.tickets), pesos(s.venta), pesos(s.descuentos), pesos(s.descuentosAutorizados)]));
 
   titulo(reporte.filtros.agrupacion === 'DIA' ? 'Por día' : 'Por mes');
   tabla([{ titulo: 'Periodo', ancho: 3 }, { titulo: 'Tickets', ancho: 1, derecha: true }, { titulo: 'Venta neta', ancho: 2, derecha: true }],
@@ -253,7 +255,9 @@ export async function escribirPdf(salida: Writable, reporte: Reporte, servicio: 
     const filas: string[][] = [];
     for await (const v of servicio.ticketsCompletos(filtros)) {
       const productos = v.detalles.map((d) => `${d.cantidad}× ${d.nombreProducto}${d.nombreSabor ? ` (${d.nombreSabor2 ? `½ ${d.nombreSabor} + ½ ${d.nombreSabor2}` : d.nombreSabor})` : ''} ${pesos(d.importe.toFixed(2))}`).join('\n');
-      const descuento = v.descuentosPromocion.map((p) => `\n${p.nombrePromocion}: -${pesos(p.descuento.toFixed(2))}`).join('');
+      const descuento = v.solicitudDescuento
+        ? `\nDescuento autorizado: -${pesos(v.descuento.toFixed(2))}`
+        : v.descuentosPromocion.map((p) => `\n${p.nombrePromocion}: -${pesos(p.descuento.toFixed(2))}`).join('');
       filas.push([formatoFolio(v.terminalId, v.consecutivo), fechaHora(v.vendidaAt, tz), `${v.sucursal.nombre}\n${v.usuario.nombre}`, productos + descuento,
         v.pagos.map((p) => METODO_LEGIBLE[p.metodo] ?? p.metodo).join(', '), `${pesos(v.total.toFixed(2))}${v.cancelacion ? '\nCANCELADA' : ''}`]);
     }

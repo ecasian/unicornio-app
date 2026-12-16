@@ -6,9 +6,29 @@ import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module.js';
 import { runWithAuditRequestContext } from './modules/autenticacion/audit-transaction.js';
+import { describirError } from './modules/errores-servidor/describir-error.js';
+import { imprimirError } from './modules/errores-servidor/errores-servidor.service.js';
+
+/** Errores fuera de una petición: una línea JSON sin datos de la petición y el proceso termina. */
+function registrarErroresDelProceso(): void {
+  const fuera = (origen: string, error: unknown) => imprimirError(
+    { requestId: null, metodo: '-', ruta: origen, status: 500, usuarioId: null, terminalId: null, ...describirError(error) },
+    'Error fuera de una petición',
+  );
+  // Como Node por defecto: el proceso termina y Railway lo reinicia, en lugar de quedar a medias.
+  for (const evento of ['unhandledRejection', 'uncaughtException'] as const) {
+    process.on(evento, (error: unknown) => {
+      fuera(evento, error);
+      process.exit(1);
+    });
+  }
+}
 
 async function bootstrap(): Promise<void> {
+  registrarErroresDelProceso();
   const app = await NestFactory.create(AppModule);
+  // Railway detiene el contenedor con SIGTERM al redesplegar: cerrar limpio (conexiones de Prisma incluidas).
+  app.enableShutdownHooks();
   const express = app.getHttpAdapter().getInstance();
   express.set('trust proxy', 1);
   express.use((request: Request, response: Response, next: NextFunction) => {

@@ -265,6 +265,8 @@ function describirPendiente(pendiente: Pendiente, hoy: string) {
       return { texto: `${n} ${plural('requisición de sucursal por atender', 'requisiciones de sucursal por atender')}`, accion: 'Atender', to: '/produccion/traspasos' };
     case 'SUCURSALES_EN_MINIMO':
       return { texto: `${n} ${plural('sucursal con yogurt o insumos en el mínimo', 'sucursales con yogurt o insumos en el mínimo')}`, accion: 'Ver inventario', to: '/inventario-sucursales/vivo' };
+    case 'ERRORES_SERVIDOR':
+      return { texto: `${n} ${plural('error del servidor', 'errores del servidor')} en las últimas 24 horas`, accion: 'Revisar', to: '/admin/errores-servidor' };
   }
 }
 

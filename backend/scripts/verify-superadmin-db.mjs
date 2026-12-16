@@ -38,7 +38,9 @@ try {
   const esteban = await cuenta('Esteban', ['ADMIN_GENERAL', 'SUPERADMIN']);
   const sesion = await auth.loadActiveUser(esteban.id);
   const admin = await auth.loadActiveUser(jonathan.id);
-  assert.deepEqual([...sesion.permissions].sort(), [...admin.permissions].sort(), 'El superadministrador tiene todos los permisos del administrador general');
+  // Hereda todos los del administrador general y suma los propios del superadministrador (errores del servidor).
+  assert.deepEqual([...sesion.permissions].sort(), [...admin.permissions, 'errores-servidor:read'].sort(), 'El superadministrador tiene todos los permisos del administrador general y los suyos');
+  assert.equal(admin.permissions.includes('errores-servidor:read'), false, 'El administrador general no ve los errores del servidor');
   assert.deepEqual(sesion.roles.sort(), ['ADMIN_GENERAL', 'SUPERADMIN']);
 
   const prohibido = /Solo un superadministrador/;

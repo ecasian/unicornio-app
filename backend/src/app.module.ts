@@ -27,6 +27,7 @@ import { QueProducirModule } from './modules/que-producir/que-producir.module.js
 import { TraspasosModule } from './modules/traspasos/traspasos.module.js';
 import { AuthModule } from './modules/autenticacion/auth.module.js';
 import { PosModule } from './modules/pos/pos.module.js';
+import { ErroresServidorModule } from './modules/errores-servidor/errores-servidor.module.js';
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { PosModule } from './modules/pos/pos.module.js';
     ComprasModule,
     QueProducirModule,
     PosModule,
+    ErroresServidorModule,
   ],
 })
 export class AppModule {}

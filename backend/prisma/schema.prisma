@@ -1713,3 +1713,24 @@ model DetalleRequisicionInsumo {
   @@id([requisicionId, insumoId])
   @@index([insumoId])
 }
+
+// ---- Errores del servidor --------------------------------------------------------------------
+
+/// Error interno del servidor (respuesta 5xx). Solo guarda la ruta sin parámetros de consulta, quién la
+/// pidió, el tipo de error y su pila; nunca cuerpos, cabeceras, tokens ni valores de la consulta. Append-only (trigger).
+model ErrorServidor {
+  id         Int      @id @default(autoincrement())
+  requestId  String?  @db.VarChar(64)
+  metodo     String   @db.VarChar(10)
+  ruta       String   @db.VarChar(300)
+  status     Int
+  /// Usuario del ERP o cajera de la tablet; sin llave foránea para que el registro nunca falle por ella.
+  usuarioId  Int?
+  terminalId Int?
+  tipo       String   @db.VarChar(100)
+  detalle    String   @db.VarChar(500)
+  pila       String   @db.VarChar(4000)
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}

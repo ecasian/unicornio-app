@@ -46,6 +46,7 @@ const selectTicket = {
   detalles: { select: { cantidad: true, nombreProducto: true, nombreSabor: true, nombreSabor2: true }, orderBy: { renglon: 'asc' as const } },
   cancelacion: { select: { motivo: true } },
   descuentosPromocion: { select: { nombrePromocion: true, descuento: true }, orderBy: { promocionId: 'asc' as const } },
+  solicitudDescuento: { select: { motivo: true, respondidaPor: { select: { nombre: true } } } },
 } satisfies Prisma.VentaPosSelect;
 
 type TicketFila = Prisma.VentaPosGetPayload<{ select: typeof selectTicket }>;
@@ -115,6 +116,10 @@ export class ReporteVentasService {
     const resumen = await this.prisma.ventaPos.aggregate({ where: validas, _sum: { total: true, descuento: true }, _count: { _all: true } });
     const resumenCanceladas = await this.prisma.ventaPos.aggregate({ where: canceladas, _sum: { total: true }, _count: { _all: true } });
     const porSucursal = await this.prisma.ventaPos.groupBy({ by: ['sucursalId'], where: validas, _sum: { total: true, descuento: true }, _count: { _all: true } });
+    // Descuentos autorizados en el ERP (descuento manual): van aparte de los de promociones.
+    const conAutorizado: Prisma.VentaPosWhereInput = { ...validas, solicitudDescuentoId: { not: null } };
+    const resumenAutorizados = await this.prisma.ventaPos.aggregate({ where: conAutorizado, _sum: { descuento: true }, _count: { _all: true } });
+    const autorizadosPorSucursal = await this.prisma.ventaPos.groupBy({ by: ['sucursalId'], where: conAutorizado, _sum: { descuento: true } });
     const porCajera = await this.prisma.ventaPos.groupBy({ by: ['usuarioId'], where: validas, _sum: { total: true }, _count: { _all: true } });
     const porProducto = await this.prisma.detalleVentaPos.groupBy({ by: ['productoId'], where: renglonesValidos, _sum: { cantidad: true, importe: true } });
     const porSaborRenglones = await this.prisma.detalleVentaPos.groupBy({ by: ['productoId', 'saborId', 'saborId2'], where: renglonesValidos, _sum: { cantidad: true } });
@@ -150,11 +155,17 @@ export class ReporteVentasService {
       },
       resumen: {
         ventaNeta: dinero(ventaNeta), tickets, ticketPromedio: tickets ? ventaNeta.div(tickets).toFixed(2) : '0.00',
-        descuentos: dinero(resumen._sum.descuento), canceladas: { tickets: resumenCanceladas._count._all, total: dinero(resumenCanceladas._sum.total) },
+        descuentos: dinero((resumen._sum.descuento ?? CERO).minus(resumenAutorizados._sum.descuento ?? CERO)),
+        descuentosAutorizados: { tickets: resumenAutorizados._count._all, total: dinero(resumenAutorizados._sum.descuento) },
+        canceladas: { tickets: resumenCanceladas._count._all, total: dinero(resumenCanceladas._sum.total) },
       },
       porSucursal: f.sucursalIds.map((id) => {
         const fila = porSucursalMapa.get(id);
-        return { id, nombre: nombres.sucursal(id), tickets: fila?._count._all ?? 0, venta: dinero(fila?._sum.total), descuentos: dinero(fila?._sum.descuento) };
+        const autorizado = autorizadosPorSucursal.find((a) => a.sucursalId === id)?._sum.descuento ?? CERO;
+        return {
+          id, nombre: nombres.sucursal(id), tickets: fila?._count._all ?? 0, venta: dinero(fila?._sum.total),
+          descuentos: dinero((fila?._sum.descuento ?? CERO).minus(autorizado)), descuentosAutorizados: dinero(autorizado),
+        };
       }).sort((a, b) => Number(b.venta) - Number(a.venta) || a.nombre.localeCompare(b.nombre, 'es')),
       porPeriodo,
       porProducto: porProducto.map((p) => ({ id: p.productoId, nombre: nombres.producto(p.productoId), unidades: p._sum.cantidad ?? 0, importe: dinero(p._sum.importe) }))
@@ -258,6 +269,7 @@ export class ReporteVentasService {
       total: dinero(v.total), descuento: dinero(v.descuento), sinConexion: v.sinConexion, cancelada: Boolean(v.cancelacion),
       pagos: v.pagos.map((p) => ({ metodo: p.metodo, monto: dinero(p.monto) })), productos: textoProductos(v.detalles),
       promociones: v.descuentosPromocion.map((p) => ({ nombre: p.nombrePromocion, descuento: dinero(p.descuento) })),
+      descuentoAutorizado: v.solicitudDescuento ? { motivo: v.solicitudDescuento.motivo, autorizo: v.solicitudDescuento.respondidaPor?.nombre ?? null } : null,
     };
   }
 
@@ -300,6 +312,7 @@ export class ReporteVentasService {
         detalles: { orderBy: { renglon: 'asc' }, select: { renglon: true, nombreProducto: true, nombreSabor: true, nombreSabor2: true, cantidad: true, precioUnitario: true, importe: true, esRegalo: true } },
         pagos: { select: { metodo: true, monto: true } },
         descuentosPromocion: { select: { nombrePromocion: true, unidades: true, descuento: true }, orderBy: { promocionId: 'asc' } },
+        solicitudDescuento: { select: { motivo: true, respondidaPor: { select: { nombre: true } } } },
         cancelacion: { select: { motivo: true, createdAt: true, solicitadaPor: { select: { nombre: true } }, autorizadaPor: { select: { nombre: true } } } },
       },
     });
@@ -311,6 +324,7 @@ export class ReporteVentasService {
       renglones: v.detalles.map((d) => ({ renglon: d.renglon, producto: d.nombreProducto, sabor: d.nombreSabor, sabor2: d.nombreSabor2, cantidad: d.cantidad, precioUnitario: dinero(d.precioUnitario), importe: dinero(d.importe), esRegalo: d.esRegalo })),
       pagos: v.pagos.map((p) => ({ metodo: p.metodo, monto: dinero(p.monto) })),
       promociones: v.descuentosPromocion.map((p) => ({ nombre: p.nombrePromocion, unidades: p.unidades, descuento: dinero(p.descuento) })),
+      descuentoAutorizado: v.solicitudDescuento ? { motivo: v.solicitudDescuento.motivo, autorizo: v.solicitudDescuento.respondidaPor?.nombre ?? null } : null,
       cancelacion: v.cancelacion ? { motivo: v.cancelacion.motivo, canceladaAt: v.cancelacion.createdAt, solicito: v.cancelacion.solicitadaPor.nombre, autorizo: v.cancelacion.autorizadaPor.nombre } : null,
     };
   }

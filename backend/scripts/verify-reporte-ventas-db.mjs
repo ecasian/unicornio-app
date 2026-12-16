@@ -91,7 +91,7 @@ try {
 
   const filtros = { desde: '2026-11-02', hasta: '2026-11-03', sucursalIds: [colibri.id, carranza.id] };
   const r = await servicio.reporte(filtros);
-  assert.deepEqual(r.resumen, { ventaNeta: '455.00', tickets: 4, ticketPromedio: '113.75', descuentos: '15.00', canceladas: { tickets: 1, total: '1000.00' } });
+  assert.deepEqual(r.resumen, { ventaNeta: '455.00', tickets: 4, ticketPromedio: '113.75', descuentos: '15.00', descuentosAutorizados: { tickets: 0, total: '0.00' }, canceladas: { tickets: 1, total: '1000.00' } });
   assert.deepEqual(r.porPromocion, [{ id: 1, nombre: '2x1 en hielitos', tickets: 1, unidades: 2, descuento: '15.00' }]);
   assert.deepEqual(r.porSucursal.map((s) => [s.nombre, s.tickets, s.venta, s.descuentos]), [['Colibrí', 2, '315.00', '15.00'], ['Carranza', 2, '140.00', '0.00']]);
   assert.deepEqual(r.porPeriodo, [{ periodo: '2026-11-02', tickets: 3, venta: '355.00' }, { periodo: '2026-11-03', tickets: 1, venta: '100.00' }], 'La venta de las 23:30 queda en su día local');

@@ -12,6 +12,7 @@ import type { TerminalAutenticada } from './pos-terminales.service.js';
 import { CARGO_CAMBIO_REGALO, calcularPromociones, regalosGanados, type DescuentoPromocion, type UnidadVendida } from './promocion.js';
 import { promocionesVigentes } from './pos-promociones.service.js';
 import { resolveBusinessDate } from '../produccion/business-date.js';
+import { huellaRenglones } from './descuento-manual.js';
 
 const D = (valor: string | number) => new Prisma.Decimal(valor);
 const MARGEN_FUTURO_MS = 5 * 60 * 1000;
@@ -19,7 +20,7 @@ const ANTIGUEDAD_MAXIMA_MS = 24 * 60 * 60 * 1000;
 /** Ventas hechas sin internet: se aceptan hasta 7 días después. */
 const ANTIGUEDAD_DIFERIDA_MS = 7 * 24 * 60 * 60 * 1000;
 
-export type Diferencia = { tipo: 'PRECIO' | 'PRODUCTO_INACTIVO' | 'SABOR' | 'REGALO' | 'PROMOCION' | 'FOLIO'; detalle: string };
+export type Diferencia = { tipo: 'PRECIO' | 'PRODUCTO_INACTIVO' | 'SABOR' | 'REGALO' | 'PROMOCION' | 'DESCUENTO' | 'FOLIO'; detalle: string };
 
 /**
  * `tolerante`: la venta ya ocurrió (vino de la cola de la tablet), así que no se
@@ -168,29 +169,16 @@ export class PosVentasService {
       if (!tolerante) throw new BadRequestException('El ticket tiene más regalos de los que corresponden a la promoción');
       diferencias.push({ tipo: 'REGALO', detalle: `${regalos} regalos para ${unidadesQueCuentan} unidades que suman` });
     }
-    // Promociones del catálogo vigentes el día local de la venta (hora de la tablet): la tablet envía lo que descontó
-    // por promoción y el servidor lo compara con su cálculo. Se guarda el desglose tal como se cobró.
     const descuento = D(data.descuento ?? '0');
-    const fecha = resolveBusinessDate(undefined, this.caja.timezone, vendidaAt, 'today').fecha;
-    const vigentes = await promocionesVigentes(this.prisma, terminal.sucursal.id, fecha);
-    const calculado = calcularPromociones(unidadesPromocion, vigentes);
-    const vigente = calculado.porPromocion.map((p) => ({ promocionId: p.promocionId, unidades: p.unidades, descuento: centavos(p.descuentoCentavos) }));
-    let enviado = data.promociones ?? [];
-    // La app anterior manda el descuento sin desglose: si coincide con el vigente se guarda el desglose del servidor;
-    // si no, queda la diferencia (en línea se rechaza) y la venta sin desglose.
-    const sinDesglose = data.promociones === undefined && descuento.gt(0) && !descuento.equals(D(centavos(calculado.totalCentavos)));
-    if (data.promociones === undefined && descuento.gt(0) && !sinDesglose) enviado = vigente;
-    const sumaEnviada = enviado.reduce((suma, p) => suma.add(D(p.descuento)), D(0));
-    if (!sinDesglose && !sumaEnviada.equals(descuento)) throw new BadRequestException('El desglose de promociones no suma el descuento del ticket');
-    if (new Set(enviado.map((p) => p.promocionId)).size !== enviado.length) throw new BadRequestException('No repitas promociones en el desglose');
-    const texto = (lista: { promocionId: number; descuento: string }[]) => lista.map((p) => `${p.promocionId}:${D(p.descuento).toFixed(2)}`).sort().join(',');
-    if (sinDesglose || texto(enviado) !== texto(vigente)) {
-      anotar(
-        { tipo: 'PROMOCION', detalle: `Promociones: descontado ${descuento.toFixed(2)}, vigente ${centavos(calculado.totalCentavos)}` },
-        'Las promociones del ticket no coinciden. Actualiza el catálogo.',
-      );
+    let desglose: DesgloseNuevo[] = [];
+    let solicitudDescuento: { id: number; turnoId: number } | null = null;
+    if (data.descuentoManualUuid) {
+      // Descuento manual aprobado en el ERP: reemplaza las promociones y lo usa una sola venta del mismo turno con los
+      // mismos renglones. Sin internet (cola) se registra tal como se cobró si ya no coincide.
+      solicitudDescuento = await this.descuentoManual(terminal, cajera, data, descuento, anotar);
+    } else {
+      desglose = await this.promociones(terminal, data, vendidaAt, descuento, unidadesPromocion, anotar);
     }
-    const desglose = await this.desglose(enviado, calculado.porPromocion);
     if (descuento.gte(total)) throw new BadRequestException('El descuento no puede ser igual o mayor que el ticket');
     total = total.sub(descuento);
     if (total.lte(0)) throw new BadRequestException('El total de la venta debe ser mayor a cero');
@@ -220,13 +208,14 @@ export class PosVentasService {
     for (let intento = 0; ; intento += 1) {
       try {
         return await this.guardar(terminal, cajera, data, requestId, opciones, {
-          consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias, desglose,
+          consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias, desglose, solicitudDescuento,
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
           const target = String(error.meta?.target ?? '');
           const repetida = await this.prisma.ventaPos.findUnique({ where: { uuid: data.uuid }, select: selectVenta });
           if (repetida?.terminalId === terminal.id) return vista(repetida, true);
+          if (target.includes('solicitudDescuentoId')) throw new ConflictException('El descuento autorizado ya se usó en otra venta');
           if (target.includes('consecutivo')) {
             const ultimo = await this.ultimoConsecutivo(terminal.id);
             // Una venta hecha sin internet ya imprimió su folio: se registra con el siguiente libre y se anota.
@@ -241,6 +230,60 @@ export class PosVentasService {
         throw error;
       }
     }
+  }
+
+  /**
+   * Promociones del catálogo vigentes el día local de la venta (hora de la tablet): la tablet envía lo que descontó
+   * por promoción y el servidor lo compara con su cálculo. Devuelve el desglose tal como se cobró.
+   */
+  private async promociones(
+    terminal: TerminalAutenticada, data: RegistrarVentaDto, vendidaAt: Date, descuento: Prisma.Decimal, unidadesPromocion: UnidadVendida[],
+    anotar: (diferencia: Diferencia, mensajeEstricto: string) => void,
+  ): Promise<DesgloseNuevo[]> {
+    const fecha = resolveBusinessDate(undefined, this.caja.timezone, vendidaAt, 'today').fecha;
+    const vigentes = await promocionesVigentes(this.prisma, terminal.sucursal.id, fecha);
+    const calculado = calcularPromociones(unidadesPromocion, vigentes);
+    const vigente = calculado.porPromocion.map((p) => ({ promocionId: p.promocionId, unidades: p.unidades, descuento: centavos(p.descuentoCentavos) }));
+    let enviado = data.promociones ?? [];
+    // La app anterior manda el descuento sin desglose: si coincide con el vigente se guarda el desglose del servidor;
+    // si no, queda la diferencia (en línea se rechaza) y la venta sin desglose.
+    const sinDesglose = data.promociones === undefined && descuento.gt(0) && !descuento.equals(D(centavos(calculado.totalCentavos)));
+    if (data.promociones === undefined && descuento.gt(0) && !sinDesglose) enviado = vigente;
+    const sumaEnviada = enviado.reduce((suma, p) => suma.add(D(p.descuento)), D(0));
+    if (!sinDesglose && !sumaEnviada.equals(descuento)) throw new BadRequestException('El desglose de promociones no suma el descuento del ticket');
+    if (new Set(enviado.map((p) => p.promocionId)).size !== enviado.length) throw new BadRequestException('No repitas promociones en el desglose');
+    const texto = (lista: { promocionId: number; descuento: string }[]) => lista.map((p) => `${p.promocionId}:${D(p.descuento).toFixed(2)}`).sort().join(',');
+    if (sinDesglose || texto(enviado) !== texto(vigente)) {
+      anotar(
+        { tipo: 'PROMOCION', detalle: `Promociones: descontado ${descuento.toFixed(2)}, vigente ${centavos(calculado.totalCentavos)}` },
+        'Las promociones del ticket no coinciden. Actualiza el catálogo.',
+      );
+    }
+    return this.desglose(enviado, calculado.porPromocion);
+  }
+
+  /** Valida el descuento manual de la venta contra su solicitud aprobada; devuelve la solicitud a ligar (o null si no aplica). */
+  private async descuentoManual(
+    terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: RegistrarVentaDto, descuento: Prisma.Decimal,
+    anotar: (diferencia: Diferencia, mensajeEstricto: string) => void,
+  ): Promise<{ id: number; turnoId: number } | null> {
+    if (data.promociones?.length) throw new BadRequestException('Una venta con descuento autorizado no lleva promociones');
+    const solicitud = await this.prisma.solicitudDescuentoPos.findUnique({
+      where: { uuid: data.descuentoManualUuid! },
+      select: { id: true, turnoId: true, terminalId: true, solicitadaPorId: true, estado: true, descuento: true, huella: true, venta: { select: { id: true } } },
+    });
+    if (!solicitud || solicitud.terminalId !== terminal.id) throw new BadRequestException('El descuento autorizado no existe en esta caja');
+    let problema: string | null = null;
+    if (solicitud.estado !== 'APROBADA') problema = 'El descuento no está aprobado';
+    else if (solicitud.venta) problema = 'El descuento autorizado ya se usó en otra venta';
+    else if (solicitud.solicitadaPorId !== cajera.id) problema = 'El descuento lo pidió otra persona';
+    else if (solicitud.huella !== huellaRenglones(data.renglones)) problema = 'El ticket cambió después de pedir el descuento; pídelo de nuevo';
+    else if (!solicitud.descuento.equals(descuento)) problema = `El descuento autorizado es de ${solicitud.descuento.toFixed(2)}`;
+    if (problema) {
+      anotar({ tipo: 'DESCUENTO', detalle: `${problema}: descontado ${descuento.toFixed(2)}` }, problema);
+      return null;
+    }
+    return { id: solicitud.id, turnoId: solicitud.turnoId };
   }
 
   /**
@@ -263,14 +306,15 @@ export class PosVentasService {
     terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: RegistrarVentaDto, requestId: string | undefined, opciones: OpcionesVenta,
     calculado: {
       consecutivo: number; vendidaAt: Date; total: Prisma.Decimal; descuento: Prisma.Decimal; efectivoRecibido: Prisma.Decimal | null; cambio: Prisma.Decimal;
-      detalles: DetalleNuevo[]; diferencias: Diferencia[]; desglose: DesgloseNuevo[];
+      detalles: DetalleNuevo[]; diferencias: Diferencia[]; desglose: DesgloseNuevo[]; solicitudDescuento: { id: number; turnoId: number } | null;
     },
   ) {
-    const { consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias, desglose } = calculado;
+    const { consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias, desglose, solicitudDescuento } = calculado;
     return this.prisma.$transaction(async (tx) => {
         const turno = opciones.turnoUuid
           ? await this.caja.turnoPorUuidBloqueado(tx, terminal.id, opciones.turnoUuid, cajera.id)
           : await this.caja.turnoPropioBloqueado(tx, terminal.id, cajera.id);
+        if (solicitudDescuento && solicitudDescuento.turnoId !== turno.id) throw new ConflictException('El descuento autorizado es de otro turno');
         const venta = await tx.ventaPos.create({
           data: {
             uuid: data.uuid, terminalId: terminal.id, sucursalId: terminal.sucursal.id, usuarioId: cajera.id, consecutivo, turnoId: turno.id,
@@ -278,6 +322,7 @@ export class PosVentasService {
             vendidaAt, total, descuento, efectivoRecibido, cambio, versionCatalogo: data.versionCatalogo,
             detalles: { create: detalles },
             descuentosPromocion: { create: desglose },
+            solicitudDescuentoId: solicitudDescuento?.id ?? null,
             pagos: { create: data.pagos.map((pago) => ({ metodo: pago.metodo as MetodoPagoPos, monto: D(pago.monto) })) },
           },
           select: selectVenta,

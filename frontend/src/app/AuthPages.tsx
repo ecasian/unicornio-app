@@ -251,6 +251,8 @@ function describirPendiente(pendiente: Pendiente, hoy: string) {
   switch (pendiente.tipo) {
     case 'CANCELACIONES_POR_APROBAR':
       return { texto: `${n} ${plural('cancelación de venta esperando tu aprobación', 'cancelaciones de venta esperando tu aprobación')}`, accion: 'Responder', to: '/sucursales/cancelaciones' };
+    case 'DESCUENTOS_POR_APROBAR':
+      return { texto: `${n} ${plural('descuento esperando tu aprobación', 'descuentos esperando tu aprobación')}`, accion: 'Responder', to: '/sucursales/descuentos' };
     case 'PEDIDOS_POR_CONFIRMAR':
       return { texto: `${n} ${plural('pedido anticipado por confirmar', 'pedidos anticipados por confirmar')}`, accion: 'Revisar', to: '/produccion/pedidos-anticipados' };
     case 'TRASPASOS_CON_DIFERENCIA':

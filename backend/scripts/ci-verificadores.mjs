@@ -40,6 +40,7 @@ const VERIFICADORES = [
   ['errores_servidor_test', 'verify-errores-servidor-db.mjs'],
   ['categorias_pos_test', 'verify-categorias-pos-db.mjs'],
   ['promociones_pos_test', 'verify-promociones-pos-db.mjs'],
+  ['descuentos_pos_test', 'verify-descuentos-pos-db.mjs'],
 ];
 const PLANTILLA = 'ci_verificadores_plantilla';
 

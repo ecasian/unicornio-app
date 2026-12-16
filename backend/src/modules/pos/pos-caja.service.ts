@@ -15,6 +15,7 @@ import type { AutorizacionAdminDto } from './dto.js';
 import type { TerminalAutenticada } from './pos-terminales.service.js';
 import { formatoFolio } from './folio.js';
 import { aplicarCancelacion, vencerSolicitudes } from './cancelacion-venta.js';
+import { vencerDescuentos } from './descuento-manual.js';
 
 const D = (valor: string | number) => new Prisma.Decimal(valor);
 const PERMISO_AUTORIZAR = 'pos:autorizar';
@@ -39,6 +40,8 @@ type TurnoSucursal = 'MATUTINO' | 'VESPERTINO';
 export type ResumenTurno = {
   ventas: number;
   totalVentas: string;
+  /** Descuentos autorizados en el ERP de las ventas no canceladas (ya restados del total). */
+  descuentosAutorizados: { ventas: number; total: string };
   porMetodo: Record<'EFECTIVO' | 'TARJETA_CREDITO' | 'TARJETA_DEBITO' | 'TRANSFERENCIA', string>;
   cancelaciones: number;
   totalCancelado: string;
@@ -202,13 +205,14 @@ export class PosCajaService {
 
   async resumen(turnoId: number, tx: Tx | PrismaService = this.prisma): Promise<ResumenTurno> {
     const turno = await tx.turnoCaja.findUniqueOrThrow({ where: { id: turnoId }, select: { fondoInicial: true } });
-    const [ventas, canceladas, pagosVigentes, pagosCancelados, movimientos, pagosPedidos] = await Promise.all([
+    const [ventas, canceladas, pagosVigentes, pagosCancelados, movimientos, pagosPedidos, autorizados] = await Promise.all([
       tx.ventaPos.aggregate({ where: { turnoId, cancelacion: null }, _count: { _all: true }, _sum: { total: true } }),
       tx.ventaPos.aggregate({ where: { turnoId, cancelacion: { isNot: null } }, _count: { _all: true }, _sum: { total: true } }),
       tx.pagoVentaPos.groupBy({ by: ['metodo'], where: { venta: { turnoId, cancelacion: null } }, _sum: { monto: true } }),
       tx.pagoVentaPos.aggregate({ where: { metodo: 'EFECTIVO', venta: { turnoId, cancelacion: { isNot: null } } }, _sum: { monto: true } }),
       tx.movimientoCaja.groupBy({ by: ['tipo'], where: { turnoId }, _sum: { monto: true }, _count: { _all: true } }),
       tx.pagoPedidoAnticipado.groupBy({ by: ['tipo', 'metodo'], where: { turnoCajaId: turnoId }, _sum: { monto: true } }),
+      tx.ventaPos.aggregate({ where: { turnoId, cancelacion: null, solicitudDescuentoId: { not: null } }, _count: { _all: true }, _sum: { descuento: true } }),
     ]);
     const pedidosPorMetodo = { EFECTIVO: D(0), TARJETA_CREDITO: D(0), TARJETA_DEBITO: D(0), TRANSFERENCIA: D(0) };
     const pedidosPorTipo = { ANTICIPO: D(0), LIQUIDACION: D(0), DEVOLUCION: D(0) };
@@ -227,6 +231,7 @@ export class PosCajaService {
     const fijo = (registro: Record<string, Prisma.Decimal>) => Object.fromEntries(Object.entries(registro).map(([clave, monto]) => [clave, monto.toFixed(2)]));
     return {
       ventas: ventas._count._all, totalVentas: (ventas._sum.total ?? D(0)).toFixed(2),
+      descuentosAutorizados: { ventas: autorizados._count._all, total: (autorizados._sum.descuento ?? D(0)).toFixed(2) },
       porMetodo: Object.fromEntries(Object.entries(porMetodo).map(([metodo, monto]) => [metodo, monto.toFixed(2)])) as ResumenTurno['porMetodo'],
       cancelaciones: canceladas._count._all, totalCancelado: (canceladas._sum.total ?? D(0)).toFixed(2),
       efectivoCancelado: (pagosCancelados._sum.monto ?? D(0)).toFixed(2),
@@ -384,6 +389,7 @@ export class PosCajaService {
       }
       // Las cancelaciones pedidas a distancia que nadie contestó vencen con el corte.
       await vencerSolicitudes(tx, { turnoId: abierto.id });
+      await vencerDescuentos(tx, abierto.id);
       await tx.turnoCaja.update({
         where: { id: abierto.id },
         data: {

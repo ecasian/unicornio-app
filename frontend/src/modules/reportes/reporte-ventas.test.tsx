@@ -31,8 +31,8 @@ const opciones = {
 };
 const reporte = {
   filtros: { desde: '2026-12-03', hasta: '2026-12-03', dias: 1, timezone: 'America/Mexico_City', agrupacion: 'DIA', sucursales: [], cajera: null, producto: null },
-  resumen: { ventaNeta: '455.00', tickets: 4, ticketPromedio: '113.75', descuentos: '15.00', canceladas: { tickets: 1, total: '1000.00' } },
-  porSucursal: [{ id: 1, nombre: 'Colibrí', tickets: 2, venta: '315.00', descuentos: '15.00' }],
+  resumen: { ventaNeta: '455.00', tickets: 4, ticketPromedio: '113.75', descuentos: '15.00', descuentosAutorizados: { tickets: 1, total: '8.00' }, canceladas: { tickets: 1, total: '1000.00' } },
+  porSucursal: [{ id: 1, nombre: 'Colibrí', tickets: 2, venta: '315.00', descuentos: '15.00', descuentosAutorizados: '8.00' }],
   porPeriodo: [{ periodo: '2026-12-03', tickets: 4, venta: '455.00' }],
   porProducto: [{ id: 9, nombre: 'Litro', unidades: 4, importe: '400.00' }],
   porSabor: [{ id: 1, nombre: 'Nuez', litros: '2.500' }],
@@ -43,10 +43,10 @@ const reporte = {
   pedidos: { pedidos: 1, truncado: false, neto: '230.00', anticipos: { pagos: 1, monto: '115.00' }, liquidaciones: { pagos: 1, monto: '115.00' }, devoluciones: { pagos: 0, monto: '0.00' },
     lista: [{ id: 1, sucursal: 'Colibrí', capturo: 'Ana', cliente: 'María', capturadoAt: '2026-12-02T18:00:00Z', fechaEntrega: '2026-12-04', estado: 'ENTREGADO', total: '230.00', productos: '1× Griego 1 kg (Fresa)', cobradoEnPeriodo: '230.00' }] },
 };
-const tickets = { total: 1, pagina: 1, paginas: 1, porPagina: 50, tickets: [{ id: 2, folio: '1-000002', vendidaAt: '2026-12-03T19:00:00Z', sucursal: 'Colibrí', cajera: 'Ana', total: '15.00', descuento: '15.00', sinConexion: false, cancelada: false, pagos: [{ metodo: 'TARJETA_DEBITO', monto: '15.00' }], productos: '2× Hielito (Fresa)', promociones: [{ nombre: '2x1 en hielitos', descuento: '15.00' }] }] };
+const tickets = { total: 1, pagina: 1, paginas: 1, porPagina: 50, tickets: [{ id: 2, folio: '1-000002', vendidaAt: '2026-12-03T19:00:00Z', sucursal: 'Colibrí', cajera: 'Ana', total: '15.00', descuento: '15.00', sinConexion: false, cancelada: false, pagos: [{ metodo: 'TARJETA_DEBITO', monto: '15.00' }], productos: '2× Hielito (Fresa)', promociones: [{ nombre: '2x1 en hielitos', descuento: '15.00' }], descuentoAutorizado: null }] };
 const ticket = {
   id: 2, folio: '1-000002', vendidaAt: '2026-12-03T19:00:00Z', sucursal: { id: 1, nombre: 'Colibrí' }, cajera: 'Ana', subtotal: '30.00', descuento: '15.00', total: '15.00', efectivoRecibido: null, cambio: '0.00', sinConexion: false,
-  renglones: [{ renglon: 1, producto: 'Hielito', sabor: 'Fresa', sabor2: null, cantidad: 2, precioUnitario: '15.00', importe: '30.00', esRegalo: false }], pagos: [{ metodo: 'TARJETA_DEBITO', monto: '15.00' }], promociones: [{ nombre: '2x1 en hielitos', unidades: 2, descuento: '15.00' }], cancelacion: null,
+  renglones: [{ renglon: 1, producto: 'Hielito', sabor: 'Fresa', sabor2: null, cantidad: 2, precioUnitario: '15.00', importe: '30.00', esRegalo: false }], pagos: [{ metodo: 'TARJETA_DEBITO', monto: '15.00' }], promociones: [{ nombre: '2x1 en hielitos', unidades: 2, descuento: '15.00' }], descuentoAutorizado: null, cancelacion: null,
 };
 
 beforeEach(() => {

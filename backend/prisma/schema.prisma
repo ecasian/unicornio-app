@@ -40,6 +40,8 @@ model UsuarioInterno {
   id                             Int                              @id @default(autoincrement())
   cancelacionesSolicitadasRemoto SolicitudCancelacionVentaPos[]   @relation("SolicitudCancelacionSolicitadaPor")
   cancelacionesRespondidas       SolicitudCancelacionVentaPos[]   @relation("SolicitudCancelacionRespondidaPor")
+  descuentosSolicitados          SolicitudDescuentoPos[]          @relation("SolicitudDescuentoSolicitadaPor")
+  descuentosRespondidos          SolicitudDescuentoPos[]          @relation("SolicitudDescuentoRespondidaPor")
   requisicionesSolicitadas       RequisicionSucursal[]            @relation("RequisicionSolicitadaPor")
   requisicionesCanceladas        RequisicionSucursal[]            @relation("RequisicionCanceladaPor")
   conteosInsumosSucursal         ConteoInsumoSucursal[]
@@ -282,6 +284,7 @@ model Sucursal {
   id                       Int                            @id @default(autoincrement())
   promocionesPos           PromocionPosSucursal[]
   solicitudesCancelacion   SolicitudCancelacionVentaPos[]
+  solicitudesDescuento     SolicitudDescuentoPos[]
   requisiciones            RequisicionSucursal[]
   movimientosInsumos       MovimientoInsumoSucursal[]
   conteosInsumos           ConteoInsumoSucursal[]
@@ -775,6 +778,7 @@ model UbicacionProduccion {
 model TerminalPos {
   id                     Int                            @id @default(autoincrement())
   solicitudesCancelacion SolicitudCancelacionVentaPos[]
+  solicitudesDescuento   SolicitudDescuentoPos[]
   requisiciones          RequisicionSucursal[]
   sucursalId             Int
   nombre                 String
@@ -1009,6 +1013,9 @@ model VentaPos {
   id                     Int                            @id @default(autoincrement())
   descuentosPromocion    DescuentoPromocionVentaPos[]
   solicitudesCancelacion SolicitudCancelacionVentaPos[]
+  /// Descuento manual autorizado en el ERP que usó esta venta (reemplaza las promociones).
+  solicitudDescuentoId   Int?                           @unique
+  solicitudDescuento     SolicitudDescuentoPos?         @relation("VentaDescuentoManual", fields: [solicitudDescuentoId], references: [id], onDelete: Restrict)
   movimientosInsumos     MovimientoInsumoSucursal[]
   uuid                   String                         @unique @db.Uuid
   terminalId             Int
@@ -1017,7 +1024,7 @@ model VentaPos {
   consecutivo            Int
   vendidaAt              DateTime
   total                  Decimal                        @db.Decimal(10, 2)
-  /// Descuento de promociones (desglose en DescuentoPromocionVentaPos); total = suma de importes − descuento.
+  /// Descuento de promociones (desglose en DescuentoPromocionVentaPos) o el descuento manual autorizado; total = suma de importes − descuento.
   descuento              Decimal                        @default(0) @db.Decimal(10, 2)
   efectivoRecibido       Decimal?                       @db.Decimal(10, 2)
   cambio                 Decimal                        @default(0) @db.Decimal(10, 2)
@@ -1090,6 +1097,7 @@ enum EstadoTurnoCaja {
 model TurnoCaja {
   id                     Int                            @id @default(autoincrement())
   solicitudesCancelacion SolicitudCancelacionVentaPos[]
+  solicitudesDescuento   SolicitudDescuentoPos[]
   conteoInsumos          ConteoInsumoSucursal?
   uuid                   String                         @unique @db.Uuid
   terminalId             Int
@@ -1844,4 +1852,58 @@ model ErrorServidor {
   createdAt  DateTime @default(now())
 
   @@index([createdAt])
+}
+
+enum TipoDescuentoManual {
+  PORCENTAJE
+  MONTO
+}
+
+enum EstadoSolicitudDescuento {
+  PENDIENTE
+  APROBADA
+  RECHAZADA
+  /// La cajera la retiró (cambió el ticket) antes de la respuesta.
+  RETIRADA
+  /// El turno se cerró sin respuesta.
+  VENCIDA
+}
+
+/// Descuento manual (autorizado por el desarrollador): la cajera lo pide en la tablet para un ticket armado y un
+/// administrador general lo aprueba o lo rechaza en el ERP. Reemplaza las promociones del ticket y lo usa una sola
+/// venta del mismo turno con exactamente los mismos renglones (huella). Solo cambia de PENDIENTE a su estado final (trigger).
+model SolicitudDescuentoPos {
+  id              Int                      @id @default(autoincrement())
+  /// Generado por la tablet: reenviarlo devuelve la misma solicitud.
+  uuid            String                   @unique @db.Uuid
+  turnoId         Int
+  terminalId      Int
+  sucursalId      Int
+  solicitadaPorId Int
+  motivo          String
+  tipo            TipoDescuentoManual
+  /// Porcentaje (1 a 99) o monto en pesos, según el tipo.
+  valor           Decimal                  @db.Decimal(10, 2)
+  subtotal        Decimal                  @db.Decimal(10, 2)
+  /// Lo que se descuenta del ticket, calculado por el servidor.
+  descuento       Decimal                  @db.Decimal(10, 2)
+  /// Renglones del ticket en forma canónica; la venta debe tener los mismos.
+  huella          String
+  /// Renglones con nombres, para mostrarlos en el ERP.
+  renglones       Json
+  estado          EstadoSolicitudDescuento @default(PENDIENTE)
+  respondidaPorId Int?
+  respondidaAt    DateTime?
+  motivoRechazo   String?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  turno           TurnoCaja                @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  terminal        TerminalPos              @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  sucursal        Sucursal                 @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  solicitadaPor   UsuarioInterno           @relation("SolicitudDescuentoSolicitadaPor", fields: [solicitadaPorId], references: [id], onDelete: Restrict)
+  respondidaPor   UsuarioInterno?          @relation("SolicitudDescuentoRespondidaPor", fields: [respondidaPorId], references: [id], onDelete: Restrict)
+  venta           VentaPos?                @relation("VentaDescuentoManual")
+
+  @@index([estado, createdAt])
+  @@index([turnoId])
 }

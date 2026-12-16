@@ -297,6 +297,9 @@ export class RegistrarVentaDto {
   @ApiPropertyOptional({ type: [PromocionVentaDto], description: 'Desglose del descuento por promoción' })
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PromocionVentaDto)
   promociones?: PromocionVentaDto[];
+
+  @ApiPropertyOptional({ description: 'UUID de la solicitud de descuento aprobada en el ERP; reemplaza las promociones' }) @IsOptional() @IsUUID()
+  descuentoManualUuid?: string;
 }
 
 export class ConfigurarImpresoraDto {
@@ -442,6 +445,24 @@ export class SolicitarCancelacionDto {
   motivo!: string;
 }
 
+/** La cajera pide un descuento para el ticket armado; un administrador lo aprueba en el ERP. */
+export class SolicitarDescuentoDto {
+  @ApiProperty({ description: 'Generado por la tablet; reenviarlo devuelve la misma solicitud' }) @IsUUID()
+  uuid!: string;
+
+  @ApiProperty({ enum: ['PORCENTAJE', 'MONTO'] }) @IsIn(['PORCENTAJE', 'MONTO'])
+  tipo!: 'PORCENTAJE' | 'MONTO';
+
+  @ApiProperty({ example: '10', description: 'Porcentaje entero de 1 a 99, o monto en pesos' }) @IsString() @Matches(MONTO)
+  valor!: string;
+
+  @ApiProperty({ example: 'Cliente frecuente, autorizado por la dueña' }) @IsString() @Length(3, 200) @Matches(/\S{2,}/)
+  motivo!: string;
+
+  @ApiProperty({ type: [RenglonVentaDto] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RenglonVentaDto)
+  renglones!: RenglonVentaDto[];
+}
+
 export class RechazarCancelacionDto {
   @ApiProperty({ example: 'La venta sí se entregó' }) @IsString() @Length(3, 200) @Matches(/\S{2,}/)
   motivo!: string;
@@ -522,6 +543,9 @@ export class VentaDiferidaDto {
 
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PromocionVentaDto)
   promociones?: PromocionVentaDto[];
+
+  @IsOptional() @IsUUID()
+  descuentoManualUuid?: string;
 }
 
 export class CorteZDiferidoDto {

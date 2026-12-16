@@ -38,9 +38,9 @@ function Resumen({ datos }: { datos: ReporteVentas }) {
   const r = datos.resumen;
   const tarjetas: [string, string, string?][] = [
     ['Venta neta', pesos(r.ventaNeta)], ['Tickets', String(r.tickets)], ['Ticket promedio', pesos(r.ticketPromedio)],
-    ['Descuentos por promociones', pesos(r.descuentos)], ['Canceladas', `${r.canceladas.tickets}`, pesos(r.canceladas.total)], ['Pedidos anticipados', pesos(datos.pedidos.neto), 'cobrado neto, aparte'],
+    ['Descuentos por promociones', pesos(r.descuentos)], ['Descuentos autorizados', pesos(r.descuentosAutorizados.total), `${r.descuentosAutorizados.tickets} ${r.descuentosAutorizados.tickets === 1 ? 'ticket' : 'tickets'}`], ['Canceladas', `${r.canceladas.tickets}`, pesos(r.canceladas.total)], ['Pedidos anticipados', pesos(datos.pedidos.neto), 'cobrado neto, aparte'],
   ];
-  return <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+  return <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
     {tarjetas.map(([titulo, valor, detalle]) => <div key={titulo} className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="text-xs font-medium text-slate-500">{titulo}</p>
       <p className="mt-1 text-xl font-semibold text-slate-900" aria-label={titulo}>{valor}</p>
@@ -62,9 +62,10 @@ function DetalleTicket({ id, timezone }: { id: number; timezone: string }) {
       </li>)}
     </ul>
     <div className="grid gap-1 sm:grid-cols-2">
-      <p>Subtotal {pesos(t.subtotal)}{t.promociones.map((p) => <span key={p.nombre}> · {p.nombre} −{pesos(p.descuento)}</span>)} · <strong>Total {pesos(t.total)}</strong></p>
+      <p>Subtotal {pesos(t.subtotal)}{t.promociones.map((p) => <span key={p.nombre}> · {p.nombre} −{pesos(p.descuento)}</span>)}{t.descuentoAutorizado && <span> · Descuento autorizado −{pesos(t.descuento)}</span>} · <strong>Total {pesos(t.total)}</strong></p>
       <p className="sm:text-right">{t.pagos.map((p) => `${METODOS[p.metodo]} ${pesos(p.monto)}`).join(' · ')}{t.efectivoRecibido && ` · recibió ${pesos(t.efectivoRecibido)}, cambio ${pesos(t.cambio)}`}</p>
     </div>
+    {t.descuentoAutorizado && <p className="rounded-lg bg-amber-50 p-2 text-amber-950">Descuento autorizado{t.descuentoAutorizado.autorizo ? ` por ${t.descuentoAutorizado.autorizo}` : ''}: «{t.descuentoAutorizado.motivo}».</p>}
     {t.cancelacion && <p className="rounded-lg bg-red-50 p-2 text-red-900">Cancelada el {fechaHora(t.cancelacion.canceladaAt, timezone)}: «{t.cancelacion.motivo}». Autorizó {t.cancelacion.autorizo}.</p>}
   </div>;
 }
@@ -89,6 +90,7 @@ function Tickets({ filtros, timezone }: { filtros: FiltrosReporteVentas; timezon
           {(t.cancelada || t.sinConexion || Number(t.descuento) > 0) && <span className="flex flex-wrap gap-1 sm:col-span-4">
             {t.cancelada && <span className="rounded bg-red-100 px-2 text-xs font-semibold text-red-900">Cancelada</span>}
             {t.promociones.map((p) => <span key={p.nombre} className="rounded bg-emerald-100 px-2 text-xs font-semibold text-emerald-900">{p.nombre} −{pesos(p.descuento)}</span>)}
+            {t.descuentoAutorizado && <span className="rounded bg-amber-100 px-2 text-xs font-semibold text-amber-950">Descuento autorizado −{pesos(t.descuento)}</span>}
             {t.sinConexion && <span className="rounded bg-slate-100 px-2 text-xs font-semibold text-slate-700">Sin internet</span>}
           </span>}
         </button>
@@ -199,8 +201,8 @@ export function ReporteVentasPage() {
       <Resumen datos={datos} />
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Tarjeta titulo="Por sucursal">
-          <Tabla columnas={[{ titulo: 'Sucursal' }, { titulo: 'Tickets', derecha: true }, { titulo: 'Venta neta', derecha: true }, { titulo: 'Descuentos', derecha: true }]}
-            filas={datos.porSucursal.map((s) => [s.nombre, s.tickets, pesos(s.venta), pesos(s.descuentos)])} />
+          <Tabla columnas={[{ titulo: 'Sucursal' }, { titulo: 'Tickets', derecha: true }, { titulo: 'Venta neta', derecha: true }, { titulo: 'Promociones', derecha: true }, { titulo: 'Autorizados', derecha: true }]}
+            filas={datos.porSucursal.map((s) => [s.nombre, s.tickets, pesos(s.venta), pesos(s.descuentos), pesos(s.descuentosAutorizados)])} />
         </Tarjeta>
         <Tarjeta titulo={datos.filtros.agrupacion === 'DIA' ? 'Por día' : 'Por mes'}>
           <div className="max-h-96 overflow-y-auto">

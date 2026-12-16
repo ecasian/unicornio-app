@@ -70,6 +70,8 @@ export function CortesPosPage() {
       <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
         <div><dt className="text-slate-500">Ventas</dt><dd className="font-bold">{turno.resumen.ventas} · {pesos(turno.resumen.totalVentas)}</dd></div>
         {METODOS.map(([clave, etiqueta]) => <div key={clave}><dt className="text-slate-500">{etiqueta}</dt><dd className="font-bold">{pesos(turno.resumen.porMetodo[clave])}</dd></div>)}
+        {turno.resumen.descuentosAutorizados && turno.resumen.descuentosAutorizados.ventas > 0
+          && <div><dt className="text-slate-500">Descuentos autorizados</dt><dd className="font-bold">{turno.resumen.descuentosAutorizados.ventas} · {pesos(turno.resumen.descuentosAutorizados.total)}</dd></div>}
         <div><dt className="text-slate-500">Cancelaciones</dt><dd className="font-bold">{turno.resumen.cancelaciones} · {pesos(turno.resumen.totalCancelado)}</dd></div>
         <div><dt className="text-slate-500">Fondo</dt><dd className="font-bold">{pesos(turno.resumen.fondoInicial)}</dd></div>
         <div><dt className="text-slate-500">Entradas / retiros</dt><dd className="font-bold">{pesos(turno.resumen.entradas)} / {pesos(turno.resumen.retiros)}</dd></div>

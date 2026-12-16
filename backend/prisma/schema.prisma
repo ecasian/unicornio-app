@@ -814,14 +814,33 @@ model SesionPos {
   @@index([usuarioId, revokedAt])
 }
 
-enum CategoriaProductoPos {
+/// Ícono de una categoría del POS (juego fijo que dibuja la tablet).
+enum IconoCategoriaPos {
   VASO
   MEDIO_LITRO
   LITRO
   HIELITO
   CEREAL
   EXTRA
-  PEDIDO_ANTICIPADO
+  PEDIDO
+  BEBIDA
+  POSTRE
+  PAQUETE
+}
+
+/// Categoría del POS: agrupa los productos en pestañas de la tablet. La crea y ordena el administrador; no se
+/// borra, se desactiva (solo sin productos activos). Ningún comportamiento depende de la categoría.
+model CategoriaPos {
+  id        Int               @id @default(autoincrement())
+  nombre    String            @unique @db.VarChar(40)
+  icono     IconoCategoriaPos
+  orden     Int               @default(0)
+  activo    Boolean           @default(true)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  productos ProductoPos[]
+
+  @@index([activo, orden])
 }
 
 /// Producto vendible en mostrador. El precio base aplica a todas las sucursales
@@ -830,7 +849,10 @@ model ProductoPos {
   id                   Int                         @id @default(autoincrement())
   recetaInsumos        RecetaInsumoProducto[]
   nombre               String                      @unique
-  categoria            CategoriaProductoPos
+  categoriaId          Int
+  categoria            CategoriaPos                @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
+  /// Hielito: entra al 2x1 de hielitos y su venta descuenta la pieza del hielito de su sabor.
+  esHielito            Boolean                     @default(false)
   requiereSabor        Boolean
   toppingsIncluidos    Int                         @default(0)
   precioBase           Decimal                     @db.Decimal(10, 2)
@@ -860,7 +882,7 @@ model ProductoPos {
   preciosSucursal      PrecioProductoPosSucursal[]
   detallesVenta        DetalleVentaPos[]
 
-  @@index([activo, categoria, orden])
+  @@index([activo, categoriaId, orden])
 }
 
 /// Precio específico de un producto en una sucursal (p. ej. San Fernando).

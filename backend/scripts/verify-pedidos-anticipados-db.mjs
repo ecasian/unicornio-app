@@ -19,6 +19,7 @@ import { PosPedidosService } from '../dist/modules/pos/pos-pedidos.service.js';
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
 import { HorariosService } from '../dist/modules/sucursales/horarios.service.js';
 import { TraspasosService } from '../dist/modules/traspasos/traspasos.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/pedidos_anticipados_test') {
@@ -71,8 +72,8 @@ try {
   const { terminal: terminalOtra, cajera: cajeraOtra } = await tablet(otra.id, rosa, '482916', '10.9.1.2');
 
   // 1) Catálogo: los productos de pedido; las natas no se venden en mostrador.
-  const litro = await catalogo.crearProducto({ nombre: `Pedidos ${s} Litro sin azúcar`, categoria: 'LITRO', requiereSabor: true, precioBase: '120', pedidoAnticipado: true });
-  const natas = await catalogo.crearProducto({ nombre: `Pedidos ${s} Natas ½ kg`, categoria: 'EXTRA', requiereSabor: false, precioBase: '90', pedidoAnticipado: true, ventaMostrador: false, kgNatas: '0.5' });
+  const litro = await catalogo.crearProducto({ nombre: `Pedidos ${s} Litro sin azúcar`, categoriaId: CATEGORIA.LITRO, requiereSabor: true, precioBase: '120', pedidoAnticipado: true });
+  const natas = await catalogo.crearProducto({ nombre: `Pedidos ${s} Natas ½ kg`, categoriaId: CATEGORIA.EXTRA, requiereSabor: false, precioBase: '90', pedidoAnticipado: true, ventaMostrador: false, kgNatas: '0.5' });
   await catalogo.reemplazarPreciosSucursal(litro.id, [{ sucursalId: otra.id, precio: '130' }]);
   const mostrador = await catalogo.catalogoTerminal(terminal);
   assert.ok(mostrador.productos.some((p) => p.id === litro.id) && !mostrador.productos.some((p) => p.id === natas.id), 'Las natas son solo por pedido');
@@ -80,11 +81,11 @@ try {
   assert.deepEqual(paraPedir.productos.filter((p) => [litro.id, natas.id].includes(p.id)).map((p) => [p.precio, p.kgNatas]), [['120.00', null], ['90.00', '0.500']]);
   assert.ok(paraPedir.sabores.some((x) => x.id === ciruela.id), 'Se pide de cualquier sabor activo');
   // Un producto puede cobrar lo mismo que otro en cada sucursal (litro sin azúcar = litro en envase, distinto en San Fernando).
-  const envase = await catalogo.crearProducto({ nombre: `Pedidos ${s} Litro envase`, categoria: 'LITRO', requiereSabor: true, precioBase: '100' });
+  const envase = await catalogo.crearProducto({ nombre: `Pedidos ${s} Litro envase`, categoriaId: CATEGORIA.LITRO, requiereSabor: true, precioBase: '100' });
   await catalogo.reemplazarPreciosSucursal(envase.id, [{ sucursalId: otra.id, precio: '110' }]);
-  const sinAzucar = await catalogo.crearProducto({ nombre: `Pedidos ${s} Sin azúcar`, categoria: 'PEDIDO_ANTICIPADO', requiereSabor: true, precioBase: '1', pedidoAnticipado: true, ventaMostrador: false, precioIgualAId: envase.id });
+  const sinAzucar = await catalogo.crearProducto({ nombre: `Pedidos ${s} Sin azúcar`, categoriaId: CATEGORIA.PEDIDO_ANTICIPADO, requiereSabor: true, precioBase: '1', pedidoAnticipado: true, ventaMostrador: false, precioIgualAId: envase.id });
   assert.deepEqual(sinAzucar.precioIgualA, { id: envase.id, nombre: envase.nombre });
-  await assert.rejects(catalogo.crearProducto({ nombre: `Pedidos ${s} Cadena`, categoria: 'EXTRA', requiereSabor: false, precioBase: '1', precioIgualAId: sinAzucar.id }), /precio propio/);
+  await assert.rejects(catalogo.crearProducto({ nombre: `Pedidos ${s} Cadena`, categoriaId: CATEGORIA.EXTRA, requiereSabor: false, precioBase: '1', precioIgualAId: sinAzucar.id }), /precio propio/);
   await assert.rejects(catalogo.actualizarProducto(sinAzucar.id, { precioIgualAId: sinAzucar.id }), /propio precio/);
   assert.equal(paraPedir.productos.find((p) => p.id === sinAzucar.id), undefined);
   const precioSinAzucar = async (t) => (await pedidos.catalogo(t)).productos.find((p) => p.id === sinAzucar.id).precio;

@@ -17,6 +17,7 @@ import { PosCancelacionesRemotasService } from '../dist/modules/pos/pos-cancelac
 import { PosCatalogoService } from '../dist/modules/pos/pos-catalogo.service.js';
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
 import { PosVentasService } from '../dist/modules/pos/pos-ventas.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/cancelaciones_remotas_test') {
@@ -55,7 +56,7 @@ try {
   // La migración da el permiso a los administradores generales.
   assert.equal(await prisma.rolPermiso.count({ where: { rol: { codigo: 'ADMIN_GENERAL' }, permiso: { codigo: 'pos:cancelaciones-remotas' } } }), 1);
 
-  const vaso = await catalogo.crearProducto({ nombre: `Remotas ${s} Vaso`, categoria: 'VASO', requiereSabor: true, precioBase: '40', toppingsIncluidos: 0, orden: 0, litrosYogurt: '0.5' });
+  const vaso = await catalogo.crearProducto({ nombre: `Remotas ${s} Vaso`, categoriaId: CATEGORIA.VASO, requiereSabor: true, precioBase: '40', toppingsIncluidos: 0, orden: 0, litrosYogurt: '0.5' });
   const alta = await terminales.crear(sucursal.id, 'Caja remotas', admin.id);
   const terminal = await terminales.autenticarTerminal((await terminales.emparejar(alta.codigo, '10.8.0.11')).token);
   const cat = await catalogo.catalogoTerminal(terminal);

@@ -23,6 +23,7 @@ import { PosSincronizacionService } from '../dist/modules/pos/pos-sincronizacion
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
 import { PosVentasService } from '../dist/modules/pos/pos-ventas.service.js';
 import { TraspasosService } from '../dist/modules/traspasos/traspasos.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/inventario_vivo_test') {
@@ -59,9 +60,9 @@ try {
   const admin = { id: adminFila.id, nombre: adminFila.nombre, username: adminFila.username, repartidorId: null, roles: ['ADMIN_GENERAL'], permissions: [] };
 
   // Litros por producto: configurables y validados.
-  const vaso = await catalogo.crearProducto({ nombre: `Vivo ${s} Vaso chico`, categoria: 'VASO', requiereSabor: true, precioBase: '41', litrosYogurt: '0.290' });
-  const litro = await catalogo.crearProducto({ nombre: `Vivo ${s} Litro`, categoria: 'LITRO', requiereSabor: true, precioBase: '65', litrosYogurt: '1' });
-  const cereal = await catalogo.crearProducto({ nombre: `Vivo ${s} Cereal`, categoria: 'CEREAL', requiereSabor: false, precioBase: '10' });
+  const vaso = await catalogo.crearProducto({ nombre: `Vivo ${s} Vaso chico`, categoriaId: CATEGORIA.VASO, requiereSabor: true, precioBase: '41', litrosYogurt: '0.290' });
+  const litro = await catalogo.crearProducto({ nombre: `Vivo ${s} Litro`, categoriaId: CATEGORIA.LITRO, requiereSabor: true, precioBase: '65', litrosYogurt: '1' });
+  const cereal = await catalogo.crearProducto({ nombre: `Vivo ${s} Cereal`, categoriaId: CATEGORIA.CEREAL, requiereSabor: false, precioBase: '10' });
   assert.equal(vaso.litrosYogurt, '0.290');
   assert.equal(cereal.litrosYogurt, null);
   await assert.rejects(catalogo.actualizarProducto(vaso.id, { litrosYogurt: '0' }), /mayores que 0/);

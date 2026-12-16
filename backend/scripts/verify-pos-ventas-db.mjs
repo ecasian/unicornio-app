@@ -13,6 +13,7 @@ import { PosCajaService } from '../dist/modules/pos/pos-caja.service.js';
 import { PosCatalogoService } from '../dist/modules/pos/pos-catalogo.service.js';
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
 import { PosVentasService } from '../dist/modules/pos/pos-ventas.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/pos_terminales_test') {
@@ -57,18 +58,18 @@ try {
   created.usuarios.push(ana.id, rosa.id, beto.id);
 
   const crear = (data) => catalogo.crearProducto({ toppingsIncluidos: 0, orden: 0, ...data, nombre: `Venta ${s} ${data.nombre}` }).then((p) => { created.productos.push(p.id); return p; });
-  const litro = await crear({ nombre: 'Litro envase', categoria: 'LITRO', requiereSabor: true, precioBase: '65', cuentaParaRegalo: true });
-  const trigo = await crear({ nombre: 'Trigo 100 g', categoria: 'CEREAL', requiereSabor: false, precioBase: '10', regaloPredeterminado: true });
-  const rikiroz = await crear({ nombre: 'Rikiroz 100 g', categoria: 'CEREAL', requiereSabor: false, precioBase: '10', canjeableComoRegalo: true });
-  const coco = await crear({ nombre: 'Coco 100 g', categoria: 'CEREAL', requiereSabor: false, precioBase: '20' });
-  const vaso = await crear({ nombre: 'Vaso chico', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 2, precioBase: '41' });
+  const litro = await crear({ nombre: 'Litro envase', categoriaId: CATEGORIA.LITRO, requiereSabor: true, precioBase: '65', cuentaParaRegalo: true });
+  const trigo = await crear({ nombre: 'Trigo 100 g', categoriaId: CATEGORIA.CEREAL, requiereSabor: false, precioBase: '10', regaloPredeterminado: true });
+  const rikiroz = await crear({ nombre: 'Rikiroz 100 g', categoriaId: CATEGORIA.CEREAL, requiereSabor: false, precioBase: '10', canjeableComoRegalo: true });
+  const coco = await crear({ nombre: 'Coco 100 g', categoriaId: CATEGORIA.CEREAL, requiereSabor: false, precioBase: '20' });
+  const vaso = await crear({ nombre: 'Vaso chico', categoriaId: CATEGORIA.VASO, requiereSabor: true, toppingsIncluidos: 2, precioBase: '41' });
   await catalogo.reemplazarPreciosSucursal(vaso.id, [{ sucursalId: sucursal.id, precio: '52' }]);
-  const hielito = await crear({ nombre: 'Hielito', categoria: 'HIELITO', requiereSabor: true, precioBase: '15' });
-  const hielitoChico = await crear({ nombre: 'Hielito chico', categoria: 'HIELITO', requiereSabor: true, precioBase: '12' });
+  const hielito = await crear({ nombre: 'Hielito', categoriaId: CATEGORIA.HIELITO, esHielito: true, requiereSabor: true, precioBase: '15' });
+  const hielitoChico = await crear({ nombre: 'Hielito chico', categoriaId: CATEGORIA.HIELITO, esHielito: true, requiereSabor: true, precioBase: '12' });
 
   // Banderas de la promoción.
-  await expectReject(crear({ nombre: 'Otro regalo', categoria: 'CEREAL', requiereSabor: false, precioBase: '1', regaloPredeterminado: true }), /otro producto marcado como regalo/, 'Dos regalos predeterminados');
-  await expectReject(crear({ nombre: 'Mezcla', categoria: 'LITRO', requiereSabor: true, precioBase: '1', cuentaParaRegalo: true, canjeableComoRegalo: true }), /no puede ser también regalo/, 'Suma y regalo a la vez');
+  await expectReject(crear({ nombre: 'Otro regalo', categoriaId: CATEGORIA.CEREAL, requiereSabor: false, precioBase: '1', regaloPredeterminado: true }), /otro producto marcado como regalo/, 'Dos regalos predeterminados');
+  await expectReject(crear({ nombre: 'Mezcla', categoriaId: CATEGORIA.LITRO, requiereSabor: true, precioBase: '1', cuentaParaRegalo: true, canjeableComoRegalo: true }), /no puede ser también regalo/, 'Suma y regalo a la vez');
 
   const alta = await terminales.crear(sucursal.id, 'Caja venta', ana.id);
   created.terminales.push(alta.id);
@@ -85,7 +86,8 @@ try {
   const cat = await catalogo.catalogoTerminal(terminal);
   assert.deepEqual(cat.impresora, { host: '192.168.1.50', puerto: 9100 });
   assert.deepEqual(cat.ticket, { direccion: 'Av. Colibrí 123', telefono: null, mensaje: '¡Gracias, vuelve pronto!' });
-  assert.deepEqual(cat.promocion, { regaloCada: 2, cargoCambio: '2.00', dosPorUnoCategoria: 'HIELITO' });
+  assert.deepEqual(cat.promocion, { regaloCada: 2, cargoCambio: '2.00' });
+  assert.ok(cat.productos.some((p) => p.id === hielito.id && p.esHielito), 'El catálogo marca los hielitos (2x1)');
   assert.equal(cat.productos.find(({ id }) => id === litro.id).cuentaParaRegalo, true);
 
   const base = () => ({ uuid: randomUUID(), vendidaAt: new Date().toISOString(), versionCatalogo: cat.version });

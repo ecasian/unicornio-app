@@ -14,6 +14,7 @@ import { PosCajaService } from '../dist/modules/pos/pos-caja.service.js';
 import { PosCatalogoService } from '../dist/modules/pos/pos-catalogo.service.js';
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
 import { PosVentasService } from '../dist/modules/pos/pos-ventas.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/pos_terminales_test') {
@@ -62,7 +63,7 @@ try {
   const admin = await usuario('Admin', 'ADMIN_GENERAL', CLAVE_ADMIN);
   const autorizacion = { username: admin.username, password: CLAVE_ADMIN };
 
-  const vaso = await catalogo.crearProducto({ nombre: `Caja ${s} Vaso`, categoria: 'VASO', requiereSabor: true, precioBase: '50', toppingsIncluidos: 0, orden: 0 });
+  const vaso = await catalogo.crearProducto({ nombre: `Caja ${s} Vaso`, categoriaId: CATEGORIA.VASO, requiereSabor: true, precioBase: '50', toppingsIncluidos: 0, orden: 0 });
   created.productos.push(vaso.id);
   const alta = await terminales.crear(sucursal.id, 'Caja turnos', admin.id);
   created.terminales.push(alta.id);

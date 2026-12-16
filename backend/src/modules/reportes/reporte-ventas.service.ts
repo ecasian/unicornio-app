@@ -68,12 +68,12 @@ export class ReporteVentasService {
     const [sucursales, vendedoras, productos] = await Promise.all([
       this.prisma.sucursal.findMany({ select: { id: true, nombre: true, activo: true }, orderBy: { nombre: 'asc' } }),
       this.prisma.ventaPos.groupBy({ by: ['usuarioId'] }),
-      this.prisma.productoPos.findMany({ select: { id: true, nombre: true, categoria: true, activo: true }, orderBy: [{ orden: 'asc' }, { nombre: 'asc' }] }),
+      this.prisma.productoPos.findMany({ select: { id: true, nombre: true, categoria: { select: { nombre: true } }, activo: true }, orderBy: [{ orden: 'asc' }, { nombre: 'asc' }] }),
     ]);
     const cajeras = vendedoras.length
       ? await this.prisma.usuarioInterno.findMany({ where: { id: { in: vendedoras.map((v) => v.usuarioId) } }, select: { id: true, nombre: true }, orderBy: { nombre: 'asc' } })
       : [];
-    return { hoy: hoy.fecha, timezone: hoy.timezone, sucursales, cajeras, productos };
+    return { hoy: hoy.fecha, timezone: hoy.timezone, sucursales, cajeras, productos: productos.map(({ categoria, ...p }) => ({ ...p, categoria: categoria.nombre })) };
   }
 
   rango(filtros: Pick<FiltrosReporte, 'desde' | 'hasta'>): Rango {

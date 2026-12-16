@@ -16,6 +16,7 @@ import { PosCatalogoService } from '../dist/modules/pos/pos-catalogo.service.js'
 import { PosEnVivoService } from '../dist/modules/pos/pos-en-vivo.service.js';
 import { PosTerminalesService } from '../dist/modules/pos/pos-terminales.service.js';
 import { PosVentasService } from '../dist/modules/pos/pos-ventas.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/vista_remota_test') {
@@ -54,7 +55,7 @@ try {
   const ana = await usuario('Ana', 'CAPTURISTA_SUCURSAL', '482915', ['pos:vender']);
   const admin = await usuario('Admin', 'ADMIN_GENERAL', CLAVE_ADMIN, ['vista-remota:read']);
 
-  const vaso = await catalogo.crearProducto({ nombre: `En vivo ${s} Vaso`, categoria: 'VASO', requiereSabor: true, precioBase: '40', toppingsIncluidos: 0, orden: 0, litrosYogurt: '0.25' });
+  const vaso = await catalogo.crearProducto({ nombre: `En vivo ${s} Vaso`, categoriaId: CATEGORIA.VASO, requiereSabor: true, precioBase: '40', toppingsIncluidos: 0, orden: 0, litrosYogurt: '0.25' });
   const alta = await terminales.crear(colibri.id, 'Caja Colibrí', admin.id);
   const terminal = await terminales.autenticarTerminal((await terminales.emparejar(alta.codigo, '10.8.0.12')).token);
   const cat = await catalogo.catalogoTerminal(terminal);

@@ -206,7 +206,7 @@ la clase y el sabor no cambian después de crearse. Usan todo lo de las fases B1
 ciegas en el cierre agrupado por clase, libro de la sucursal, traspasos, propuesta y requisiciones), pero producción no lleva
 su inventario: no se cuentan ni se compran en producción, no llevan mínimo de producción y un traspaso los envía y los
 resuelve o cancela sin movimientos de producción ni conteo inicial de insumos (no hay tope de saldo). La venta de un producto
-de categoría `HIELITO` descuenta una pieza del hielito de su sabor (en mitad y mitad, el primero); los hielitos no van en
+marcado como hielito (`ProductoPos.esHielito`) descuenta una pieza del hielito de su sabor (en mitad y mitad, el primero); los hielitos no van en
 receta. Cereales y extras se descuentan por la receta del producto (1 pieza del artículo). El cereal que empaca una sucursal
 llega a las demás pasando por producción.
 
@@ -271,12 +271,19 @@ productos (`ProductoPos`) con precio base y precio específico por sucursal
 (`PrecioProductoPosSucursal`). Los sabores que vende cada sucursal son los que
 tienen `StockObjetivoSucursal` y están activos; no hay otra configuración de
 surtido. Los productos no se eliminan: se desactivan. Solo `ADMIN_GENERAL`
-(permiso `pos:manage`) administra terminales, productos y precios. Las empleadas
+(permiso `pos:manage`) administra terminales, productos, categorías y precios. Las empleadas
 (`CAPTURISTA_SUCURSAL`) entran con su PIN de seis dígitos y los administradores
 con su contraseña (permiso `pos:vender`). En la tablet la persona se elige de una lista
 (empleadas con PIN activado y administradores) y solo captura su PIN o contraseña;
 la lista no incluye hashes ni datos de contacto. La app no tiene bloqueo por
 inactividad: la sesión termina al cerrarla, al entrar otra persona o a las 12 horas.
+
+Categorías configurables (autorizado por el desarrollador): las categorías de producto son un catálogo
+(`CategoriaPos`: nombre único sin distinguir mayúsculas, ícono de un juego fijo que dibuja la tablet, orden y activo) que
+`pos:manage` administra en `/admin/pos/categorias` (`/api/pos/categorias`). La migración convirtió las siete categorías
+fijas anteriores. No se borran: se desactivan, y solo sin productos activos; un producto activo solo vive en una categoría
+activa. La tablet arma sus pestañas con las categorías activas que tienen productos de mostrador, en su orden. Ningún
+comportamiento depende de la categoría: el 2x1 y el descuento de la pieza de hielito usan `ProductoPos.esHielito`.
 
 Fase 2 (autorizada): venta y ticket. La tablet arma el ticket, genera el `uuid` de
 la venta (idempotencia: reenviarlo devuelve la misma venta) y el consecutivo de su
@@ -292,7 +299,7 @@ autorizada: por cada 2 unidades de productos con `cuentaParaRegalo` (litro en en
 se regala 1 `regaloPredeterminado` (bolsita de trigo) en $0; puede cambiarse por un
 producto `canjeableComoRegalo` pagando $2 (nunca coco tostado); la tablet la aplica
 sola y el servidor rechaza regalos de más. Promoción 2x1 en hielitos (autorizada): todos
-los días y en todas las sucursales, de cada dos productos de categoría `HIELITO` del ticket,
+los días y en todas las sucursales, de cada dos productos marcados como hielito (`esHielito`) del ticket,
 de cualquier sabor, uno sale gratis (los más baratos si los precios difieren); se cobra como
 descuento sobre el ticket (`VentaPos.descuento`, total = importes − descuento) y los renglones
 conservan su precio. La tablet envía el descuento y el servidor lo compara con la regla: si no

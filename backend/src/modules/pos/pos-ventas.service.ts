@@ -9,7 +9,7 @@ import { recordMutationSucceededInTransaction } from '../autenticacion/audit-tra
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import type { RegistrarVentaDto } from './dto.js';
 import type { TerminalAutenticada } from './pos-terminales.service.js';
-import { CARGO_CAMBIO_REGALO, CATEGORIA_2X1, descuento2x1, regalosGanados } from './promocion.js';
+import { CARGO_CAMBIO_REGALO, descuento2x1, regalosGanados } from './promocion.js';
 
 const D = (valor: string | number) => new Prisma.Decimal(valor);
 const MARGEN_FUTURO_MS = 5 * 60 * 1000;
@@ -80,7 +80,7 @@ export class PosVentasService {
       this.prisma.productoPos.findMany({
         where: { id: { in: productoIds } },
         select: {
-          id: true, nombre: true, categoria: true, activo: true, ventaMostrador: true, requiereSabor: true, precioBase: true,
+          id: true, nombre: true, esHielito: true, activo: true, ventaMostrador: true, requiereSabor: true, precioBase: true,
           cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true,
           preciosSucursal: { where: { sucursalId: terminal.sucursal.id }, select: { precio: true } },
         },
@@ -149,7 +149,7 @@ export class PosVentasService {
           throw new BadRequestException(`${producto.nombre} no lleva sabor`);
         }
         if (producto.cuentaParaRegalo) unidadesQueCuentan += renglon.cantidad;
-        if (producto.categoria === CATEGORIA_2X1) for (let i = 0; i < renglon.cantidad; i += 1) precios2x1.push(precio);
+        if (producto.esHielito) for (let i = 0; i < renglon.cantidad; i += 1) precios2x1.push(precio);
       }
       const importe = precio.mul(renglon.cantidad);
       total = total.add(importe);

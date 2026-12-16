@@ -27,7 +27,7 @@ const opciones = {
   hoy: '2026-12-03', timezone: 'America/Mexico_City',
   sucursales: [{ id: 1, nombre: 'Colibrí', activo: true }, { id: 2, nombre: 'Carranza', activo: true }, { id: 3, nombre: 'Cerrada', activo: false }],
   cajeras: [{ id: 7, nombre: 'Ana' }],
-  productos: [{ id: 4, nombre: 'Griego 1 kg', categoria: 'PEDIDO_ANTICIPADO', activo: true }],
+  productos: [{ id: 4, nombre: 'Griego 1 kg', categoria: 'Pedidos', activo: true }],
 };
 const reporte = {
   filtros: { desde: '2026-12-03', hasta: '2026-12-03', dias: 1, timezone: 'America/Mexico_City', agrupacion: 'DIA', sucursales: [], cajera: null, producto: null },

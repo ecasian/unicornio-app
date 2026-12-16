@@ -1,43 +1,44 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
-  CATEGORIAS_POS, ETIQUETA_CATEGORIA, PRECIO_VALIDO, litrosValidos, posApi, type CategoriaPos, type ProductoPos, type ProductoPosInput,
+  PRECIO_VALIDO, litrosValidos, posApi, type ProductoPos, type ProductoPosInput,
 } from '../../shared/api/pos';
 import { insumosApi } from '../../shared/api/insumos';
 import { sucursalesApi, type Sucursal } from '../../shared/api/sucursales';
 
 const VACIO: ProductoPosInput = {
-  nombre: '', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 0, precioBase: '', orden: 0,
+  nombre: '', categoriaId: 0, esHielito: false, requiereSabor: true, toppingsIncluidos: 0, precioBase: '', orden: 0,
   cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: null,
   pedidoAnticipado: false, ventaMostrador: true, kgNatas: null, precioIgualAId: null,
 };
 const pesos = (valor: string) => `$${Number(valor).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function valido(data: ProductoPosInput): boolean {
-  return Boolean(data.nombre.trim()) && PRECIO_VALIDO.test(data.precioBase) && data.toppingsIncluidos >= 0 && data.toppingsIncluidos <= 5 && data.orden >= 0 && litrosValidos(data.litrosYogurt) && litrosValidos(data.kgNatas);
+  return Boolean(data.nombre.trim()) && data.categoriaId > 0 && PRECIO_VALIDO.test(data.precioBase) && data.toppingsIncluidos >= 0 && data.toppingsIncluidos <= 5 && data.orden >= 0 && litrosValidos(data.litrosYogurt) && litrosValidos(data.kgNatas);
 }
 
 /** Productos del punto de venta: precio base para todas las sucursales y precios específicos por sucursal. */
 export function ProductosPosPage() {
   const productos = useQuery({ queryKey: ['pos', 'productos'], queryFn: posApi.productos });
   const sucursales = useQuery({ queryKey: ['sucursales'], queryFn: sucursalesApi.list });
+  const categorias = useQuery({ queryKey: ['pos', 'categorias'], queryFn: posApi.categorias });
   const [creando, setCreando] = useState(false);
   return <section className="mx-auto max-w-5xl space-y-5 px-4 py-6">
     <header className="rounded-xl bg-white p-5 shadow-sm">
       <h1 className="text-2xl font-bold">Productos y precios del punto de venta</h1>
       <p className="mt-1 text-slate-600">El precio base aplica en todas las sucursales. Si una sucursal cobra distinto (por ejemplo San Fernando), agrega su precio específico. Los sabores que vende cada sucursal son los que tienen objetivo configurado en «Objetivos».</p>
-      <p className="mt-2 text-sm text-slate-600">Los productos no se eliminan: desactívalos para quitarlos de la caja. Los cambios llegan a la tablet la próxima vez que actualice su catálogo.</p>
+      <p className="mt-2 text-sm text-slate-600">Los productos no se eliminan: desactívalos para quitarlos de la caja. Los cambios llegan a la tablet la próxima vez que actualice su catálogo. Las categorías (pestañas de la caja) se administran en «Categorías de la caja».</p>
     </header>
     {!creando && <button type="button" onClick={() => setCreando(true)} className="min-h-11 rounded bg-fuchsia-800 px-4 font-semibold text-white">Agregar producto</button>}
     {creando && <ProductoForm titulo="Nuevo producto" inicial={VACIO} onDone={() => setCreando(false)} />}
     {productos.isPending && <p role="status" className="rounded bg-white p-4">Cargando productos…</p>}
     {productos.error && <p role="alert" className="rounded bg-red-100 p-4 text-red-900">{productos.error.message}</p>}
     {productos.data && !productos.data.length && <p className="rounded bg-white p-4 text-slate-600">Todavía no hay productos. Agrega los del menú.</p>}
-    {CATEGORIAS_POS.map((categoria) => {
-      const lista = (productos.data ?? []).filter((item) => item.categoria === categoria);
+    {(categorias.data ?? []).map((categoria) => {
+      const lista = (productos.data ?? []).filter((item) => item.categoriaId === categoria.id);
       if (!lista.length) return null;
-      return <section key={categoria} className="space-y-2">
-        <h2 className="text-lg font-bold">{ETIQUETA_CATEGORIA[categoria]}</h2>
+      return <section key={categoria.id} className="space-y-2">
+        <h2 className="text-lg font-bold">{categoria.nombre}{!categoria.activo && <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">Categoría inactiva</span>}</h2>
         {lista.map((producto) => <ProductoCard key={producto.id} producto={producto} sucursales={sucursales.data ?? []} />)}
       </section>;
     })}
@@ -55,6 +56,9 @@ function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string;
     onSuccess: () => { void client.invalidateQueries({ queryKey: ['pos', 'productos'] }); onDone(); },
   });
   const otros = useQuery({ queryKey: ['pos', 'productos'], queryFn: posApi.productos }).data?.filter((p) => p.id !== productoId && !p.precioIgualA) ?? [];
+  const categorias = useQuery({ queryKey: ['pos', 'categorias'], queryFn: posApi.categorias }).data ?? [];
+  // Solo categorías activas; la actual se conserva en la lista aunque esté inactiva.
+  const opcionesCategoria = categorias.filter((c) => c.activo || c.id === inicial.categoriaId);
   const set = <K extends keyof ProductoPosInput>(key: K, value: ProductoPosInput[K]) => setData((previo) => ({ ...previo, [key]: value }));
   return <form className="space-y-3 rounded-xl border bg-white p-4 shadow-sm" onSubmit={(event) => { event.preventDefault(); guardar.mutate(); }}>
     <h3 className="font-bold">{titulo}</h3>
@@ -63,8 +67,9 @@ function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string;
         <input aria-label="Nombre del producto" maxLength={80} value={data.nombre} onChange={(event) => set('nombre', event.currentTarget.value)} className="min-h-11 rounded border px-3" />
       </label>
       <label className="grid gap-1 text-sm">Categoría
-        <select aria-label="Categoría" value={data.categoria} onChange={(event) => set('categoria', event.currentTarget.value as CategoriaPos)} className="min-h-11 rounded border px-3">
-          {CATEGORIAS_POS.map((item) => <option key={item} value={item}>{ETIQUETA_CATEGORIA[item]}</option>)}
+        <select aria-label="Categoría" value={data.categoriaId || ''} onChange={(event) => set('categoriaId', Number(event.currentTarget.value))} className="min-h-11 rounded border px-3">
+          <option value="" disabled>Elige una categoría</option>
+          {opcionesCategoria.map((item) => <option key={item.id} value={item.id}>{item.nombre}{item.activo ? '' : ' (inactiva)'}</option>)}
         </select>
       </label>
       <label className="grid gap-1 text-sm">Precio base
@@ -84,6 +89,10 @@ function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string;
     <label className="flex min-h-11 items-center gap-2 text-sm">
       <input type="checkbox" checked={data.requiereSabor} onChange={(event) => set('requiereSabor', event.currentTarget.checked)} className="size-5" />
       Se elige sabor al venderlo
+    </label>
+    <label className="flex min-h-11 items-center gap-2 text-sm">
+      <input type="checkbox" aria-label="Es hielito" checked={data.esHielito} onChange={(event) => set('esHielito', event.currentTarget.checked)} className="size-5" />
+      Es hielito: entra al 2x1 de hielitos y descuenta la pieza del hielito de su sabor
     </label>
     <fieldset className="space-y-1 rounded-lg border p-3">
       <legend className="px-1 text-sm font-semibold">Promoción de regalo (por cada 2 que suman, 1 regalo)</legend>
@@ -140,16 +149,16 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
     onSuccess: () => void client.invalidateQueries({ queryKey: ['pos', 'productos'] }),
   });
   if (editando) {
-    const { nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt, pedidoAnticipado, ventaMostrador, kgNatas } = producto;
+    const { nombre, categoriaId, esHielito, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt, pedidoAnticipado, ventaMostrador, kgNatas } = producto;
     const precioIgualAId = producto.precioIgualA?.id ?? null;
-    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoria, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt, pedidoAnticipado, ventaMostrador, kgNatas, precioIgualAId }} onDone={() => setEditando(false)} />;
+    return <ProductoForm titulo={`Editar ${producto.nombre}`} productoId={producto.id} inicial={{ nombre, categoriaId, esHielito, requiereSabor, toppingsIncluidos, precioBase, orden, cuentaParaRegalo, regaloPredeterminado, canjeableComoRegalo, litrosYogurt, pedidoAnticipado, ventaMostrador, kgNatas, precioIgualAId }} onDone={() => setEditando(false)} />;
   }
   return <article className={`space-y-2 rounded-xl bg-white p-4 shadow-sm ${producto.activo ? '' : 'opacity-70'}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h3 className="font-bold">{producto.nombre} {!producto.activo && <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">Inactivo</span>}</h3>
         <p className="text-sm text-slate-600">
-          {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}{producto.litrosYogurt ? ` · descuenta ${producto.litrosYogurt} L` : ''}
+          {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.esHielito ? ' · hielito (2x1)' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}{producto.litrosYogurt ? ` · descuenta ${producto.litrosYogurt} L` : ''}
         </p>
         {producto.precioIgualA && <p className="text-sm font-semibold text-fuchsia-900">Mismo precio que {producto.precioIgualA.nombre} en cada sucursal</p>}
         {(producto.pedidoAnticipado || !producto.ventaMostrador) && <p className="text-sm font-semibold text-sky-800">{[producto.pedidoAnticipado && 'Se pide por anticipado', !producto.ventaMostrador && 'solo por pedido', producto.kgNatas && `${producto.kgNatas} kg de natas`].filter(Boolean).join(' · ')}</p>}

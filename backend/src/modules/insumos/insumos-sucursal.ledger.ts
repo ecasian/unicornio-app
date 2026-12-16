@@ -112,7 +112,7 @@ type Hielitos = { productos: Set<number>; porSabor: Map<number, number> };
 /** Productos de hielito entre los vendidos y el hielito activo de cada sabor. */
 export async function hielitosDe(tx: Pick<Tx, 'productoPos' | 'insumo'>, productoIds: number[]): Promise<Hielitos> {
   const productos = productoIds.length
-    ? new Set((await tx.productoPos.findMany({ where: { id: { in: productoIds }, categoria: 'HIELITO' }, select: { id: true } })).map((p) => p.id))
+    ? new Set((await tx.productoPos.findMany({ where: { id: { in: productoIds }, esHielito: true }, select: { id: true } })).map((p) => p.id))
     : new Set<number>();
   if (!productos.size) return { productos, porSabor: new Map() };
   const filas = await tx.insumo.findMany({ where: { clase: ClaseInsumo.HIELITO, activo: true }, select: { id: true, saborId: true } });

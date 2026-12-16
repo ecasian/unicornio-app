@@ -16,16 +16,34 @@ export type TerminalPos = {
 };
 export type TerminalConCodigo = TerminalPos & { codigo: string };
 
-export const CATEGORIAS_POS = ['VASO', 'MEDIO_LITRO', 'LITRO', 'HIELITO', 'CEREAL', 'EXTRA', 'PEDIDO_ANTICIPADO'] as const;
-export type CategoriaPos = (typeof CATEGORIAS_POS)[number];
-export const ETIQUETA_CATEGORIA: Record<CategoriaPos, string> = {
-  VASO: 'Vasos', MEDIO_LITRO: '½ litro', LITRO: 'Litro', HIELITO: 'Hielitos', CEREAL: 'Cereales', EXTRA: 'Extras', PEDIDO_ANTICIPADO: 'Pedidos anticipados',
+/** Íconos que dibuja la tablet para las pestañas de categoría. */
+export const ICONOS_CATEGORIA = ['VASO', 'MEDIO_LITRO', 'LITRO', 'HIELITO', 'CEREAL', 'EXTRA', 'PEDIDO', 'BEBIDA', 'POSTRE', 'PAQUETE'] as const;
+export type IconoCategoriaPos = (typeof ICONOS_CATEGORIA)[number];
+export const ETIQUETA_ICONO: Record<IconoCategoriaPos, string> = {
+  VASO: 'Vaso', MEDIO_LITRO: '½ litro', LITRO: 'Litro', HIELITO: 'Hielito', CEREAL: 'Cereal', EXTRA: 'Extra', PEDIDO: 'Pedido',
+  BEBIDA: 'Bebida', POSTRE: 'Postre', PAQUETE: 'Paquete',
 };
+
+/** Categoría del POS: agrupa los productos en pestañas de la tablet. No se borra: se desactiva. */
+export type CategoriaPos = {
+  id: number;
+  nombre: string;
+  icono: IconoCategoriaPos;
+  orden: number;
+  activo: boolean;
+  productosActivos: number;
+  productosInactivos: number;
+};
+export type CategoriaPosInput = Pick<CategoriaPos, 'nombre' | 'icono' | 'orden'>;
 
 export type ProductoPos = {
   id: number;
   nombre: string;
-  categoria: CategoriaPos;
+  categoriaId: number;
+  /** Nombre de la categoría. */
+  categoria: string;
+  /** Hielito: entra al 2x1 de hielitos y descuenta la pieza del hielito de su sabor. */
+  esHielito: boolean;
   requiereSabor: boolean;
   toppingsIncluidos: number;
   precioBase: string;
@@ -45,7 +63,7 @@ export type ProductoPos = {
   /** Receta de insumos: piezas que descuenta cada unidad vendida del inventario de la sucursal. */
   receta: { insumoId: number; insumo: string; insumoActivo: boolean; piezas: number }[];
 };
-export type ProductoPosInput = Pick<ProductoPos, 'nombre' | 'categoria' | 'requiereSabor' | 'toppingsIncluidos' | 'precioBase' | 'orden'
+export type ProductoPosInput = Pick<ProductoPos, 'nombre' | 'categoriaId' | 'esHielito' | 'requiereSabor' | 'toppingsIncluidos' | 'precioBase' | 'orden'
   | 'cuentaParaRegalo' | 'regaloPredeterminado' | 'canjeableComoRegalo' | 'litrosYogurt' | 'pedidoAnticipado' | 'ventaMostrador' | 'kgNatas'> & { precioIgualAId: number | null };
 
 /** Litros por unidad: mayores que 0 y hasta 5, con hasta tres decimales. */
@@ -110,6 +128,9 @@ export const posApi = {
   },
   configurarTicket: (mensaje: string, sucursales: { sucursalId: number; direccion: string; telefono: string }[]) =>
     request<ConfiguracionTicket>('/pos/ticket', json('PUT', { mensaje, sucursales })),
+  categorias: () => request<CategoriaPos[]>('/pos/categorias'),
+  crearCategoria: (data: CategoriaPosInput) => request<CategoriaPos>('/pos/categorias', json('POST', data)),
+  actualizarCategoria: (id: number, data: Partial<CategoriaPosInput & { activo: boolean }>) => request<CategoriaPos>(`/pos/categorias/${id}`, json('PATCH', data)),
   productos: () => request<ProductoPos[]>('/pos/productos'),
   crearProducto: (data: ProductoPosInput) => request<ProductoPos>('/pos/productos', json('POST', data)),
   actualizarProducto: (id: number, data: Partial<ProductoPosInput & { activo: boolean }>) => request<ProductoPos>(`/pos/productos/${id}`, json('PATCH', data)),

@@ -9,6 +9,7 @@ import process from 'node:process';
 import { URL } from 'node:url';
 import { PrismaClient } from '@prisma/client';
 import { TableroService, inicioDelPeriodo } from '../dist/modules/inicio/tablero.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/tablero_indicadores_test') {
@@ -41,8 +42,8 @@ try {
   await caja(sinEmparejar.id, 'Caja sin emparejar', { tokenHash: null, emparejadaAt: null, codigoHash: randomUUID(), codigoVenceAt: new Date(Date.now() + 900_000) });
   const usuario = (nombre) => prisma.usuarioInterno.create({ data: { nombre, username: `tablero-${randomUUID().slice(0, 8)}`, passwordHash: 'x' } });
   const [ana, rosa, duena] = [await usuario('Ana'), await usuario('Rosa'), await usuario('Dueña')];
-  const litro = await prisma.productoPos.create({ data: { nombre: 'Litro', categoria: 'LITRO', requiereSabor: true, precioBase: 100, litrosYogurt: '1' } });
-  const vaso = await prisma.productoPos.create({ data: { nombre: 'Vaso chico', categoria: 'VASO', requiereSabor: true, precioBase: 40, litrosYogurt: '0.290' } });
+  const litro = await prisma.productoPos.create({ data: { nombre: 'Litro', categoriaId: CATEGORIA.LITRO, requiereSabor: true, precioBase: 100, litrosYogurt: '1' } });
+  const vaso = await prisma.productoPos.create({ data: { nombre: 'Vaso chico', categoriaId: CATEGORIA.VASO, requiereSabor: true, precioBase: 40, litrosYogurt: '0.290' } });
   const turno = async (terminal, usuarioId) => prisma.turnoCaja.create({ data: { uuid: randomUUID(), terminalId: terminal.id, sucursalId: terminal.sucursalId, usuarioId, fondoInicial: 0 } });
   const turnoColibri = await turno(tColibri, ana.id);
   const turnoCarranza = await turno(tCarranza, rosa.id);

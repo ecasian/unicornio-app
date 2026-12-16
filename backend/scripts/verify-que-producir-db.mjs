@@ -14,6 +14,7 @@ import { ProduccionService } from '../dist/modules/produccion/produccion.service
 import { loadPropuestaSources } from '../dist/modules/propuesta-abastecimiento/propuesta-abastecimiento.source.js';
 import { QueProducirService, TODAS_LAS_SECCIONES, seccionesDe } from '../dist/modules/que-producir/que-producir.service.js';
 import { YogurtBaseService } from '../dist/modules/yogurt-base/yogurt-base.service.js';
+import { CATEGORIA } from './categorias-pos.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) || database.pathname !== '/que_producir_test') {
@@ -69,7 +70,7 @@ try {
   const turno = await prisma.turnoCaja.create({ data: { uuid: randomUUID(), terminalId: terminal.id, sucursalId: colibri.id, usuarioId: usuario.id, fondoInicial: 0 } });
   // La migración de pedidos anticipados ya siembra estos productos; si no existen, se crean.
   const producto = async (nombre, requiereSabor, precioBase) => (await prisma.productoPos.findFirst({ where: { nombre } }))
-    ?? prisma.productoPos.create({ data: { nombre, categoria: 'PEDIDO_ANTICIPADO', requiereSabor, precioBase } });
+    ?? prisma.productoPos.create({ data: { nombre, categoriaId: CATEGORIA.PEDIDO_ANTICIPADO, requiereSabor, precioBase } });
   const griego = await producto('Griego 1 kg', true, 230);
   const natas = await producto('Natas 1 kg', false, 240);
   const anticipado = (estado, fecha, detalles) => prisma.pedidoAnticipado.create({ data: {

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withCsrfMock } from '../../test-utils';
 import { CortesPosPage } from './CortesPosPage';
 import { ProductosPosPage } from './ProductosPosPage';
+import { CategoriasPosPage } from './CategoriasPosPage';
 import { TerminalesPosPage } from './TerminalesPosPage';
 
 let container: HTMLDivElement;
@@ -42,8 +43,14 @@ const ticket = {
     { id: 2, nombre: 'San Fernando', activo: true, direccionTicket: null, telefonoTicket: null },
   ],
 };
+const categorias = [
+  { id: 1, nombre: 'Vasos', icono: 'VASO', orden: 10, activo: true, productosActivos: 1, productosInactivos: 0 },
+  { id: 3, nombre: 'Litro', icono: 'LITRO', orden: 30, activo: true, productosActivos: 0, productosInactivos: 0 },
+  { id: 5, nombre: 'Cereales', icono: 'CEREAL', orden: 50, activo: true, productosActivos: 0, productosInactivos: 0 },
+  { id: 8, nombre: 'Bebidas', icono: 'BEBIDA', orden: 60, activo: false, productosActivos: 0, productosInactivos: 0 },
+];
 const vaso = {
-  id: 4, nombre: 'Vaso chico 290 ml', categoria: 'VASO', requiereSabor: true, toppingsIncluidos: 2, precioBase: '41.00', orden: 1, activo: true,
+  id: 4, nombre: 'Vaso chico 290 ml', categoriaId: 1, categoria: 'Vasos', esHielito: false, requiereSabor: true, toppingsIncluidos: 2, precioBase: '41.00', orden: 1, activo: true,
   cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: '0.290',
   preciosSucursal: [{ sucursalId: 2, sucursal: 'San Fernando', precio: '52.00' }],
   receta: [{ insumoId: 7, insumo: 'Vaso chico', insumoActivo: true, piezas: 1 }],
@@ -67,6 +74,9 @@ beforeEach(() => {
     }
     if (url.endsWith('/pos/terminales')) return json(terminales);
     if (url.endsWith('/pos/terminales/9/revocacion')) return json({ ...terminalActiva, estado: 'REVOCADA' });
+    if (url.endsWith('/pos/categorias') && method === 'POST') return json({ ...categorias[3], id: 9, ...JSON.parse(String(init?.body)), activo: true }, 201);
+    if (url.endsWith('/pos/categorias')) return json(categorias);
+    if (url.endsWith('/pos/categorias/8')) return json({ ...categorias[3], activo: true });
     if (url.endsWith('/pos/productos') && method === 'POST') return json({ ...vaso, id: 5 }, 201);
     if (url.endsWith('/pos/productos')) return json(productos);
     if (url.endsWith('/pos/productos/4/precios-sucursal')) return json(vaso);
@@ -142,14 +152,14 @@ describe('Productos y precios del punto de venta', () => {
   it('creates a product with a validated price', async () => {
     await render(<ProductosPosPage />);
     await act(async () => button('Agregar producto').click());
-    await act(async () => { type(field('Nombre del producto'), 'Granola chica 130 g'); type(field('Categoría'), 'CEREAL'); type(field('Precio base'), '30.5x'); });
+    await act(async () => { type(field('Nombre del producto'), 'Granola chica 130 g'); type(field('Categoría'), '5'); type(field('Precio base'), '30.5x'); });
     expect(button('Guardar producto').disabled).toBe(true);
     await act(async () => { type(field('Precio base'), '30'); });
     const sabor = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
     await act(async () => sabor.click());
     await act(async () => button('Guardar producto').click()); await flush();
     expect(body('POST', '/pos/productos')).toEqual({
-      nombre: 'Granola chica 130 g', categoria: 'CEREAL', requiereSabor: false, toppingsIncluidos: 0, precioBase: '30', orden: 0,
+      nombre: 'Granola chica 130 g', categoriaId: 5, esHielito: false, requiereSabor: false, toppingsIncluidos: 0, precioBase: '30', orden: 0,
       cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: null, pedidoAnticipado: false, ventaMostrador: true, kgNatas: null, precioIgualAId: null,
     });
   });
@@ -158,7 +168,7 @@ describe('Productos y precios del punto de venta', () => {
     await render(<ProductosPosPage />);
     expect(container.textContent).toContain('descuenta 0.290 L');
     await act(async () => button('Agregar producto').click());
-    await act(async () => { type(field('Nombre del producto'), 'Vaso mediano 350 ml'); type(field('Precio base'), '43'); type(field('Litros de yogurt por unidad'), '0'); });
+    await act(async () => { type(field('Nombre del producto'), 'Vaso mediano 350 ml'); type(field('Categoría'), '1'); type(field('Precio base'), '43'); type(field('Litros de yogurt por unidad'), '0'); });
     expect(button('Guardar producto').disabled).toBe(true);
     await act(async () => { type(field('Litros de yogurt por unidad'), '5.5'); });
     expect(button('Guardar producto').disabled).toBe(true);
@@ -179,7 +189,7 @@ describe('Productos y precios del punto de venta', () => {
   it('marca un producto que suma para la promoción y desactiva las opciones de regalo', async () => {
     await render(<ProductosPosPage />);
     await act(async () => button('Agregar producto').click());
-    await act(async () => { type(field('Nombre del producto'), 'Litro envase'); type(field('Categoría'), 'LITRO'); type(field('Precio base'), '65'); });
+    await act(async () => { type(field('Nombre del producto'), 'Litro envase'); type(field('Categoría'), '3'); type(field('Precio base'), '65'); });
     await act(async () => field<HTMLInputElement>('Es el regalo').click());
     await act(async () => field<HTMLInputElement>('Suma para el regalo').click());
     expect(field<HTMLInputElement>('Es el regalo').checked).toBe(false);
@@ -188,10 +198,40 @@ describe('Productos y precios del punto de venta', () => {
     expect(body('POST', '/pos/productos')).toMatchObject({ cuentaParaRegalo: true, regaloPredeterminado: false, canjeableComoRegalo: false });
   });
 
+  it('ofrece solo categorías activas y exige elegir una', async () => {
+    await render(<ProductosPosPage />);
+    await act(async () => button('Agregar producto').click());
+    const opciones = [...field<HTMLSelectElement>('Categoría').options].filter((o) => !o.disabled).map((o) => o.textContent);
+    expect(opciones).toEqual(['Vasos', 'Litro', 'Cereales']);
+    await act(async () => { type(field('Nombre del producto'), 'Hielito'); type(field('Precio base'), '15'); });
+    expect(button('Guardar producto').disabled).toBe(true);
+    await act(async () => { type(field('Categoría'), '1'); });
+    await act(async () => field<HTMLInputElement>('Es hielito').click());
+    await act(async () => button('Guardar producto').click()); await flush();
+    expect(body('POST', '/pos/productos')).toMatchObject({ categoriaId: 1, esHielito: true });
+  });
+
   it('deactivates instead of deleting', async () => {
     await render(<ProductosPosPage />);
     await act(async () => button('Desactivar').click()); await flush();
     expect(body('PATCH', '/pos/productos/4')).toEqual({ activo: false });
+  });
+});
+
+describe('Categorías de la caja', () => {
+  it('lista, crea y activa categorías; no deja desactivar una con productos activos', async () => {
+    await render(<CategoriasPosPage />);
+    expect(container.textContent).toContain('Vasos');
+    expect(container.textContent).toContain('1 producto activo');
+    const desactivar = [...container.querySelectorAll('button')].filter((b) => b.textContent === 'Desactivar') as HTMLButtonElement[];
+    expect(desactivar[0].disabled).toBe(true);
+    expect(desactivar[1].disabled).toBe(false);
+    await act(async () => button('Activar').click()); await flush();
+    expect(body('PATCH', '/pos/categorias/8')).toEqual({ activo: true });
+    await act(async () => button('Agregar categoría').click());
+    await act(async () => { type(field('Nombre de la categoría'), '  Postres '); type(field('Ícono'), 'POSTRE'); type(field('Orden de la categoría'), '65'); });
+    await act(async () => button('Guardar categoría').click()); await flush();
+    expect(body('POST', '/pos/categorias')).toEqual({ nombre: 'Postres', icono: 'POSTRE', orden: 65 });
   });
 });
 

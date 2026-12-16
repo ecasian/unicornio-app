@@ -4,7 +4,8 @@ import { IsInt, IsOptional, Matches, Min } from 'class-validator';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../autenticacion/auth.security.js';
 import type { AuthenticatedRequest, AuthenticatedUser } from '../autenticacion/auth.security.js';
-import { ActualizarCategoriaDto, CrearCategoriaDto } from './dto.js';
+import { ActivarPromocionDto, ActualizarCategoriaDto, CrearCategoriaDto, GuardarPromocionDto } from './dto.js';
+import { PosPromocionesService } from './pos-promociones.service.js';
 import { ActualizarProductoDto, ConfigurarImpresoraDto, ConfigurarTicketDto, CrearProductoDto, CrearTerminalDto, ReemplazarPreciosSucursalDto, ReemplazarRecetaDto } from './dto.js';
 import { PosCajaService } from './pos-caja.service.js';
 import { PosCatalogoService } from './pos-catalogo.service.js';
@@ -25,8 +26,31 @@ class CortesQuery {
 export class PosAdminController {
   constructor(
     private readonly terminales: PosTerminalesService, private readonly catalogo: PosCatalogoService, private readonly caja: PosCajaService,
-    private readonly categorias: PosCategoriasService,
+    private readonly categorias: PosCategoriasService, private readonly promociones: PosPromocionesService,
   ) {}
+
+  @Get('promociones')
+  @ApiOperation({ summary: 'Promociones del punto de venta' })
+  listarPromociones() {
+    return this.promociones.listar();
+  }
+
+  @Post('promociones')
+  crearPromocion(@Body() data: GuardarPromocionDto) {
+    return this.promociones.crear(data);
+  }
+
+  @Put('promociones/:id')
+  @ApiOperation({ summary: 'Reemplazar una promoción completa (reglas, días, fechas, productos, categorías y sucursales)' })
+  actualizarPromocion(@Param('id', ParseIntPipe) id: number, @Body() data: GuardarPromocionDto) {
+    return this.promociones.actualizar(id, data);
+  }
+
+  @Patch('promociones/:id')
+  @ApiOperation({ summary: 'Activar o desactivar una promoción' })
+  activarPromocion(@Param('id', ParseIntPipe) id: number, @Body() data: ActivarPromocionDto) {
+    return this.promociones.activar(id, data.activo);
+  }
 
   @Get('categorias')
   @ApiOperation({ summary: 'Categorías del punto de venta con cuántos productos tiene cada una' })

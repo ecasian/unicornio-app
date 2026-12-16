@@ -92,7 +92,7 @@ function ProductoForm({ titulo, inicial, productoId, onDone }: { titulo: string;
     </label>
     <label className="flex min-h-11 items-center gap-2 text-sm">
       <input type="checkbox" aria-label="Es hielito" checked={data.esHielito} onChange={(event) => set('esHielito', event.currentTarget.checked)} className="size-5" />
-      Es hielito: entra al 2x1 de hielitos y descuenta la pieza del hielito de su sabor
+      Es hielito: descuenta la pieza del hielito de su sabor
     </label>
     <fieldset className="space-y-1 rounded-lg border p-3">
       <legend className="px-1 text-sm font-semibold">Promoción de regalo (por cada 2 que suman, 1 regalo)</legend>
@@ -158,7 +158,7 @@ function ProductoCard({ producto, sucursales }: { producto: ProductoPos; sucursa
       <div>
         <h3 className="font-bold">{producto.nombre} {!producto.activo && <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">Inactivo</span>}</h3>
         <p className="text-sm text-slate-600">
-          {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.esHielito ? ' · hielito (2x1)' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}{producto.litrosYogurt ? ` · descuenta ${producto.litrosYogurt} L` : ''}
+          {pesos(producto.precioBase)} base{producto.requiereSabor ? ' · con sabor' : ''}{producto.esHielito ? ' · hielito' : ''}{producto.toppingsIncluidos ? ` · ${producto.toppingsIncluidos} toppings incluidos` : ''}{producto.litrosYogurt ? ` · descuenta ${producto.litrosYogurt} L` : ''}
         </p>
         {producto.precioIgualA && <p className="text-sm font-semibold text-fuchsia-900">Mismo precio que {producto.precioIgualA.nombre} en cada sucursal</p>}
         {(producto.pedidoAnticipado || !producto.ventaMostrador) && <p className="text-sm font-semibold text-sky-800">{[producto.pedidoAnticipado && 'Se pide por anticipado', !producto.ventaMostrador && 'solo por pedido', producto.kgNatas && `${producto.kgNatas} kg de natas`].filter(Boolean).join(' · ')}</p>}

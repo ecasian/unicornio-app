@@ -130,18 +130,22 @@ try {
   const canje = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 2, renglones: [L(4), R(), R(rikiroz, '2.00')], pagos: [{ metodo: 'TRANSFERENCIA', monto: '262' }] });
   assert.equal(canje.total, '262.00');
 
-  // 2x1 en hielitos: de cada dos, de cualquier sabor, sale gratis el más barato; se guarda como descuento.
+  // 2x1 en hielitos (promoción 1 que siembra la migración, ligada a la categoría Hielitos): de cada dos, de cualquier
+  // sabor, sale gratis el más barato; se guarda como descuento con su desglose.
+  const P = (unidades, descuento) => [{ promocionId: 1, unidades, descuento }];
   const H = (producto, cantidad, precio, sabor = fresa) => ({ productoId: producto.id, saborId: sabor.id, cantidad, precioUnitario: precio, esRegalo: false });
-  const dosPorUno = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 3, renglones: [H(hielito, 1, '15.00'), H(hielito, 1, '15.00', mango), H(hielitoChico, 1, '12.00')], descuento: '12.00', pagos: pago('30') });
+  const dosPorUno = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 3, renglones: [H(hielito, 1, '15.00'), H(hielito, 1, '15.00', mango), H(hielitoChico, 1, '12.00')], descuento: '12.00', promociones: P(3, '12.00'), pagos: pago('30') });
   assert.deepEqual([dosPorUno.total, dosPorUno.descuento], ['30.00', '12.00'], 'Tres hielitos: sale gratis el más barato');
-  const cuatro = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 4, renglones: [H(hielito, 2, '15.00'), H(hielitoChico, 2, '12.00'), V], descuento: '24.00', pagos: pago('82') });
+  const cuatro = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 4, renglones: [H(hielito, 2, '15.00'), H(hielitoChico, 2, '12.00'), V], descuento: '24.00', promociones: P(4, '24.00'), pagos: pago('82') });
   assert.deepEqual([cuatro.total, cuatro.descuento], ['82.00', '24.00'], 'Cuatro hielitos y un vaso: los dos más baratos gratis');
-  const guardada2x1 = await prisma.ventaPos.findUniqueOrThrow({ where: { id: cuatro.id }, include: { detalles: true } });
+  const guardada2x1 = await prisma.ventaPos.findUniqueOrThrow({ where: { id: cuatro.id }, include: { detalles: true, descuentosPromocion: true } });
   assert.equal(guardada2x1.descuento.toFixed(2), '24.00');
+  assert.deepEqual(guardada2x1.descuentosPromocion.map((d) => [d.promocionId, d.nombrePromocion, d.unidades, d.descuento.toFixed(2)]), [[1, '2x1 en hielitos', 4, '24.00']]);
   assert.deepEqual(guardada2x1.detalles.map((d) => d.importe.toFixed(2)).sort(), ['24.00', '30.00', '52.00'], 'Los renglones conservan su precio');
   assert.equal(venta.descuento, '0.00', 'Sin hielitos no hay descuento');
-  await expectReject(ventas.registrar(terminal, cajera, { ...base(), consecutivo: 5, renglones: [H(hielito, 2, '15.00')], pagos: pago('30') }), /2x1 en hielitos no coincide/, 'Dos hielitos sin descuento');
-  await expectReject(ventas.registrar(terminal, cajera, { ...base(), consecutivo: 5, renglones: [H(hielito, 1, '15.00')], descuento: '15.00', pagos: pago('0.01') }), /2x1 en hielitos no coincide/, 'Descuento con un solo hielito');
+  await expectReject(ventas.registrar(terminal, cajera, { ...base(), consecutivo: 5, renglones: [H(hielito, 2, '15.00')], pagos: pago('30') }), /promociones del ticket no coinciden/, 'Dos hielitos sin descuento');
+  await expectReject(ventas.registrar(terminal, cajera, { ...base(), consecutivo: 5, renglones: [H(hielito, 1, '15.00')], descuento: '15.00', promociones: P(1, '15.00'), pagos: pago('0.01') }), /promociones del ticket no coincide/, 'Descuento con un solo hielito');
+  await expectReject(ventas.registrar(terminal, cajera, { ...base(), consecutivo: 5, renglones: [H(hielito, 2, '15.00')], descuento: '15.00', promociones: [], pagos: pago('15') }), /no suma el descuento/, 'Desglose que no suma el descuento');
   // Sin internet (tolerante) se registra tal como se cobró y queda la diferencia para revisión.
   const sinRed = await ventas.registrar(terminal, cajera, { ...base(), consecutivo: 5, renglones: [H(hielito, 2, '15.00')], pagos: pago('30') }, undefined, { tolerante: true, sinConexion: true });
   assert.deepEqual([sinRed.total, sinRed.descuento, sinRed.diferencias.map((d) => d.tipo)], ['30.00', '0.00', ['PROMOCION']]);
@@ -168,6 +172,7 @@ try {
   await prisma.cancelacionVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
   await prisma.pagoVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
   await prisma.detalleVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
+  await prisma.descuentoPromocionVentaPos.deleteMany({ where: { ventaId: { in: ventaIds } } });
   await prisma.ventaPos.deleteMany({ where: { id: { in: ventaIds } } });
   await prisma.turnoCaja.deleteMany({ where: { terminalId: { in: created.terminales } } });
   await prisma.sesionPos.deleteMany({ where: { terminalId: { in: created.terminales } } });

@@ -9,7 +9,9 @@ import { recordMutationSucceededInTransaction } from '../autenticacion/audit-tra
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import type { RegistrarVentaDto } from './dto.js';
 import type { TerminalAutenticada } from './pos-terminales.service.js';
-import { CARGO_CAMBIO_REGALO, descuento2x1, regalosGanados } from './promocion.js';
+import { CARGO_CAMBIO_REGALO, calcularPromociones, regalosGanados, type DescuentoPromocion, type UnidadVendida } from './promocion.js';
+import { promocionesVigentes } from './pos-promociones.service.js';
+import { resolveBusinessDate } from '../produccion/business-date.js';
 
 const D = (valor: string | number) => new Prisma.Decimal(valor);
 const MARGEN_FUTURO_MS = 5 * 60 * 1000;
@@ -24,6 +26,9 @@ export type Diferencia = { tipo: 'PRECIO' | 'PRODUCTO_INACTIVO' | 'SABOR' | 'REG
  * rechaza por cambios de catálogo: se registra tal como se cobró y se anotan las
  * diferencias. Los errores de estructura (pagos que no suman, sabor faltante) sí se rechazan.
  */
+type DesgloseNuevo = { promocionId: number; nombrePromocion: string; unidades: number; descuento: Prisma.Decimal };
+const centavos = (valor: number) => (valor / 100).toFixed(2);
+
 type DetalleNuevo = {
   renglon: number; productoId: number; nombreProducto: string; saborId: number | null; nombreSabor: string | null;
   saborId2: number | null; nombreSabor2: string | null; cantidad: number; precioUnitario: Prisma.Decimal; importe: Prisma.Decimal; esRegalo: boolean;
@@ -80,7 +85,7 @@ export class PosVentasService {
       this.prisma.productoPos.findMany({
         where: { id: { in: productoIds } },
         select: {
-          id: true, nombre: true, esHielito: true, activo: true, ventaMostrador: true, requiereSabor: true, precioBase: true,
+          id: true, nombre: true, categoriaId: true, activo: true, ventaMostrador: true, requiereSabor: true, precioBase: true,
           cuentaParaRegalo: true, regaloPredeterminado: true, canjeableComoRegalo: true,
           preciosSucursal: { where: { sucursalId: terminal.sucursal.id }, select: { precio: true } },
         },
@@ -108,7 +113,7 @@ export class PosVentasService {
     let total = D(0);
     let unidadesQueCuentan = 0;
     let regalos = 0;
-    const precios2x1: Prisma.Decimal[] = [];
+    const unidadesPromocion: UnidadVendida[] = [];
     const detalles: DetalleNuevo[] = data.renglones.map((renglon, index) => {
       const producto = productoPorId.get(renglon.productoId);
       if (!producto) throw new BadRequestException(`El producto ${renglon.productoId} no existe`);
@@ -149,7 +154,8 @@ export class PosVentasService {
           throw new BadRequestException(`${producto.nombre} no lleva sabor`);
         }
         if (producto.cuentaParaRegalo) unidadesQueCuentan += renglon.cantidad;
-        if (producto.esHielito) for (let i = 0; i < renglon.cantidad; i += 1) precios2x1.push(precio);
+        const precioCentavos = precio.mul(100).toNumber();
+        for (let i = 0; i < renglon.cantidad; i += 1) unidadesPromocion.push({ productoId: producto.id, categoriaId: producto.categoriaId, precioCentavos });
       }
       const importe = precio.mul(renglon.cantidad);
       total = total.add(importe);
@@ -162,12 +168,29 @@ export class PosVentasService {
       if (!tolerante) throw new BadRequestException('El ticket tiene más regalos de los que corresponden a la promoción');
       diferencias.push({ tipo: 'REGALO', detalle: `${regalos} regalos para ${unidadesQueCuentan} unidades que suman` });
     }
-    // 2x1 en hielitos: la tablet envía lo que descontó y el servidor lo compara con la regla.
+    // Promociones del catálogo vigentes el día local de la venta (hora de la tablet): la tablet envía lo que descontó
+    // por promoción y el servidor lo compara con su cálculo. Se guarda el desglose tal como se cobró.
     const descuento = D(data.descuento ?? '0');
-    const descuentoVigente = descuento2x1(precios2x1);
-    if (!descuento.equals(descuentoVigente)) {
-      anotar({ tipo: 'PROMOCION', detalle: `2x1 en hielitos: descontado ${descuento.toFixed(2)}, vigente ${descuentoVigente.toFixed(2)}` }, 'El descuento del 2x1 en hielitos no coincide. Actualiza el catálogo.');
+    const fecha = resolveBusinessDate(undefined, this.caja.timezone, vendidaAt, 'today').fecha;
+    const vigentes = await promocionesVigentes(this.prisma, terminal.sucursal.id, fecha);
+    const calculado = calcularPromociones(unidadesPromocion, vigentes);
+    const vigente = calculado.porPromocion.map((p) => ({ promocionId: p.promocionId, unidades: p.unidades, descuento: centavos(p.descuentoCentavos) }));
+    let enviado = data.promociones ?? [];
+    // La app anterior manda el descuento sin desglose: si coincide con el vigente se guarda el desglose del servidor;
+    // si no, queda la diferencia (en línea se rechaza) y la venta sin desglose.
+    const sinDesglose = data.promociones === undefined && descuento.gt(0) && !descuento.equals(D(centavos(calculado.totalCentavos)));
+    if (data.promociones === undefined && descuento.gt(0) && !sinDesglose) enviado = vigente;
+    const sumaEnviada = enviado.reduce((suma, p) => suma.add(D(p.descuento)), D(0));
+    if (!sinDesglose && !sumaEnviada.equals(descuento)) throw new BadRequestException('El desglose de promociones no suma el descuento del ticket');
+    if (new Set(enviado.map((p) => p.promocionId)).size !== enviado.length) throw new BadRequestException('No repitas promociones en el desglose');
+    const texto = (lista: { promocionId: number; descuento: string }[]) => lista.map((p) => `${p.promocionId}:${D(p.descuento).toFixed(2)}`).sort().join(',');
+    if (sinDesglose || texto(enviado) !== texto(vigente)) {
+      anotar(
+        { tipo: 'PROMOCION', detalle: `Promociones: descontado ${descuento.toFixed(2)}, vigente ${centavos(calculado.totalCentavos)}` },
+        'Las promociones del ticket no coinciden. Actualiza el catálogo.',
+      );
     }
+    const desglose = await this.desglose(enviado, calculado.porPromocion);
     if (descuento.gte(total)) throw new BadRequestException('El descuento no puede ser igual o mayor que el ticket');
     total = total.sub(descuento);
     if (total.lte(0)) throw new BadRequestException('El total de la venta debe ser mayor a cero');
@@ -197,7 +220,7 @@ export class PosVentasService {
     for (let intento = 0; ; intento += 1) {
       try {
         return await this.guardar(terminal, cajera, data, requestId, opciones, {
-          consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias,
+          consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias, desglose,
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -220,11 +243,30 @@ export class PosVentasService {
     }
   }
 
+  /**
+   * Desglose a guardar: lo que la tablet cobró por promoción, con el nombre vigente de cada una y las unidades que el
+   * servidor le asignó (las que envió la tablet si el servidor no la aplicó).
+   */
+  private async desglose(enviado: { promocionId: number; unidades: number; descuento: string }[], calculado: DescuentoPromocion[]): Promise<DesgloseNuevo[]> {
+    const conDescuento = enviado.filter((p) => D(p.descuento).gt(0));
+    if (!conDescuento.length) return [];
+    const promociones = await this.prisma.promocionPos.findMany({ where: { id: { in: conDescuento.map((p) => p.promocionId) } }, select: { id: true, nombre: true } });
+    const nombre = new Map(promociones.map((p) => [p.id, p.nombre]));
+    return conDescuento.map((p) => {
+      if (!nombre.has(p.promocionId)) throw new BadRequestException(`La promoción ${p.promocionId} no existe`);
+      const servidor = calculado.find((c) => c.promocionId === p.promocionId);
+      return { promocionId: p.promocionId, nombrePromocion: nombre.get(p.promocionId)!, unidades: servidor?.unidades ?? p.unidades, descuento: D(p.descuento) };
+    });
+  }
+
   private async guardar(
     terminal: TerminalAutenticada, cajera: AuthenticatedUser, data: RegistrarVentaDto, requestId: string | undefined, opciones: OpcionesVenta,
-    calculado: { consecutivo: number; vendidaAt: Date; total: Prisma.Decimal; descuento: Prisma.Decimal; efectivoRecibido: Prisma.Decimal | null; cambio: Prisma.Decimal; detalles: DetalleNuevo[]; diferencias: Diferencia[] },
+    calculado: {
+      consecutivo: number; vendidaAt: Date; total: Prisma.Decimal; descuento: Prisma.Decimal; efectivoRecibido: Prisma.Decimal | null; cambio: Prisma.Decimal;
+      detalles: DetalleNuevo[]; diferencias: Diferencia[]; desglose: DesgloseNuevo[];
+    },
   ) {
-    const { consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias } = calculado;
+    const { consecutivo, vendidaAt, total, descuento, efectivoRecibido, cambio, detalles, diferencias, desglose } = calculado;
     return this.prisma.$transaction(async (tx) => {
         const turno = opciones.turnoUuid
           ? await this.caja.turnoPorUuidBloqueado(tx, terminal.id, opciones.turnoUuid, cajera.id)
@@ -235,6 +277,7 @@ export class PosVentasService {
             sinConexion: Boolean(opciones.sinConexion), diferencias: diferencias.length ? diferencias : Prisma.DbNull,
             vendidaAt, total, descuento, efectivoRecibido, cambio, versionCatalogo: data.versionCatalogo,
             detalles: { create: detalles },
+            descuentosPromocion: { create: desglose },
             pagos: { create: data.pagos.map((pago) => ({ metodo: pago.metodo as MetodoPagoPos, monto: D(pago.monto) })) },
           },
           select: selectVenta,

@@ -69,7 +69,7 @@ function routePermission(path: string): string | undefined {
   if (path === '/admin/sabores') return 'catalogo:manage';
   if (path === '/admin/visitas') return 'visitas:read';
   if (path === '/admin/ubicaciones') return 'ubicaciones:manage';
-  if (path === '/admin/pos/terminales' || path === '/admin/pos/productos' || path === '/admin/pos/categorias' || path === '/admin/pos/cortes') return 'pos:manage';
+  if (path === '/admin/pos/terminales' || path === '/admin/pos/productos' || path === '/admin/pos/categorias' || path === '/admin/pos/promociones' || path === '/admin/pos/cortes') return 'pos:manage';
   if (path === '/admin/usuarios') return 'usuarios:manage';
   if (path === '/admin/auditoria') return 'auditoria:read';
   return undefined;

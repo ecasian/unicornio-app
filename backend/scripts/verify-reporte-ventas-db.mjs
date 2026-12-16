@@ -58,6 +58,8 @@ try {
       uuid: randomUUID(), terminalId: terminal.id, sucursalId: terminal.sucursalId, usuarioId, consecutivo: ++consecutivo, vendidaAt, total, descuento, versionCatalogo: 'v', turnoId,
       detalles: { create: renglones.map((r, i) => ({ renglon: i + 1, productoId: r.producto.id, nombreProducto: r.producto.nombre, saborId: r.sabor?.id ?? null, nombreSabor: r.sabor?.nombre ?? null, saborId2: r.sabor2?.id ?? null, nombreSabor2: r.sabor2?.nombre ?? null, cantidad: r.cantidad, precioUnitario: r.precio, importe: r.cantidad * r.precio })) },
       pagos: { create: pagos.map(([metodo, monto]) => ({ metodo, monto })) },
+      // Promoción 1: el 2x1 en hielitos que siembra la migración.
+      ...(descuento ? { descuentosPromocion: { create: [{ promocionId: 1, nombrePromocion: '2x1 en hielitos', unidades: 2, descuento }] } } : {}),
     } });
   };
 
@@ -90,6 +92,7 @@ try {
   const filtros = { desde: '2026-11-02', hasta: '2026-11-03', sucursalIds: [colibri.id, carranza.id] };
   const r = await servicio.reporte(filtros);
   assert.deepEqual(r.resumen, { ventaNeta: '455.00', tickets: 4, ticketPromedio: '113.75', descuentos: '15.00', canceladas: { tickets: 1, total: '1000.00' } });
+  assert.deepEqual(r.porPromocion, [{ id: 1, nombre: '2x1 en hielitos', tickets: 1, unidades: 2, descuento: '15.00' }]);
   assert.deepEqual(r.porSucursal.map((s) => [s.nombre, s.tickets, s.venta, s.descuentos]), [['Colibrí', 2, '315.00', '15.00'], ['Carranza', 2, '140.00', '0.00']]);
   assert.deepEqual(r.porPeriodo, [{ periodo: '2026-11-02', tickets: 3, venta: '355.00' }, { periodo: '2026-11-03', tickets: 1, venta: '100.00' }], 'La venta de las 23:30 queda en su día local');
   assert.deepEqual(r.porProducto.map((p) => [p.nombre, p.unidades, p.importe]), [['Litro', 4, '400.00'], ['Vaso chico', 1, '40.00'], ['Hielito', 2, '30.00']]);
@@ -129,6 +132,7 @@ try {
   assert.deepEqual([detalle.sucursal.nombre, detalle.cajera, detalle.total, detalle.renglones.length, detalle.renglones[1].sabor2], ['Colibrí', 'Ana', '300.00', 2, 'Nuez']);
   const dosPorUno = await servicio.ticket(lista.tickets.find((t) => t.descuento === '15.00').id);
   assert.deepEqual([dosPorUno.subtotal, dosPorUno.descuento, dosPorUno.total], ['30.00', '15.00', '15.00']);
+  assert.deepEqual(dosPorUno.promociones, [{ nombre: '2x1 en hielitos', unidades: 2, descuento: '15.00' }]);
   const canceladaDetalle = await servicio.ticket(cancelada.id);
   assert.equal(canceladaDetalle.cancelacion.motivo, 'Se capturó dos veces');
   await assert.rejects(servicio.ticket(999999), /no existe/);
@@ -137,16 +141,19 @@ try {
   const excel = await descargar(escribirExcel, r, filtros);
   const libro = new ExcelJS.Workbook();
   await libro.xlsx.load(excel);
-  assert.deepEqual(libro.worksheets.map((h) => h.name), ['Resumen', 'Por sucursal', 'Por día', 'Por producto', 'Por sabor', 'Métodos de pago', 'Por cajera', 'Tickets', 'Cancelaciones', 'Pedidos anticipados']);
+  assert.deepEqual(libro.worksheets.map((h) => h.name), ['Resumen', 'Por sucursal', 'Por día', 'Por producto', 'Por sabor', 'Por promoción', 'Métodos de pago', 'Por cajera', 'Tickets', 'Cancelaciones', 'Pedidos anticipados']);
   const hojaTickets = libro.getWorksheet('Tickets');
   assert.equal(hojaTickets.rowCount, 1 + 6, 'Un renglón por producto de los 5 tickets (uno con dos productos)');
   assert.equal(typeof hojaTickets.getRow(2).getCell(9).value, 'number', 'Los importes van como números');
   assert.equal(libro.getWorksheet('Por sucursal').getRow(2).getCell(3).value, 315);
+  assert.deepEqual(libro.getWorksheet('Por promoción').getRow(2).values.slice(1), ['2x1 en hielitos', 1, 2, 15]);
+  const conPromocion = [...Array(hojaTickets.rowCount - 1).keys()].map((i) => hojaTickets.getRow(i + 2)).find((fila) => fila.getCell(12).value);
+  assert.equal(conPromocion.getCell(12).value, '2x1 en hielitos -15.00', 'Cada renglón lleva las promociones de su ticket');
   const pdf = await descargar(escribirPdf, r, filtros);
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.ok(pdf.length > 2000, 'El PDF trae contenido');
 
-  console.log('Reporte de ventas verificado en PostgreSQL: venta neta, días locales, filtros, 2x1, litros por sabor, pagos, tickets, cancelaciones, pedidos aparte, Excel y PDF.');
+  console.log('Reporte de ventas verificado en PostgreSQL: venta neta, días locales, filtros, descuentos por promoción, litros por sabor, pagos, tickets, cancelaciones, pedidos aparte, Excel y PDF.');
 } finally {
   await prisma.$disconnect();
 }

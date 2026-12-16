@@ -37,15 +37,16 @@ const reporte = {
   porProducto: [{ id: 9, nombre: 'Litro', unidades: 4, importe: '400.00' }],
   porSabor: [{ id: 1, nombre: 'Nuez', litros: '2.500' }],
   porMetodo: [{ metodo: 'EFECTIVO', monto: '360.00' }],
+  porPromocion: [{ id: 1, nombre: '2x1 en hielitos', tickets: 1, unidades: 2, descuento: '15.00' }],
   porCajera: [{ id: 7, nombre: 'Ana', tickets: 2, venta: '315.00' }],
   cancelaciones: { tickets: 1, truncado: false, lista: [{ id: 4, folio: '2-000004', vendidaAt: '2026-12-03T18:00:00Z', canceladaAt: '2026-12-03T18:05:00Z', sucursal: 'Carranza', cajera: 'Rosa', solicito: 'Rosa', autorizo: 'Dueña', motivo: 'Se capturó dos veces', total: '1000.00', productos: '10× Litro (Nuez)' }] },
   pedidos: { pedidos: 1, truncado: false, neto: '230.00', anticipos: { pagos: 1, monto: '115.00' }, liquidaciones: { pagos: 1, monto: '115.00' }, devoluciones: { pagos: 0, monto: '0.00' },
     lista: [{ id: 1, sucursal: 'Colibrí', capturo: 'Ana', cliente: 'María', capturadoAt: '2026-12-02T18:00:00Z', fechaEntrega: '2026-12-04', estado: 'ENTREGADO', total: '230.00', productos: '1× Griego 1 kg (Fresa)', cobradoEnPeriodo: '230.00' }] },
 };
-const tickets = { total: 1, pagina: 1, paginas: 1, porPagina: 50, tickets: [{ id: 2, folio: '1-000002', vendidaAt: '2026-12-03T19:00:00Z', sucursal: 'Colibrí', cajera: 'Ana', total: '15.00', descuento: '15.00', sinConexion: false, cancelada: false, pagos: [{ metodo: 'TARJETA_DEBITO', monto: '15.00' }], productos: '2× Hielito (Fresa)' }] };
+const tickets = { total: 1, pagina: 1, paginas: 1, porPagina: 50, tickets: [{ id: 2, folio: '1-000002', vendidaAt: '2026-12-03T19:00:00Z', sucursal: 'Colibrí', cajera: 'Ana', total: '15.00', descuento: '15.00', sinConexion: false, cancelada: false, pagos: [{ metodo: 'TARJETA_DEBITO', monto: '15.00' }], productos: '2× Hielito (Fresa)', promociones: [{ nombre: '2x1 en hielitos', descuento: '15.00' }] }] };
 const ticket = {
   id: 2, folio: '1-000002', vendidaAt: '2026-12-03T19:00:00Z', sucursal: { id: 1, nombre: 'Colibrí' }, cajera: 'Ana', subtotal: '30.00', descuento: '15.00', total: '15.00', efectivoRecibido: null, cambio: '0.00', sinConexion: false,
-  renglones: [{ renglon: 1, producto: 'Hielito', sabor: 'Fresa', sabor2: null, cantidad: 2, precioUnitario: '15.00', importe: '30.00', esRegalo: false }], pagos: [{ metodo: 'TARJETA_DEBITO', monto: '15.00' }], cancelacion: null,
+  renglones: [{ renglon: 1, producto: 'Hielito', sabor: 'Fresa', sabor2: null, cantidad: 2, precioUnitario: '15.00', importe: '30.00', esRegalo: false }], pagos: [{ metodo: 'TARJETA_DEBITO', monto: '15.00' }], promociones: [{ nombre: '2x1 en hielitos', unidades: 2, descuento: '15.00' }], cancelacion: null,
 };
 
 beforeEach(() => {
@@ -126,6 +127,6 @@ describe('Reporte de ventas', () => {
     await act(async () => fila.click()); await flush(); await flush();
     expect(calls.some((u) => u.endsWith('/api/reportes/ventas/tickets/2'))).toBe(true);
     expect(container.textContent).toContain('2 × Hielito · Fresa');
-    expect(container.textContent).toContain('Subtotal $30.00');
+    expect(container.textContent).toContain('Subtotal $30.00 · 2x1 en hielitos −$15.00');
   });
 });

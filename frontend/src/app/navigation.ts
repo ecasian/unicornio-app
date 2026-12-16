@@ -50,6 +50,7 @@ export const navItems: NavItem[] = [
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Sabores', to: '/admin/sabores', permission: 'catalogo:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Productos y precios', to: '/admin/pos/productos', permission: 'pos:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Categorías de la caja', to: '/admin/pos/categorias', permission: 'pos:manage' },
+  { seccion: 'configuracion', grupo: 'Catálogos', label: 'Promociones de la caja', to: '/admin/pos/promociones', permission: 'pos:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Insumos y artículos', to: '/configuracion/insumos', permission: 'insumos:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Materias primas', to: '/configuracion/materias-primas', permission: 'compras:manage' },
   { seccion: 'configuracion', grupo: 'Catálogos', label: 'Recetas de saborizado', to: '/configuracion/recetas-saborizado', permission: 'compras:manage' },

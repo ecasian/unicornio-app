@@ -283,7 +283,25 @@ Categorías configurables (autorizado por el desarrollador): las categorías de 
 `pos:manage` administra en `/admin/pos/categorias` (`/api/pos/categorias`). La migración convirtió las siete categorías
 fijas anteriores. No se borran: se desactivan, y solo sin productos activos; un producto activo solo vive en una categoría
 activa. La tablet arma sus pestañas con las categorías activas que tienen productos de mostrador, en su orden. Ningún
-comportamiento depende de la categoría: el 2x1 y el descuento de la pieza de hielito usan `ProductoPos.esHielito`.
+comportamiento depende de la categoría salvo las promociones que la marquen (abajo); el descuento de la pieza de hielito usa
+`ProductoPos.esHielito`.
+
+Catálogo de promociones (autorizado por el desarrollador): `PromocionPos` con nombre único sin distinguir mayúsculas y uno de
+tres tipos: lleva N paga M (`NXM`, N de 2 a 10, M menor), porcentaje de descuento (1 a 100) o precio especial por unidad.
+Aplica a los productos y categorías que se marquen, en los días de la semana marcados, opcionalmente entre dos fechas, y en las
+sucursales marcadas (ninguna = todas). Solo `pos:manage` la administra en `/admin/pos/promociones` (`/api/pos/promociones`);
+no se borra: se desactiva, y editarla no cambia las ventas registradas. Cada unidad lleva a lo más una promoción: entre las que
+le aplican gana la de menor descuento (la de mayor ganancia para el negocio; en empate, la más antigua). Un ticket puede llevar
+promociones distintas en productos distintos. En lleva N paga M se cuentan juntas todas las unidades de esa promoción del
+ticket, de cualquier sabor, y salen gratis las más baratas; porcentaje y precio especial descuentan unidad por unidad. Los regalos
+no cuentan y el regalo de trigo va aparte. Sin horarios dentro del día. Se cobra como descuento sobre el ticket
+(`VentaPos.descuento`, total = importes − descuento) y los renglones conservan su precio. La tablet recibe en su catálogo las
+promociones activas de su sucursal, las aplica según su fecha local y envía el descuento con su desglose por promoción; el servidor
+repite el cálculo para el día local de la venta y, si no coincide, responde conflicto (en la cola sin internet la registra tal
+como se cobró con la diferencia `PROMOCION`). El desglose (`DescuentoPromocionVentaPos`: promoción, nombre congelado, unidades y
+descuento) no se modifica (trigger). Una venta de la app anterior sin desglose se acepta si su descuento coincide con el vigente.
+La migración convirtió el 2x1 en hielitos en la primera promoción (categoría Hielitos, todos los días, todas las sucursales) y
+le atribuyó el descuento de las ventas anteriores. El ticket impreso muestra un renglón por promoción.
 
 Fase 2 (autorizada): venta y ticket. La tablet arma el ticket, genera el `uuid` de
 la venta (idempotencia: reenviarlo devuelve la misma venta) y el consecutivo de su
@@ -298,13 +316,8 @@ y solo se registra el método y el monto. No se registran toppings. Promoción
 autorizada: por cada 2 unidades de productos con `cuentaParaRegalo` (litro en envase)
 se regala 1 `regaloPredeterminado` (bolsita de trigo) en $0; puede cambiarse por un
 producto `canjeableComoRegalo` pagando $2 (nunca coco tostado); la tablet la aplica
-sola y el servidor rechaza regalos de más. Promoción 2x1 en hielitos (autorizada): todos
-los días y en todas las sucursales, de cada dos productos marcados como hielito (`esHielito`) del ticket,
-de cualquier sabor, uno sale gratis (los más baratos si los precios difieren); se cobra como
-descuento sobre el ticket (`VentaPos.descuento`, total = importes − descuento) y los renglones
-conservan su precio. La tablet envía el descuento y el servidor lo compara con la regla: si no
-coincide responde conflicto, y en la cola sin internet lo registra tal como se cobró con la
-diferencia `PROMOCION`. El ticket muestra el renglón «Promoción 2x1 hielitos». Ticket ESC/POS de 80 mm impreso por red
+sola y el servidor rechaza regalos de más. Promoción 2x1 en hielitos (autorizada): de cada dos
+hielitos del ticket, de cualquier sabor, uno sale gratis; hoy es la primera promoción del catálogo de promociones (arriba). Ticket ESC/POS de 80 mm impreso por red
 (IP y puerto por terminal) con dirección y teléfono por sucursal y un mensaje común;
 el cajón se abre con el pulso de la impresora al cobrar con efectivo. La lista de
 cajeras se ordena por uso de esa caja en los últimos 30 días, sin configuración.
@@ -676,9 +689,9 @@ ayer, 7 y 15 días, mes en curso y anterior, bimestre, trimestre, semestre, año
 anterior, o desde/hasta), sucursales marcadas con casillas (al menos una), cajera y producto
 (tickets que lo incluyen). Los días son de `BUSINESS_TIMEZONE` y cuenta la hora de la tablet.
 La venta neta excluye las canceladas. Muestra resumen (venta neta, tickets, ticket promedio,
-descuentos 2x1), venta por sucursal, por día (por mes con más de 62 días), por producto, por
-sabor en litros (mitad y mitad reparte la mitad), por método de pago y por cajera; los tickets
-por página con su detalle (productos, sabores, precios, 2x1, pagos); las cancelaciones aparte
+descuentos por promociones), venta por sucursal, por día (por mes con más de 62 días), por producto, por
+sabor en litros (mitad y mitad reparte la mitad), por promoción (tickets, unidades y descuento), por método de pago y por cajera; los tickets
+por página con su detalle (productos, sabores, precios, promociones, pagos); las cancelaciones aparte
 (qué, cuánto, quién autorizó y el motivo) y los pedidos anticipados aparte (anticipos,
 liquidaciones y devoluciones cobrados en el periodo, sin sumarse a la venta de mostrador; el
 celular del cliente no aparece). Se descarga en Excel (una hoja por sección, montos como

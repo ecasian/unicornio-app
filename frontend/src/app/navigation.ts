@@ -61,6 +61,7 @@ export const navItems: NavItem[] = [
   { seccion: 'configuracion', grupo: 'Equipo', label: 'Usuarios y roles', to: '/admin/usuarios', permission: 'usuarios:manage' },
   { seccion: 'configuracion', grupo: 'Equipo', label: 'Terminales de caja', to: '/admin/pos/terminales', permission: 'pos:manage' },
   { seccion: 'configuracion', grupo: 'Auditoría', label: 'Auditoría', to: '/admin/auditoria', permission: 'auditoria:read' },
+  { seccion: 'configuracion', grupo: 'Auditoría', label: 'Errores del servidor', to: '/admin/errores-servidor', permission: 'errores-servidor:read' },
 ];
 
 export const gruposConfiguracion = ['Catálogos', 'Sucursales', 'Equipo', 'Auditoría'] as const;

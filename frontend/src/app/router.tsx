@@ -16,6 +16,7 @@ import { PropuestaAbastecimientoPage } from '../modules/propuesta-abastecimiento
 import { AbastecimientoSucursalesPage } from '../modules/abastecimiento-sucursales/AbastecimientoSucursalesPage';
 import { AdminUsersPage } from '../modules/autenticacion/AdminUsersPage';
 import { AuditPage } from '../modules/autenticacion/AuditPage';
+import { ErroresServidorPage } from '../modules/errores-servidor/ErroresServidorPage';
 import { AuthenticatedLayout, HomePage, LoginPage, RouteNotFound } from './AuthPages';
 import { ConfiguracionPage } from './ConfiguracionPage';
 import { InventarioProduccionPage } from '../modules/traspasos/InventarioProduccionPage';
@@ -79,6 +80,7 @@ export function AppRouter() {
       <Route path="/admin/sabores" element={<SaboresPage />} />
       <Route path="/admin/usuarios" element={<AdminUsersPage />} />
       <Route path="/admin/auditoria" element={<AuditPage />} />
+      <Route path="/admin/errores-servidor" element={<ErroresServidorPage />} />
       <Route path="*" element={<RouteNotFound />} />
       </Route>
     </Routes>

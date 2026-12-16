@@ -617,6 +617,16 @@ tabla es append-only. Eventos de login fallido pueden no tener actor. Los
 movimientos históricos anteriores conservan actor nulo; no se atribuyen a
 usuarios retroactivamente.
 
+Errores del servidor (autorizado por el desarrollador): un filtro global guarda cada respuesta 5xx en
+`ErrorServidor` (append-only, trigger) e imprime una línea JSON con nivel `error` en los registros de
+Railway: request id, método, ruta sin parámetros de consulta, estado, usuario o terminal, tipo de error,
+detalle y los marcos de la pila. Nunca guarda cuerpos, cabeceras, tokens ni valores de la consulta; de los
+errores de Prisma solo el tipo y el código, porque sus mensajes copian la consulta. Un error desconocido se
+responde con el 500 genérico. Solo el superadministrador (`errores-servidor:read`) los consulta en
+`/admin/errores-servidor` (`GET /api/errores-servidor`, hasta 31 días) y los ve en los pendientes del
+inicio (errores de las últimas 24 horas). Los errores fuera de una petición se imprimen y el proceso termina
+para que Railway lo reinicie.
+
 Excepción autorizada para el POS: las rutas `/api/pos/terminal/*` no usan cookie
 ni CSRF. Se autentican con `Authorization: Bearer <token de terminal>` y, para
 operar como cajera, `X-Pos-Sesion: <token de sesión>` (12 horas). La tablet
@@ -638,8 +648,8 @@ Secure, CSRF, sesiones y permisos en ese environment.
 Los dueños autorizaron el inicio del ERP web con pendientes y un tablero de
 indicadores. Los pendientes (`GET /api/inicio/pendientes`) muestran a cada cuenta
 solo lo que puede resolver: cancelaciones de venta por aprobar, pedidos anticipados por confirmar, traspasos con
-diferencia, propuestas de abastecimiento en borrador y cortes de ayer y hoy con
-diferencia; no crean estados nuevos. El tablero (`GET /api/tablero`, permiso
+diferencia, propuestas de abastecimiento en borrador, cortes de ayer y hoy con
+diferencia y, al superadministrador, errores del servidor de las últimas 24 horas; no crean estados nuevos. El tablero (`GET /api/tablero`, permiso
 `tablero:read`, solo `ADMIN_GENERAL`) es de solo lectura y usa los periodos hoy
 (por defecto), 7 días, mes en curso y año en curso, en `BUSINESS_TIMEZONE`: venta de
 sucursales en pesos sin ventas canceladas (incluye las sin internet ya subidas),

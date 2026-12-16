@@ -156,6 +156,7 @@ const rules: PermissionRule[] = [
   { method: 'PUT', path: /^\/api\/pos\/ticket$/, permission: 'pos:manage' },
   { method: 'GET', path: /^\/api\/pos\/cortes$/, permission: 'pos:manage' },
   { method: 'GET', path: /^\/api\/pos\/en-vivo(\/\d+)?$/, permission: 'vista-remota:read' },
+  { method: 'GET', path: /^\/api\/errores-servidor$/, permission: 'errores-servidor:read' },
   { method: 'GET', path: /^\/api\/pos\/cancelaciones-remotas$/, permission: 'pos:cancelaciones-remotas' },
   { method: 'POST', path: /^\/api\/pos\/cancelaciones-remotas\/\d+\/(aprobacion|rechazo)$/, permission: 'pos:cancelaciones-remotas' },
   { method: 'GET', path: /^\/api\/pedidos-anticipados(?:\/pendientes|\/configuracion)?$/, permission: 'pedidos-anticipados:read' },

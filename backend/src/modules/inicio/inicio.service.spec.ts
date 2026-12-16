@@ -11,12 +11,13 @@ const BORRADOR = EstadoPropuestaAbastecimiento.BORRADOR;
 const CONFIRMADA = EstadoPropuestaAbastecimiento.CONFIRMADA;
 
 function harness(datos: {
-  pedidos?: number; traspasos?: number; cortesPorDia?: Record<string, number>;
+  pedidos?: number; traspasos?: number; errores?: number; cortesPorDia?: Record<string, number>;
   propuestas?: { sucursalId: number; fecha: string; version: number; estado: EstadoPropuestaAbastecimiento }[];
 } = {}) {
   const prisma = {
     pedidoAnticipado: { count: vi.fn(async () => datos.pedidos ?? 0) },
     traspasoSucursal: { count: vi.fn(async () => datos.traspasos ?? 0) },
+    errorServidor: { count: vi.fn(async () => datos.errores ?? 0) },
     propuestaAbastecimiento: {
       findMany: vi.fn(async () => (datos.propuestas ?? [])
         .map((p) => ({ ...p, fecha: new Date(`${p.fecha}T00:00:00.000Z`) }))
@@ -79,5 +80,15 @@ describe('pendientes del inicio', () => {
       { gte: new Date('2026-11-29T06:00:00.000Z'), lt: new Date('2026-11-30T06:00:00.000Z') },
       { gte: new Date('2026-11-30T06:00:00.000Z'), lt: new Date('2026-12-01T06:00:00.000Z') },
     ]);
+  });
+
+  it('el superadministrador ve los errores del servidor de las últimas 24 horas', async () => {
+    const { prisma, service } = harness({ errores: 2 });
+    await expect(service.pendientes(usuario(['auth:session', 'errores-servidor:read']), AHORA)).resolves.toMatchObject({
+      pendientes: [{ tipo: 'ERRORES_SERVIDOR', cantidad: 2 }],
+    });
+    expect(prisma.errorServidor.count).toHaveBeenCalledWith({ where: { createdAt: { gte: new Date('2026-11-29T21:00:00.000Z') } } });
+    await service.pendientes(usuario(TODOS), AHORA);
+    expect(prisma.errorServidor.count).toHaveBeenCalledTimes(1);
   });
 });

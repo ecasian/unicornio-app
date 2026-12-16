@@ -37,6 +37,7 @@ const VERIFICADORES = [
   ['reporte_ventas_test', 'verify-reporte-ventas-db.mjs'],
   ['tablero_indicadores_test', 'verify-tablero-db.mjs'],
   ['vista_remota_test', 'verify-vista-remota-db.mjs'],
+  ['errores_servidor_test', 'verify-errores-servidor-db.mjs'],
 ];
 const PLANTILLA = 'ci_verificadores_plantilla';
 

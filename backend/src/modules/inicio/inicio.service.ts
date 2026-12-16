@@ -7,7 +7,7 @@ import { insumosBajoMinimo } from '../insumos/insumos.service.js';
 import type { AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate, type BusinessDateWindow } from '../produccion/business-date.js';
 
-export type TipoPendiente = 'CANCELACIONES_POR_APROBAR' | 'PEDIDOS_POR_CONFIRMAR' | 'TRASPASOS_CON_DIFERENCIA' | 'PROPUESTAS_EN_BORRADOR' | 'CORTES_CON_DIFERENCIA' | 'INSUMOS_BAJO_MINIMO' | 'REQUISICIONES_ABIERTAS' | 'SUCURSALES_EN_MINIMO';
+export type TipoPendiente = 'CANCELACIONES_POR_APROBAR' | 'PEDIDOS_POR_CONFIRMAR' | 'TRASPASOS_CON_DIFERENCIA' | 'PROPUESTAS_EN_BORRADOR' | 'CORTES_CON_DIFERENCIA' | 'INSUMOS_BAJO_MINIMO' | 'REQUISICIONES_ABIERTAS' | 'SUCURSALES_EN_MINIMO' | 'ERRORES_SERVIDOR';
 export type Pendiente = { tipo: TipoPendiente; cantidad: number; fecha?: string };
 
 /** Permiso que permite actuar sobre cada pendiente: solo se cuenta lo que la cuenta puede resolver. */
@@ -20,6 +20,7 @@ export const PERMISO_PENDIENTE: Record<TipoPendiente, string> = {
   INSUMOS_BAJO_MINIMO: 'insumos:manage',
   REQUISICIONES_ABIERTAS: 'traspasos:manage',
   SUCURSALES_EN_MINIMO: 'traspasos:manage',
+  ERRORES_SERVIDOR: 'errores-servidor:read',
 };
 
 const diaUtc = (fecha: string) => new Date(`${fecha}T00:00:00.000Z`);
@@ -61,6 +62,11 @@ export class InicioService {
     if (puede('INSUMOS_BAJO_MINIMO')) agregar({ tipo: 'INSUMOS_BAJO_MINIMO', cantidad: (await insumosBajoMinimo(this.prisma)).length });
     if (puede('CORTES_CON_DIFERENCIA')) {
       for (const dia of [ayer, hoy]) agregar({ tipo: 'CORTES_CON_DIFERENCIA', cantidad: await this.cortesConDiferencia(dia), fecha: dia.fecha });
+    }
+    if (puede('ERRORES_SERVIDOR')) {
+      // Errores internos del servidor de las últimas 24 horas (solo el superadministrador).
+      const desde = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      agregar({ tipo: 'ERRORES_SERVIDOR', cantidad: await this.prisma.errorServidor.count({ where: { createdAt: { gte: desde } } }) });
     }
     return { fecha: hoy.fecha, timezone: hoy.timezone, pendientes };
   }

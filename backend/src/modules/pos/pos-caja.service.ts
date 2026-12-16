@@ -58,7 +58,7 @@ export type ResumenTurno = {
  */
 @Injectable()
 export class PosCajaService {
-  private readonly timezone: string;
+  readonly timezone: string;
 
   constructor(private readonly prisma: PrismaService, private readonly auth: AuthService, config: ConfigService) {
     this.timezone = config.get<string>('BUSINESS_TIMEZONE')?.trim() || DEFAULT_BUSINESS_TIMEZONE;

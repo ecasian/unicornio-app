@@ -36,13 +36,49 @@ export type CategoriaPos = {
 };
 export type CategoriaPosInput = Pick<CategoriaPos, 'nombre' | 'icono' | 'orden'>;
 
+/** Tipos de promoción: lleva N paga M, porcentaje de descuento o precio especial por unidad. */
+export const TIPOS_PROMOCION = ['NXM', 'PORCENTAJE', 'PRECIO_ESPECIAL'] as const;
+export type TipoPromocionPos = (typeof TIPOS_PROMOCION)[number];
+/** Días de la semana: 0 = domingo … 6 = sábado. */
+export const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] as const;
+
+/** Promoción del POS: aplica a los productos y categorías marcados, en los días, fechas y sucursales indicados. */
+export type PromocionPos = {
+  id: number;
+  nombre: string;
+  tipo: TipoPromocionPos;
+  lleva: number | null;
+  paga: number | null;
+  porcentaje: number | null;
+  precio: string | null;
+  dias: number[];
+  desde: string | null;
+  hasta: string | null;
+  activo: boolean;
+  productos: { id: number; nombre: string; activo: boolean }[];
+  categorias: { id: number; nombre: string; activo: boolean }[];
+  /** Vacío = todas las sucursales. */
+  sucursales: { id: number; nombre: string }[];
+};
+export type PromocionPosInput = {
+  nombre: string; tipo: TipoPromocionPos; lleva: number | null; paga: number | null; porcentaje: number | null; precio: string | null;
+  dias: number[]; desde: string | null; hasta: string | null; productoIds: number[]; categoriaIds: number[]; sucursalIds: number[]; activo?: boolean;
+};
+
+/** Texto corto de la regla: «Lleva 2, paga 1», «10 % de descuento», «Precio especial $45.00». */
+export function reglaPromocion(p: Pick<PromocionPos, 'tipo' | 'lleva' | 'paga' | 'porcentaje' | 'precio'>) {
+  if (p.tipo === 'NXM') return `Lleva ${p.lleva}, paga ${p.paga}`;
+  if (p.tipo === 'PORCENTAJE') return `${p.porcentaje} % de descuento`;
+  return `Precio especial ${Number(p.precio ?? 0).toFixed(2)}`;
+}
+
 export type ProductoPos = {
   id: number;
   nombre: string;
   categoriaId: number;
   /** Nombre de la categoría. */
   categoria: string;
-  /** Hielito: entra al 2x1 de hielitos y descuenta la pieza del hielito de su sabor. */
+  /** Hielito: descuenta la pieza del hielito de su sabor. */
   esHielito: boolean;
   requiereSabor: boolean;
   toppingsIncluidos: number;
@@ -131,6 +167,10 @@ export const posApi = {
   categorias: () => request<CategoriaPos[]>('/pos/categorias'),
   crearCategoria: (data: CategoriaPosInput) => request<CategoriaPos>('/pos/categorias', json('POST', data)),
   actualizarCategoria: (id: number, data: Partial<CategoriaPosInput & { activo: boolean }>) => request<CategoriaPos>(`/pos/categorias/${id}`, json('PATCH', data)),
+  promociones: () => request<PromocionPos[]>('/pos/promociones'),
+  crearPromocion: (data: PromocionPosInput) => request<PromocionPos>('/pos/promociones', json('POST', data)),
+  actualizarPromocion: (id: number, data: PromocionPosInput) => request<PromocionPos>(`/pos/promociones/${id}`, json('PUT', data)),
+  activarPromocion: (id: number, activo: boolean) => request<PromocionPos>(`/pos/promociones/${id}`, json('PATCH', { activo })),
   productos: () => request<ProductoPos[]>('/pos/productos'),
   crearProducto: (data: ProductoPosInput) => request<ProductoPos>('/pos/productos', json('POST', data)),
   actualizarProducto: (id: number, data: Partial<ProductoPosInput & { activo: boolean }>) => request<ProductoPos>(`/pos/productos/${id}`, json('PATCH', data)),

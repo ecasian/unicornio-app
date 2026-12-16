@@ -45,6 +45,7 @@ const selectTicket = {
   pagos: { select: { metodo: true, monto: true } },
   detalles: { select: { cantidad: true, nombreProducto: true, nombreSabor: true, nombreSabor2: true }, orderBy: { renglon: 'asc' as const } },
   cancelacion: { select: { motivo: true } },
+  descuentosPromocion: { select: { nombrePromocion: true, descuento: true }, orderBy: { promocionId: 'asc' as const } },
 } satisfies Prisma.VentaPosSelect;
 
 type TicketFila = Prisma.VentaPosGetPayload<{ select: typeof selectTicket }>;
@@ -118,6 +119,10 @@ export class ReporteVentasService {
     const porProducto = await this.prisma.detalleVentaPos.groupBy({ by: ['productoId'], where: renglonesValidos, _sum: { cantidad: true, importe: true } });
     const porSaborRenglones = await this.prisma.detalleVentaPos.groupBy({ by: ['productoId', 'saborId', 'saborId2'], where: renglonesValidos, _sum: { cantidad: true } });
     const porMetodo = await this.prisma.pagoVentaPos.groupBy({ by: ['metodo'], where: { venta: validas }, _sum: { monto: true } });
+    const porPromocion = await this.prisma.descuentoPromocionVentaPos.groupBy({ by: ['promocionId'], where: { venta: validas }, _sum: { descuento: true, unidades: true }, _count: { _all: true } });
+    const promociones = porPromocion.length
+      ? await this.prisma.promocionPos.findMany({ where: { id: { in: porPromocion.map((p) => p.promocionId) } }, select: { id: true, nombre: true } })
+      : [];
     const porPeriodo = await this.porPeriodo(f, r);
     const cancelaciones = await this.cancelaciones(f, r, TOPE_LISTA);
     const pedidos = await this.pedidos(f, r, TOPE_LISTA);
@@ -156,6 +161,11 @@ export class ReporteVentasService {
         .sort((a, b) => Number(b.importe) - Number(a.importe) || b.unidades - a.unidades || a.nombre.localeCompare(b.nombre, 'es')),
       porSabor: sabores.map((s) => ({ id: s.id, nombre: s.nombre, litros: (litros.get(s.id) ?? CERO).toFixed(3) }))
         .sort((a, b) => Number(b.litros) - Number(a.litros) || a.nombre.localeCompare(b.nombre, 'es')),
+      // Descuentos de promociones por promoción (nombre vigente), de las ventas no canceladas.
+      porPromocion: porPromocion.map((p) => ({
+        id: p.promocionId, nombre: promociones.find((x) => x.id === p.promocionId)?.nombre ?? `Promoción ${p.promocionId}`,
+        tickets: p._count._all, unidades: p._sum.unidades ?? 0, descuento: dinero(p._sum.descuento),
+      })).sort((a, b) => Number(b.descuento) - Number(a.descuento) || a.nombre.localeCompare(b.nombre, 'es')),
       porMetodo: porMetodo.map((m) => ({ metodo: m.metodo, monto: dinero(m._sum.monto) })).sort((a, b) => Number(b.monto) - Number(a.monto)),
       porCajera: porCajera.map((c) => ({ id: c.usuarioId, nombre: nombres.usuario(c.usuarioId), tickets: c._count._all, venta: dinero(c._sum.total) }))
         .sort((a, b) => Number(b.venta) - Number(a.venta) || a.nombre.localeCompare(b.nombre, 'es')),
@@ -247,6 +257,7 @@ export class ReporteVentasService {
       id: v.id, folio: formatoFolio(v.terminalId, v.consecutivo), vendidaAt: v.vendidaAt, sucursal: v.sucursal.nombre, cajera: v.usuario.nombre,
       total: dinero(v.total), descuento: dinero(v.descuento), sinConexion: v.sinConexion, cancelada: Boolean(v.cancelacion),
       pagos: v.pagos.map((p) => ({ metodo: p.metodo, monto: dinero(p.monto) })), productos: textoProductos(v.detalles),
+      promociones: v.descuentosPromocion.map((p) => ({ nombre: p.nombrePromocion, descuento: dinero(p.descuento) })),
     };
   }
 
@@ -288,6 +299,7 @@ export class ReporteVentasService {
         sucursal: { select: { id: true, nombre: true } }, usuario: { select: { nombre: true } },
         detalles: { orderBy: { renglon: 'asc' }, select: { renglon: true, nombreProducto: true, nombreSabor: true, nombreSabor2: true, cantidad: true, precioUnitario: true, importe: true, esRegalo: true } },
         pagos: { select: { metodo: true, monto: true } },
+        descuentosPromocion: { select: { nombrePromocion: true, unidades: true, descuento: true }, orderBy: { promocionId: 'asc' } },
         cancelacion: { select: { motivo: true, createdAt: true, solicitadaPor: { select: { nombre: true } }, autorizadaPor: { select: { nombre: true } } } },
       },
     });
@@ -298,6 +310,7 @@ export class ReporteVentasService {
       efectivoRecibido: v.efectivoRecibido ? dinero(v.efectivoRecibido) : null, cambio: dinero(v.cambio), sinConexion: v.sinConexion, diferencias: v.diferencias,
       renglones: v.detalles.map((d) => ({ renglon: d.renglon, producto: d.nombreProducto, sabor: d.nombreSabor, sabor2: d.nombreSabor2, cantidad: d.cantidad, precioUnitario: dinero(d.precioUnitario), importe: dinero(d.importe), esRegalo: d.esRegalo })),
       pagos: v.pagos.map((p) => ({ metodo: p.metodo, monto: dinero(p.monto) })),
+      promociones: v.descuentosPromocion.map((p) => ({ nombre: p.nombrePromocion, unidades: p.unidades, descuento: dinero(p.descuento) })),
       cancelacion: v.cancelacion ? { motivo: v.cancelacion.motivo, canceladaAt: v.cancelacion.createdAt, solicito: v.cancelacion.solicitadaPor.nombre, autorizo: v.cancelacion.autorizadaPor.nombre } : null,
     };
   }

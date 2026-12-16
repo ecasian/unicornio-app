@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsUUID, ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
-import { IconoCategoriaPos } from '@prisma/client';
+import { IconoCategoriaPos, TipoPromocionPos } from '@prisma/client';
 
 const PRECIO = /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/;
 const PRECIO_MENSAJE = 'El precio debe ser un número no negativo con hasta dos decimales';
@@ -33,6 +33,57 @@ export class ActualizarCategoriaDto {
 
   @ApiPropertyOptional() @IsOptional() @IsBoolean()
   activo?: boolean;
+}
+
+const FECHA = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const TIPOS_PROMOCION = Object.values(TipoPromocionPos);
+
+/** Alta o edición completa de una promoción del POS. */
+export class GuardarPromocionDto {
+  @ApiProperty({ example: '2x1 en hielitos' }) @IsString() @Matches(/^(?=.*\S)[^<>]{1,60}$/, { message: 'El nombre lleva de 1 a 60 caracteres' })
+  nombre!: string;
+
+  @ApiProperty({ enum: TIPOS_PROMOCION }) @IsIn(TIPOS_PROMOCION)
+  tipo!: TipoPromocionPos;
+
+  @ApiPropertyOptional({ description: 'Lleva N (2 a 10)' }) @IsOptional() @IsInt() @Min(2) @Max(10)
+  lleva?: number | null;
+
+  @ApiPropertyOptional({ description: 'Paga M (menos de las que lleva)' }) @IsOptional() @IsInt() @Min(1) @Max(9)
+  paga?: number | null;
+
+  @ApiPropertyOptional({ description: 'Porcentaje de descuento (1 a 100)' }) @IsOptional() @IsInt() @Min(1) @Max(100)
+  porcentaje?: number | null;
+
+  @ApiPropertyOptional({ example: '35.00', description: 'Precio especial por unidad' }) @IsOptional() @IsString() @Matches(PRECIO, { message: PRECIO_MENSAJE })
+  precio?: string | null;
+
+  @ApiProperty({ example: [0, 1, 2, 3, 4, 5, 6], description: 'Días de la semana: 0 = domingo … 6 = sábado' })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(7) @IsInt({ each: true }) @Min(0, { each: true }) @Max(6, { each: true })
+  dias!: number[];
+
+  @ApiPropertyOptional({ example: '2026-12-01', nullable: true }) @IsOptional() @IsString() @Matches(FECHA, { message: 'Fecha inválida' })
+  desde?: string | null;
+
+  @ApiPropertyOptional({ example: '2026-12-31', nullable: true }) @IsOptional() @IsString() @Matches(FECHA, { message: 'Fecha inválida' })
+  hasta?: string | null;
+
+  @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayMaxSize(200) @IsInt({ each: true }) @Min(1, { each: true })
+  productoIds?: number[];
+
+  @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayMaxSize(50) @IsInt({ each: true }) @Min(1, { each: true })
+  categoriaIds?: number[];
+
+  @ApiPropertyOptional({ type: [Number], description: 'Sucursales donde aplica; vacío = todas' }) @IsOptional() @IsArray() @ArrayMaxSize(50) @IsInt({ each: true }) @Min(1, { each: true })
+  sucursalIds?: number[];
+
+  @ApiPropertyOptional({ default: true }) @IsOptional() @IsBoolean()
+  activo?: boolean;
+}
+
+export class ActivarPromocionDto {
+  @ApiProperty() @IsBoolean()
+  activo!: boolean;
 }
 
 export class CrearTerminalDto {
@@ -198,6 +249,18 @@ export class RenglonVentaDto {
   esRegalo!: boolean;
 }
 
+/** Lo que una promoción del catálogo descontó en el ticket (la tablet lo calcula; el servidor lo compara). */
+export class PromocionVentaDto {
+  @ApiProperty() @IsInt() @Min(1)
+  promocionId!: number;
+
+  @ApiProperty() @IsInt() @Min(1) @Max(99999)
+  unidades!: number;
+
+  @ApiProperty({ example: '15.00' }) @IsString() @Matches(MONTO)
+  descuento!: string;
+}
+
 export class PagoVentaDto {
   @ApiProperty({ enum: METODOS }) @IsIn(METODOS)
   metodo!: (typeof METODOS)[number];
@@ -228,8 +291,12 @@ export class RegistrarVentaDto {
   @ApiProperty({ type: [PagoVentaDto] }) @IsArray() @ArrayMaxSize(4) @ValidateNested({ each: true }) @Type(() => PagoVentaDto)
   pagos!: PagoVentaDto[];
 
-  @ApiPropertyOptional({ example: '15.00', description: 'Promoción 2x1 en hielitos: lo descontado del ticket (0 si no aplica)' }) @IsOptional() @IsString() @Matches(MONTO)
+  @ApiPropertyOptional({ example: '15.00', description: 'Descuento de promociones del ticket (0 si no aplica); suma del desglose' }) @IsOptional() @IsString() @Matches(MONTO)
   descuento?: string;
+
+  @ApiPropertyOptional({ type: [PromocionVentaDto], description: 'Desglose del descuento por promoción' })
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PromocionVentaDto)
+  promociones?: PromocionVentaDto[];
 }
 
 export class ConfigurarImpresoraDto {
@@ -452,6 +519,9 @@ export class VentaDiferidaDto {
 
   @IsOptional() @IsString() @Matches(MONTO)
   descuento?: string;
+
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PromocionVentaDto)
+  promociones?: PromocionVentaDto[];
 }
 
 export class CorteZDiferidoDto {

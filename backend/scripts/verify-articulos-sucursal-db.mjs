@@ -106,7 +106,7 @@ try {
   let consecutivo = 0;
   const vender = (renglones, total) => ventas.registrar(terminal, ana, {
     uuid: randomUUID(), consecutivo: ++consecutivo, vendidaAt: new Date().toISOString(), versionCatalogo: cat.version,
-    renglones, pagos: [{ metodo: 'EFECTIVO', monto: total }], ...(renglones.some((r) => r.productoId === hielito.id && r.cantidad >= 2) ? { descuento: '18.00' } : {}),
+    renglones, pagos: [{ metodo: 'EFECTIVO', monto: total }], ...(renglones.some((r) => r.productoId === hielito.id && r.cantidad >= 2) ? { descuento: '18.00', promociones: [{ promocionId: 1, unidades: 2, descuento: '18.00' }] } : {}),
   });
 
   // Turno 1: el conteo de cierre arranca el libro con los artículos.

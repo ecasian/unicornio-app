@@ -112,7 +112,7 @@ function Detalle({ sucursalId, onVolver }: { sucursalId: number; onVolver: () =>
           <ul>
             {t.renglones.map((r, i) => <li key={i} className="flex justify-between gap-3"><span>{r.cantidad} × {r.producto}{r.sabor ? ` · ${r.sabor}${r.sabor2 ? ` / ${r.sabor2}` : ''}` : ''}{r.esRegalo ? ' (regalo)' : ''}</span><span className="tabular-nums">{pesos(r.importe)}</span></li>)}
           </ul>
-          {Number(t.descuento) > 0 && <p className="text-slate-600">Promoción 2x1 hielitos −{pesos(t.descuento)}</p>}
+          {Number(t.descuento) > 0 && <p className="text-slate-600">Promociones −{pesos(t.descuento)}</p>}
           <p className="text-slate-600">{t.pagos.map((p) => `${NOMBRE_METODO[p.metodo]} ${pesos(p.monto)}`).join(' + ')}</p>
           {t.cancelada && <p className="font-semibold text-red-900">Cancelada: {t.motivoCancelacion}</p>}
         </article>)}

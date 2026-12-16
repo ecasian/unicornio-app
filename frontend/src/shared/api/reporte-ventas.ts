@@ -22,6 +22,7 @@ export type ReporteVentas = {
   porProducto: { id: number; nombre: string; unidades: number; importe: string }[];
   porSabor: { id: number; nombre: string; litros: string }[];
   porMetodo: { metodo: MetodoPago; monto: string }[];
+  porPromocion: { id: number; nombre: string; tickets: number; unidades: number; descuento: string }[];
   porCajera: { id: number; nombre: string; tickets: number; venta: string }[];
   cancelaciones: {
     tickets: number; truncado: boolean;
@@ -37,6 +38,7 @@ export type ReporteVentas = {
 export type TicketResumen = {
   id: number; folio: string; vendidaAt: string; sucursal: string; cajera: string; total: string; descuento: string;
   sinConexion: boolean; cancelada: boolean; pagos: { metodo: MetodoPago; monto: string }[]; productos: string;
+  promociones: { nombre: string; descuento: string }[];
 };
 export type PaginaTickets = { total: number; pagina: number; paginas: number; porPagina: number; tickets: TicketResumen[] };
 export type TicketDetalle = {
@@ -44,6 +46,7 @@ export type TicketDetalle = {
   subtotal: string; descuento: string; total: string; efectivoRecibido: string | null; cambio: string; sinConexion: boolean;
   renglones: { renglon: number; producto: string; sabor: string | null; sabor2: string | null; cantidad: number; precioUnitario: string; importe: string; esRegalo: boolean }[];
   pagos: { metodo: MetodoPago; monto: string }[];
+  promociones: { nombre: string; unidades: number; descuento: string }[];
   cancelacion: { motivo: string; canceladaAt: string; solicito: string; autorizo: string } | null;
 };
 

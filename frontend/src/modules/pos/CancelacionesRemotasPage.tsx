@@ -19,7 +19,7 @@ function Venta({ solicitud }: { solicitud: SolicitudCancelacion }) {
         <span className="tabular-nums">{pesos(r.importe)}</span>
       </li>)}
     </ul>
-    {Number(venta.descuento) > 0 && <p className="flex justify-between"><span>Promoción 2x1 hielitos</span><span className="tabular-nums">−{pesos(venta.descuento)}</span></p>}
+    {Number(venta.descuento) > 0 && <p className="flex justify-between"><span>Promociones</span><span className="tabular-nums">−{pesos(venta.descuento)}</span></p>}
     <p className="flex justify-between font-semibold"><span>Total</span><span className="tabular-nums">{pesos(venta.total)}</span></p>
     <p className="text-slate-600">Pagó con {venta.pagos.map((p) => `${METODO[p.metodo] ?? p.metodo} ${pesos(p.monto)}`).join(' + ')}</p>
   </div>;

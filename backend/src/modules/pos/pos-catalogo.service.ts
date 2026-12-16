@@ -8,6 +8,7 @@ import type { ActualizarProductoDto, ConfigurarTicketDto, CrearProductoDto, Prec
 import type { TerminalAutenticada } from './pos-terminales.service.js';
 import { CARGO_CAMBIO_REGALO, REGALO_CADA } from './promocion.js';
 import { categoriaActiva } from './pos-categorias.service.js';
+import { promocionesDeSucursal } from './pos-promociones.service.js';
 import { surtidoInsumos } from '../insumos/insumos-sucursal.ledger.js';
 
 const selectProducto = {
@@ -233,7 +234,7 @@ export class PosCatalogoService {
    */
   async catalogoTerminal(terminal: TerminalAutenticada) {
     const { sucursal } = terminal;
-    const [productos, objetivos, datos, config, horarios, insumos, categorias] = await Promise.all([
+    const [productos, objetivos, datos, config, horarios, insumos, categorias, promociones] = await Promise.all([
       this.prisma.productoPos.findMany({
         where: { activo: true, ventaMostrador: true, categoria: { activo: true } },
         select: {
@@ -255,6 +256,7 @@ export class PosCatalogoService {
       this.prisma.horarioTurnoSucursal.findMany({ where: { sucursalId: sucursal.id }, select: { turno: true, inicioMinutos: true, finMinutos: true }, orderBy: { inicioMinutos: 'asc' } }),
       surtidoInsumos(this.prisma, sucursal.id),
       this.prisma.categoriaPos.findMany({ where: { activo: true }, select: { id: true, nombre: true, icono: true }, orderBy: [{ orden: 'asc' }, { id: 'asc' }] }),
+      promocionesDeSucursal(this.prisma, sucursal.id),
     ]);
     const contenido = {
       sucursal,
@@ -263,8 +265,14 @@ export class PosCatalogoService {
         mensaje: config?.mensaje ?? '¡Gracias por tu compra!',
       },
       impresora: datos.impresoraHost ? { host: datos.impresoraHost, puerto: datos.impresoraPuerto } : null,
-      // El 2x1 aplica a los productos con esHielito.
+      // Regalo de trigo (va aparte de las promociones del catálogo).
       promocion: { regaloCada: REGALO_CADA, cargoCambio: CARGO_CAMBIO_REGALO },
+      // Promociones activas de la sucursal; la tablet revisa el día y las fechas con su hora y las aplica como el servidor.
+      promociones: promociones.map((p) => ({
+        id: p.id, nombre: p.nombre, tipo: p.tipo, lleva: p.lleva, paga: p.paga, porcentaje: p.porcentaje,
+        precio: p.precioCentavos === null ? null : (p.precioCentavos / 100).toFixed(2), dias: p.dias, desde: p.desde, hasta: p.hasta,
+        productoIds: p.productoIds, categoriaIds: p.categoriaIds,
+      })),
       // Pestañas de la tablet, en orden: solo las categorías activas que tienen productos de mostrador.
       categorias: categorias.filter((categoria) => productos.some((producto) => producto.categoriaId === categoria.id)),
       // Horario de turnos de la sucursal (fase 6): el corte se habilita a la hora de fin del turno.

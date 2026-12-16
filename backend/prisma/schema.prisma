@@ -280,6 +280,7 @@ enum EstadoConcentradoSucursal {
 
 model Sucursal {
   id                       Int                            @id @default(autoincrement())
+  promocionesPos           PromocionPosSucursal[]
   solicitudesCancelacion   SolicitudCancelacionVentaPos[]
   requisiciones            RequisicionSucursal[]
   movimientosInsumos       MovimientoInsumoSucursal[]
@@ -831,22 +832,109 @@ enum IconoCategoriaPos {
 /// Categoría del POS: agrupa los productos en pestañas de la tablet. La crea y ordena el administrador; no se
 /// borra, se desactiva (solo sin productos activos). Ningún comportamiento depende de la categoría.
 model CategoriaPos {
-  id        Int               @id @default(autoincrement())
-  nombre    String            @unique @db.VarChar(40)
-  icono     IconoCategoriaPos
-  orden     Int               @default(0)
-  activo    Boolean           @default(true)
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
-  productos ProductoPos[]
+  id          Int                     @id @default(autoincrement())
+  nombre      String                  @unique @db.VarChar(40)
+  icono       IconoCategoriaPos
+  orden       Int                     @default(0)
+  activo      Boolean                 @default(true)
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+  productos   ProductoPos[]
+  promociones PromocionPosCategoria[]
 
   @@index([activo, orden])
+}
+
+/// Tipo de promoción del POS: lleva N y paga M (los más baratos salen gratis), porcentaje de descuento por unidad o
+/// precio especial por unidad.
+enum TipoPromocionPos {
+  NXM
+  PORCENTAJE
+  PRECIO_ESPECIAL
+}
+
+/// Promoción del POS (autorizado por el desarrollador). Aplica a productos y categorías, en los días de la semana
+/// marcados, entre fechas opcionales y en las sucursales marcadas (ninguna = todas). Cada unidad lleva a lo más una
+/// promoción: la que menos descuenta. No se borra: se desactiva. El regalo de trigo va aparte.
+model PromocionPos {
+  id         Int                          @id @default(autoincrement())
+  nombre     String                       @unique @db.VarChar(60)
+  tipo       TipoPromocionPos
+  /// NXM: unidades que lleva (2 a 10).
+  lleva      Int?
+  /// NXM: unidades que paga (1 a lleva − 1).
+  paga       Int?
+  /// PORCENTAJE: 1 a 100.
+  porcentaje Int?
+  /// PRECIO_ESPECIAL: precio por unidad.
+  precio     Decimal?                     @db.Decimal(10, 2)
+  /// Días de la semana en que aplica: 0 = domingo … 6 = sábado (al menos uno).
+  dias       Int[]
+  /// Fechas locales en que aplica (incluidas); nulas = sin límite.
+  desde      DateTime?                    @db.Date
+  hasta      DateTime?                    @db.Date
+  activo     Boolean                      @default(true)
+  createdAt  DateTime                     @default(now())
+  updatedAt  DateTime                     @updatedAt
+  productos  PromocionPosProducto[]
+  categorias PromocionPosCategoria[]
+  sucursales PromocionPosSucursal[]
+  descuentos DescuentoPromocionVentaPos[]
+
+  @@index([activo])
+}
+
+model PromocionPosProducto {
+  promocionId Int
+  productoId  Int
+  promocion   PromocionPos @relation(fields: [promocionId], references: [id], onDelete: Cascade)
+  producto    ProductoPos  @relation(fields: [productoId], references: [id], onDelete: Restrict)
+
+  @@id([promocionId, productoId])
+  @@index([productoId])
+}
+
+model PromocionPosCategoria {
+  promocionId Int
+  categoriaId Int
+  promocion   PromocionPos @relation(fields: [promocionId], references: [id], onDelete: Cascade)
+  categoria   CategoriaPos @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
+
+  @@id([promocionId, categoriaId])
+  @@index([categoriaId])
+}
+
+model PromocionPosSucursal {
+  promocionId Int
+  sucursalId  Int
+  promocion   PromocionPos @relation(fields: [promocionId], references: [id], onDelete: Cascade)
+  sucursal    Sucursal     @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+
+  @@id([promocionId, sucursalId])
+  @@index([sucursalId])
+}
+
+/// Lo que cada promoción descontó en una venta, con el nombre congelado. No se modifica (trigger).
+model DescuentoPromocionVentaPos {
+  id              Int          @id @default(autoincrement())
+  ventaId         Int
+  promocionId     Int
+  nombrePromocion String       @db.VarChar(60)
+  /// Unidades del ticket a las que se aplicó la promoción.
+  unidades        Int
+  descuento       Decimal      @db.Decimal(10, 2)
+  venta           VentaPos     @relation(fields: [ventaId], references: [id], onDelete: Restrict)
+  promocion       PromocionPos @relation(fields: [promocionId], references: [id], onDelete: Restrict)
+
+  @@unique([ventaId, promocionId])
+  @@index([promocionId])
 }
 
 /// Producto vendible en mostrador. El precio base aplica a todas las sucursales
 /// salvo que exista un PrecioProductoPosSucursal. No se elimina: se desactiva.
 model ProductoPos {
   id                   Int                         @id @default(autoincrement())
+  promociones          PromocionPosProducto[]
   recetaInsumos        RecetaInsumoProducto[]
   nombre               String                      @unique
   categoriaId          Int
@@ -919,6 +1007,7 @@ enum MetodoPagoPos {
 /// Es inmutable: las cancelaciones llegan en la fase de caja.
 model VentaPos {
   id                     Int                            @id @default(autoincrement())
+  descuentosPromocion    DescuentoPromocionVentaPos[]
   solicitudesCancelacion SolicitudCancelacionVentaPos[]
   movimientosInsumos     MovimientoInsumoSucursal[]
   uuid                   String                         @unique @db.Uuid
@@ -928,7 +1017,7 @@ model VentaPos {
   consecutivo            Int
   vendidaAt              DateTime
   total                  Decimal                        @db.Decimal(10, 2)
-  /// Promoción 2x1 en hielitos: lo descontado; total = suma de importes − descuento.
+  /// Descuento de promociones (desglose en DescuentoPromocionVentaPos); total = suma de importes − descuento.
   descuento              Decimal                        @default(0) @db.Decimal(10, 2)
   efectivoRecibido       Decimal?                       @db.Decimal(10, 2)
   cambio                 Decimal                        @default(0) @db.Decimal(10, 2)

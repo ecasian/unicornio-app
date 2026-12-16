@@ -8,6 +8,8 @@ import { withCsrfMock } from '../../test-utils';
 import { CortesPosPage } from './CortesPosPage';
 import { ProductosPosPage } from './ProductosPosPage';
 import { CategoriasPosPage } from './CategoriasPosPage';
+import { PromocionesPosPage } from './PromocionesPosPage';
+import { errorPromocion } from './promociones';
 import { TerminalesPosPage } from './TerminalesPosPage';
 
 let container: HTMLDivElement;
@@ -51,9 +53,14 @@ const categorias = [
 ];
 const vaso = {
   id: 4, nombre: 'Vaso chico 290 ml', categoriaId: 1, categoria: 'Vasos', esHielito: false, requiereSabor: true, toppingsIncluidos: 2, precioBase: '41.00', orden: 1, activo: true,
-  cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: '0.290',
+  cuentaParaRegalo: false, regaloPredeterminado: false, canjeableComoRegalo: false, litrosYogurt: '0.290', ventaMostrador: true,
   preciosSucursal: [{ sucursalId: 2, sucursal: 'San Fernando', precio: '52.00' }],
   receta: [{ insumoId: 7, insumo: 'Vaso chico', insumoActivo: true, piezas: 1 }],
+};
+
+const dosPorUno = {
+  id: 1, nombre: '2x1 en hielitos', tipo: 'NXM', lleva: 2, paga: 1, porcentaje: null, precio: null, dias: [0, 1, 2, 3, 4, 5, 6], desde: null, hasta: null, activo: true,
+  productos: [], categorias: [{ id: 4, nombre: 'Hielitos', activo: true }], sucursales: [],
 };
 
 beforeEach(() => {
@@ -77,6 +84,9 @@ beforeEach(() => {
     if (url.endsWith('/pos/categorias') && method === 'POST') return json({ ...categorias[3], id: 9, ...JSON.parse(String(init?.body)), activo: true }, 201);
     if (url.endsWith('/pos/categorias')) return json(categorias);
     if (url.endsWith('/pos/categorias/8')) return json({ ...categorias[3], activo: true });
+    if (url.endsWith('/pos/promociones') && method === 'POST') return json({ ...dosPorUno, id: 2, ...JSON.parse(String(init?.body)) }, 201);
+    if (url.endsWith('/pos/promociones')) return json([dosPorUno]);
+    if (url.endsWith('/pos/promociones/1')) return json({ ...dosPorUno, activo: false });
     if (url.endsWith('/pos/productos') && method === 'POST') return json({ ...vaso, id: 5 }, 201);
     if (url.endsWith('/pos/productos')) return json(productos);
     if (url.endsWith('/pos/productos/4/precios-sucursal')) return json(vaso);
@@ -232,6 +242,41 @@ describe('Categorías de la caja', () => {
     await act(async () => { type(field('Nombre de la categoría'), '  Postres '); type(field('Ícono'), 'POSTRE'); type(field('Orden de la categoría'), '65'); });
     await act(async () => button('Guardar categoría').click()); await flush();
     expect(body('POST', '/pos/categorias')).toEqual({ nombre: 'Postres', icono: 'POSTRE', orden: 65 });
+  });
+});
+
+describe('Promociones de la caja', () => {
+  it('lista, desactiva y crea una promoción por porcentaje para ciertos días y una sucursal', async () => {
+    await render(<PromocionesPosPage />);
+    expect(container.textContent).toContain('2x1 en hielitos');
+    expect(container.textContent).toContain('Lleva 2, paga 1 · todos los días · todas las sucursales');
+    expect(container.textContent).toContain('Hielitos (categoría)');
+    await act(async () => button('Desactivar').click()); await flush();
+    expect(body('PATCH', '/pos/promociones/1')).toEqual({ activo: false });
+
+    await act(async () => button('Agregar promoción').click()); await flush(); await flush();
+    const guardar = button('Guardar promoción');
+    await act(async () => { type(field('Nombre de la promoción'), ' Martes de vasos '); type(field('Tipo de promoción'), 'PORCENTAJE'); });
+    await act(async () => { type(field('Porcentaje'), '15'); });
+    for (const dia of ['Dom', 'Lun', 'Mié', 'Jue', 'Vie', 'Sáb']) await act(async () => field<HTMLInputElement>(dia).click());
+    expect(guardar.disabled).toBe(true);
+    expect(container.textContent).toContain('Marca al menos un producto o una categoría.');
+    const casilla = (texto: string) => [...container.querySelectorAll('label')].find((l) => l.textContent === texto)!.querySelector('input') as HTMLInputElement;
+    expect(() => casilla('Bebidas')).toThrow();
+    await act(async () => { casilla('Vaso chico 290 ml').click(); casilla('San Fernando').click(); });
+    await act(async () => guardar.click()); await flush();
+    expect(body('POST', '/pos/promociones')).toEqual({
+      nombre: 'Martes de vasos', tipo: 'PORCENTAJE', lleva: null, paga: null, porcentaje: 15, precio: null, dias: [2], desde: null, hasta: null,
+      productoIds: [4], categoriaIds: [], sucursalIds: [2],
+    });
+  });
+
+  it('revisa las reglas de cada tipo antes de enviar', () => {
+    const base = { nombre: 'X', tipo: 'NXM' as const, lleva: 3, paga: 2, porcentaje: null, precio: null, dias: [1], desde: null, hasta: null, productoIds: [1], categoriaIds: [], sucursalIds: [] };
+    expect(errorPromocion(base)).toBeNull();
+    expect(errorPromocion({ ...base, paga: 3 })).toMatch(/menor/);
+    expect(errorPromocion({ ...base, tipo: 'PRECIO_ESPECIAL', precio: 'abc' })).toMatch(/precio/);
+    expect(errorPromocion({ ...base, desde: '2026-12-10', hasta: '2026-12-01' })).toMatch(/posterior/);
   });
 });
 

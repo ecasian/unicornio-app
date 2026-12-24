@@ -10,7 +10,8 @@ import { PrismaClient } from '@prisma/client';
 
 /**
  * Base que exige cada verificador y su script. Fuera de la lista: verify-auth-rbac-db (necesita el administrador DEMO
- * que crea el comando interactivo auth:reset-demo-admin) y los verificadores del MVP sin base aislada fija.
+ * que crea el comando interactivo auth:reset-demo-admin) y los verificadores de sucursales y de YogurtBase sin base
+ * aislada fija.
  */
 const VERIFICADORES = [
   ['superadmin_test', 'verify-superadmin-db.mjs'],
@@ -19,6 +20,12 @@ const VERIFICADORES = [
   ['abastecimiento_insumos_test', 'verify-abastecimiento-insumos-db.mjs'],
   ['traspasos_produccion_test', 'verify-traspasos-db.mjs'],
   ['que_producir_test', 'verify-que-producir-db.mjs'],
+  ['catalogo_test', 'verify-catalogo-db.mjs'],
+  ['stock_objetivo_test', 'verify-stock-db.mjs'],
+  ['existencias_test', 'verify-existencias-db.mjs'],
+  ['correcciones_test', 'verify-correcciones-db.mjs'],
+  ['produccion_test', 'verify-produccion-db.mjs'],
+  ['admin_visitas_test', 'verify-admin-visitas-db.mjs'],
   ['entregas_tiendas_test', 'verify-entregas-tiendas-db.mjs'],
   ['stock_objetivo_oculto_test', 'verify-stock-objetivo-oculto-db.mjs'],
   ['insumos_test', 'verify-insumos-db.mjs'],

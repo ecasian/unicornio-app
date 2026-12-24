@@ -1,28 +1,37 @@
 import { Module, ValidationPipe, type INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../../db/prisma.service.js';
 import { VisitasController } from './visitas.controller.js';
 import { VisitasService } from './visitas.service.js';
 
 const cliente = { id: 1, activo: true };
 const repartidor = { id: 2, activo: true };
-const visits: { id: number; clienteId: number; repartidorId: number; llegadaAt: Date }[] = [];
+type Visit = { id: number; clienteId: number; repartidorId: number; llegadaAt: Date; fechaLocal: Date | null; numeroDelDia: number | null;
+  registrosExistencias: { id: number }[]; entregas: { id: number }[] };
+const visits: Visit[] = [];
 const repository = {
   $queryRaw: async () => [],
+  $executeRaw: async () => 0,
   cliente: { findUnique: async ({ where }: { where: { id: number } }) => where.id === 1 ? cliente : null },
   repartidor: { findUnique: async ({ where }: { where: { id: number } }) => where.id === 2 ? repartidor : null },
-  visitaCliente: { create: async ({ data }: { data: { clienteId: number; repartidorId: number } }) => {
-    const visit = { id: visits.length + 1, ...data, llegadaAt: new Date() };
-    visits.push(visit);
-    return visit;
-  } },
+  visitaCliente: {
+    create: async ({ data }: { data: Pick<Visit, 'clienteId' | 'repartidorId' | 'llegadaAt' | 'fechaLocal' | 'numeroDelDia'> }) => {
+      const visit = { id: visits.length + 1, ...data, registrosExistencias: [], entregas: [] };
+      visits.push(visit);
+      return visit;
+    },
+    findMany: async ({ where }: { where: { clienteId: number; repartidorId: number; llegadaAt: { gte: Date; lt: Date } } }) => visits.filter((visit) =>
+      visit.clienteId === where.clienteId && visit.repartidorId === where.repartidorId && visit.llegadaAt >= where.llegadaAt.gte && visit.llegadaAt < where.llegadaAt.lt),
+  },
   $transaction: async <T>(run: (tx: typeof repository) => Promise<T>) => run(repository),
 };
 
 class VisitasHttpTestModule {}
-Module({ controllers: [VisitasController], providers: [VisitasService, { provide: PrismaService, useValue: repository }] })(VisitasHttpTestModule);
+Module({ controllers: [VisitasController], providers: [VisitasService, { provide: PrismaService, useValue: repository },
+  { provide: ConfigService, useValue: { get: () => 'America/Mexico_City' } }] })(VisitasHttpTestModule);
 
 describe('VisitaCliente HTTP', () => {
   let app: INestApplication;
@@ -39,6 +48,7 @@ describe('VisitaCliente HTTP', () => {
     base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}/api/clientes`;
   });
   afterAll(async () => { await app?.close(); });
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => { cliente.activo = true; repartidor.activo = true; visits.length = 0; });
 
   it('creates an arrival and returns its server timestamp', async () => {
@@ -65,6 +75,52 @@ describe('VisitaCliente HTTP', () => {
     repartidor.activo = false;
     expect((await post(1, { repartidorId: 2 })).status).toBe(400);
     expect(visits).toHaveLength(0);
+  });
+
+  it('retoma la misma visita al repetir la llegada, con o sin número', async () => {
+    const first = await (await post(1, { repartidorId: 2, numeroDelDia: 1 })).json() as { id: number };
+    for (const body of [{ repartidorId: 2, numeroDelDia: 1 }, { repartidorId: 2 }]) {
+      const response = await post(1, body);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ id: first.id, numeroDelDia: 1, retomada: true, estado: 'LLEGADA' });
+    }
+    expect(visits).toHaveLength(1);
+  });
+
+  it('registra la segunda visita solo si la anterior tiene levantamiento', async () => {
+    await post(1, { repartidorId: 2, numeroDelDia: 1 });
+    expect((await post(1, { repartidorId: 2, numeroDelDia: 2 })).status).toBe(409);
+    visits[0]?.registrosExistencias.push({ id: 40 });
+    expect((await post(1, { repartidorId: 2, numeroDelDia: 3 })).status).toBe(409);
+    expect((await post(1, { repartidorId: 2, numeroDelDia: 2 })).status).toBe(201);
+    expect(visits.map((visit) => visit.numeroDelDia)).toEqual([1, 2]);
+    const today = await (await fetch(`${base}/1/visitas/hoy?repartidorId=2`)).json() as { visitas: unknown[] };
+    expect(today.visitas).toMatchObject([
+      { numeroDelDia: 1, estado: 'LEVANTADA', registroVigenteId: 40, entregaVigenteId: null },
+      { numeroDelDia: 2, estado: 'LLEGADA', registroVigenteId: null },
+    ]);
+  });
+
+  it('cambia de día a la medianoche de la zona comercial, no a la de UTC', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 23:59:59 del 24 de diciembre en México; en UTC ya es 25.
+    vi.setSystemTime(new Date('2026-12-25T05:59:59.000Z'));
+    expect((await post(1, { repartidorId: 2, numeroDelDia: 1 })).status).toBe(201);
+    expect(visits[0]?.fechaLocal?.toISOString()).toBe('2026-12-24T00:00:00.000Z');
+    expect((await post(1, { repartidorId: 2, numeroDelDia: 1 })).status).toBe(200);
+    vi.setSystemTime(new Date('2026-12-25T06:00:00.000Z'));
+    visits[0]?.registrosExistencias.push({ id: 41 });
+    const today = await (await fetch(`${base}/1/visitas/hoy?repartidorId=2`)).json();
+    expect(today).toEqual({ fecha: '2026-12-25', timezone: 'America/Mexico_City', visitas: [] });
+    expect((await post(1, { repartidorId: 2, numeroDelDia: 2 })).status).toBe(409);
+    expect((await post(1, { repartidorId: 2, numeroDelDia: 1 })).status).toBe(201);
+    expect(visits.map((visit) => visit.fechaLocal?.toISOString().slice(0, 10))).toEqual(['2026-12-24', '2026-12-25']);
+  });
+
+  it('valida el número y el repartidor consultado', async () => {
+    for (const numeroDelDia of [0, 1.5, '1']) expect((await post(1, { repartidorId: 2, numeroDelDia })).status).toBe(400);
+    expect((await fetch(`${base}/1/visitas/hoy`)).status).toBe(400);
+    expect((await fetch(`${base}/9/visitas/hoy?repartidorId=2`)).status).toBe(404);
   });
 
   it('has no mutation or history endpoint beyond arrival creation', async () => {

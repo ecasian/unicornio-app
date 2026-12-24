@@ -88,9 +88,13 @@ const rules: PermissionRule[] = [
   { method: 'GET', path: /^\/api\/clientes\/\d+\/stock-objetivo$/, permission: 'stock-cliente:read' },
   { method: 'PUT', path: /^\/api\/clientes\/\d+\/stock-objetivo$/, permission: 'stock-cliente:manage' },
   { method: 'GET', path: /^\/api\/clientes\/\d+\/surtido-operativo$/, permission: 'reparto:operate' },
-  { method: 'GET', path: /^\/api\/clientes\/\d+\/(registros-existencias|stock-objetivo|surtido-operativo)(\/.*)?$/, permission: 'reparto:operate' },
+  // Rutas exactas: RepartidorScopeGuard comprueba la propiedad sobre estas mismas formas y una variante (barra final o
+  // dígitos codificados) debe denegarse, no llegar al controlador sin esa comprobación.
+  { method: 'GET', path: /^\/api\/clientes\/\d+\/registros-existencias\/\d+$/, permission: 'reparto:operate' },
+  { method: 'GET', path: /^\/api\/clientes\/\d+\/visitas\/hoy$/, permission: 'reparto:operate' },
   { method: 'GET', path: /^\/api\/clientes\/\d+\/visitas\/\d+\/entrega$/, permission: 'reparto:operate' },
-  { method: 'POST', path: /^\/api\/clientes\/\d+\/(visitas|registros-existencias)(\/.*)?$/, permission: 'reparto:operate' },
+  { method: 'POST', path: /^\/api\/clientes\/\d+\/visitas(\/\d+\/entrega)?$/, permission: 'reparto:operate' },
+  { method: 'POST', path: /^\/api\/clientes\/\d+\/registros-existencias(\/\d+\/correcciones)?$/, permission: 'reparto:operate' },
   { method: 'GET', path: /^\/api\/clientes(\/\d+)?$/, permission: 'clientes:read' },
   { method: 'POST', path: /^\/api\/clientes$/, permission: 'clientes:manage' },
   { method: 'PATCH', path: /^\/api\/clientes\/\d+$/, permission: 'clientes:manage' },
@@ -232,6 +236,12 @@ export class RepartidorScopeGuard implements CanActivate {
       if (Number((request.body as { repartidorId?: number }).repartidorId) !== assignedId) {
         await auditGuardDenial(this.prisma, request, 'AUTH_SCOPE_DENIED', 'repartidor');
         throw new ForbiddenException('El repartidor no corresponde a tu cuenta');
+      }
+    }
+    if (method === 'GET' && /^\/api\/clientes\/\d+\/visitas\/hoy$/.test(path)) {
+      if (Number((request.query as { repartidorId?: string }).repartidorId) !== assignedId) {
+        await auditGuardDenial(this.prisma, request, 'AUTH_SCOPE_DENIED', 'repartidor');
+        throw new ForbiddenException('Solo puedes consultar tus propias visitas');
       }
     }
     const entregaMatch = path.match(/^\/api\/clientes\/(\d+)\/visitas\/(\d+)\/entrega$/);

@@ -26,6 +26,7 @@ const VERIFICADORES = [
   ['correcciones_test', 'verify-correcciones-db.mjs'],
   ['produccion_test', 'verify-produccion-db.mjs'],
   ['admin_visitas_test', 'verify-admin-visitas-db.mjs'],
+  ['visitas_retomables_test', 'verify-visitas-retomables-db.mjs'],
   ['entregas_tiendas_test', 'verify-entregas-tiendas-db.mjs'],
   ['stock_objetivo_oculto_test', 'verify-stock-objetivo-oculto-db.mjs'],
   ['insumos_test', 'verify-insumos-db.mjs'],

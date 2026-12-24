@@ -67,6 +67,17 @@ La vista Repartidor requiere seleccionar un repartidor activo antes de registrar
 la llegada o existencias. Su ID se conserva en visitas, registros y movimientos.
 No eliminar repartidores físicamente.
 
+## Visitas a tiendas externas
+
+Una visita se identifica por tienda, repartidor, día local (`BUSINESS_TIMEZONE`) y número dentro del día
+(`VisitaCliente.fechaLocal` y `numeroDelDia`, con índice único). Repetir una llegada por recarga, reconexión, doble toque o
+respuesta perdida devuelve la visita ya registrada; nunca crea otra. Una segunda visita legítima el mismo día se registra
+pidiendo de forma explícita el número siguiente y solo si la anterior ya tiene levantamiento. Todas se conservan. El
+avance (llegada, levantada, entregada) se deriva del levantamiento y la entrega vigentes; no se guarda. El repartidor
+recupera el avance de hoy con `GET /api/clientes/:id/visitas/hoy` (permiso `reparto:operate`; una cuenta `REPARTIDOR`
+solo consulta sus propias visitas). Al cambiar el día local la visita anterior ya no se retoma. Las visitas anteriores a
+estas columnas las conservan en nulo y se numeran por su hora de llegada, sin modificarlas.
+
 ## Clientes
 
 Cada cliente representa una tienda externa.

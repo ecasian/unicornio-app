@@ -548,11 +548,16 @@ model VisitaCliente {
   clienteId            Int
   repartidorId         Int
   llegadaAt            DateTime              @default(now())
+  /// Día local de la llegada y número de la visita en ese día para la misma tienda y repartidor. Nulos en las visitas
+  /// anteriores a esta columna. Un CHECK en PostgreSQL exige que vayan juntos y que el número empiece en 1.
+  fechaLocal           DateTime?             @db.Date
+  numeroDelDia         Int?
   cliente              Cliente               @relation(fields: [clienteId], references: [id], onDelete: Restrict)
   repartidor           Repartidor            @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
   registrosExistencias RegistroExistencias[]
 
   @@unique([id, clienteId, repartidorId])
+  @@unique([clienteId, repartidorId, fechaLocal, numeroDelDia])
   @@index([clienteId, llegadaAt])
 }
 

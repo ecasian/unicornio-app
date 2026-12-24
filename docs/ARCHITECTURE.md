@@ -575,7 +575,13 @@ sesiones revocables, códigos 401/403 y la matriz por endpoint.
    acepta filas de 1/2 litro. Un objetivo de cero sigue apareciendo.
 3. El repartidor pulsa «Llegué a la tienda». El backend valida cliente y
    repartidor activos y registra `VisitaCliente.llegadaAt`, o devuelve la visita
-   de hoy si ya existía.
+   de hoy si ya existía. La pantalla lleva la selección en la dirección
+   (`?repartidor=&tienda=`) y pide el avance a `GET /clientes/:id/visitas/hoy`:
+   al recargar o volver continúa en el paso pendiente. Sin esa respuesta no
+   ofrece registrar la llegada. No guarda nada en el navegador. Si la respuesta
+   de una escritura se pierde, vuelve a consultar el avance antes de decidir.
+   «Retomar visita» solo cambia la visita que se muestra; «Registrar otra
+   visita» pide confirmación y envía el número siguiente.
 4. El repartidor introduce una cantidad no negativa para **cada** combinación,
    incluidos los ceros.
 5. El backend valida la visita del mismo cliente y repartidor, que su llegada

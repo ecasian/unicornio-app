@@ -90,9 +90,11 @@ Si se detecta un error, «Corregir existencias» crea un nuevo snapshot sin
 alterar el anterior. Se conserva el pedido anterior como `SUSTITUIDO` y se
 recalcula uno `VIGENTE` cuando persisten faltantes. Solo el último snapshot de
 la cadena puede corregirse; los registros anteriores continúan consultables.
-Las selecciones se guardan
-solo en memoria durante el flujo actual y se pierden al recargar la página;
-entonces será necesario seleccionar de nuevo y registrar otra llegada.
+La tienda abierta viaja en la dirección de la página y el avance de la visita
+se consulta al servidor: al recargar, reconectar o volver a la tienda el mismo
+día se retoma la visita en el paso pendiente, sin registrar otra llegada. Una
+segunda visita se registra aparte, con «Registrar otra visita» y su
+confirmación. Las cantidades escritas sin guardar sí se pierden al recargar.
 
 ## Producción D-1
 

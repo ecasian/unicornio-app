@@ -499,6 +499,9 @@ La existencia la registra el repartidor.
 No mezclar ambos conceptos.
 Un `StockObjetivo` no configurado no equivale a cantidad cero: la combinación
 queda fuera del surtido operativo. `StockObjetivo.cantidad = 0` sí es válido.
+Guardar el stock objetivo de una tienda elimina solo las combinaciones operables que se desmarcan. Los objetivos
+de sabores inactivos y los de 1/2 litro de una tienda que no lo maneja se conservan fuera del surtido operativo y
+vuelven a operar, sin recapturarlos, al reactivar el sabor o `Cliente.manejaMedioLitro`.
 Cada registro de existencias es un snapshot completo de las existencias del
 cliente en ese momento. Debe incluir todas las combinaciones operables, con
 cantidades explícitas en cero cuando corresponda. Los registros históricos

@@ -19,7 +19,7 @@ export class StockObjetivoController {
   }
 
   @Put()
-  @ApiOperation({ summary: 'Reemplazar el surtido objetivo completo del cliente' })
+  @ApiOperation({ summary: 'Reemplazar el surtido objetivo operable del cliente' })
   @ApiOkResponse({ type: StockObjetivoResponseDto, isArray: true })
   replace(@Param('clienteId', ParseIntPipe) clienteId: number, @Body() data: ReplaceStockObjetivoDto) {
     return this.stockObjetivo.replace(clienteId, data);

@@ -20,6 +20,7 @@ const VERIFICADORES = [
   ['traspasos_produccion_test', 'verify-traspasos-db.mjs'],
   ['que_producir_test', 'verify-que-producir-db.mjs'],
   ['entregas_tiendas_test', 'verify-entregas-tiendas-db.mjs'],
+  ['stock_objetivo_oculto_test', 'verify-stock-objetivo-oculto-db.mjs'],
   ['insumos_test', 'verify-insumos-db.mjs'],
   ['insumos_sucursal_test', 'verify-insumos-sucursal-db.mjs'],
   ['insumos_traspasos_test', 'verify-insumos-traspasos-db.mjs'],

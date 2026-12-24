@@ -26,7 +26,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 let queryClient: QueryClient;
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-const details = () => stock.map((item) => ({ ...item, clienteId: 1, sabor: sabores[0], presentacion: presentaciones.find((p) => p.id === item.presentacionId), createdAt: '', updatedAt: '' }));
+const details = () => stock.map((item) => ({ ...item, clienteId: 1, sabor: sabores.find((s) => s.id === item.saborId), presentacion: presentaciones.find((p) => p.id === item.presentacionId), createdAt: '', updatedAt: '' }));
 const button = (name: string) => {
   const found = [...container.querySelectorAll('button')].find((node) => node.textContent?.trim() === name);
   if (!found) throw new Error(`No se encontró ${name}`);
@@ -129,6 +129,17 @@ describe('StockObjetivoPage', () => {
     expect(stock).toEqual([{ saborId: 1, presentacionId: 1, cantidad: 4 }]);
     expect(checkbox('1/2 litro').checked).toBe(false);
     expect(amount('1 litro').value).toBe('4');
+  });
+
+  it('no reenvía los objetivos ocultos: el servidor los conserva', async () => {
+    cliente.manejaMedioLitro = false;
+    stock = [{ saborId: 1, presentacionId: 1, cantidad: 4 }, { saborId: 1, presentacionId: 2, cantidad: 6 }, { saborId: 2, presentacionId: 1, cantidad: 9 }];
+    await renderPage();
+    expect(container.textContent).not.toContain('Nuez');
+    await fill('1 litro', '5');
+    await click('Guardar stock objetivo');
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(JSON.parse(put?.[1]?.body as string)).toEqual({ combinaciones: [{ saborId: 1, presentacionId: 1, cantidad: 5 }] });
   });
 
   it('rejects negatives in the form without sending PUT', async () => {

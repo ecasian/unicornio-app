@@ -21,7 +21,7 @@ export class StockObjetivoItemDto {
 }
 
 export class ReplaceStockObjetivoDto {
-  @ApiProperty({ type: [StockObjetivoItemDto], description: 'Surtido objetivo completo; [] deja el cliente sin stock configurado' })
+  @ApiProperty({ type: [StockObjetivoItemDto], description: 'Surtido operable completo; lo operable que se omite se elimina ([] lo elimina todo). Los objetivos de sabores inactivos y de 1/2 litro no permitido se conservan' })
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => StockObjetivoItemDto)

@@ -733,10 +733,32 @@ Solo descuentan las entregas registradas con el conteo inicial de producción he
 (`EntregaVisita.descuentaProduccion`); si la primera versión de una visita no descontó, sus correcciones tampoco.
 Las entregas anteriores a este cambio no se descuentan.
 
+## Reparto a tiendas externas: reglas confirmadas sin implementar
+
+Confirmadas por el usuario el 24 de diciembre de 2026. Son reglas de negocio, no autorización para programar: cada una
+necesita su propio slice. El análisis está en `docs/FASE-0B-VISITAS.md`.
+
+- Carga de mercancía: producción prepara la carga del repartidor y ambos confirman las cantidades. La transferencia
+  establece el inventario bajo responsabilidad del repartidor; las diferencias quedan registradas para conciliación.
+- Devolución de sobrantes: la mercancía sobrante regresa cada día al almacén central al terminar la ruta. Se distinguen el
+  sobrante esperado, la devolución física y la diferencia de inventario. El tratamiento definitivo de la merma está pendiente.
+- Pedidos especiales: son adicionales a la reposición ordinaria y pueden superar temporalmente el stock objetivo (objetivo
+  10, existencia 8, reposición 2, pedido especial 5: total solicitado 7). Una visita posterior no elimina, sustituye ni
+  duplica uno pendiente. Van a fabricación bajo pedido y registrarlos no descuenta inventario físico.
+- Inventario insuficiente: si el repartidor entrega más de lo que tiene registrado, se permite capturar lo ocurrido y se
+  genera una incidencia de conciliación. No se ocultan diferencias ni se modifica la carga inicial para cuadrar.
+- Inventario lineal: cada movimiento físico se contabiliza exactamente una vez. La carga es una transferencia entre
+  inventarios; la entrega, una salida definitiva; la devolución, una transferencia de regreso; una corrección registra solo
+  la diferencia entre versiones.
+
+Hasta autorizar expresamente la transición, las entregas a tiendas siguen descontando del inventario de producción como se
+describe en «Predicción de ventas».
+
 ## Fuera del alcance autorizado
 
 No implementar todavía:
 
+- inventario por repartidor, cargas, devoluciones y pedidos especiales de tiendas externas (reglas confirmadas; falta autorizar su slice)
 - modelo predictivo (autorizado solo como fase futura; ver «Predicción de ventas»)
 - rutas
 - funcionalidad de sucursal no listada en «Sucursales»

@@ -313,6 +313,24 @@ entidades porque su resultado se calcula y no se persiste.
   posterior. Las entregas a tiendas externas todavía no descuentan de
   producción.
 
+### Inventario del repartidor (reglas confirmadas, sin implementar)
+
+No existe todavía en el código ni en la base. Las reglas están en `AGENTS.md` («Reparto a tiendas externas») y el diseño
+propuesto, en `docs/FASE-0B-VISITAS.md`. Restricciones que debe respetar quien lo implemente:
+
+| Hecho físico | Contabilidad | Origen → destino |
+|---|---|---|
+| Carga confirmada por producción y repartidor | Transferencia | Producción → repartidor |
+| Entrega en tienda | Salida definitiva | Inventario del repartidor → fuera |
+| Devolución diaria del sobrante | Transferencia | Repartidor → producción |
+| Corrección | Diferencia entre versiones | El mismo inventario de la versión corregida |
+
+Cada hecho genera un solo movimiento neto. Una entrega mayor que lo registrado se acepta y abre una incidencia de
+conciliación, sin alterar la carga. Hoy la entrega descuenta directamente de producción (`ENTREGA_TIENDA`,
+`AJUSTE_ENTREGA_TIENDA`); ese comportamiento se conserva hasta autorizar la transición y nunca convive con un segundo
+descuento por la misma entrega. Los pedidos especiales serán una entidad aparte: no son `PedidoProduccion` ni
+`PedidoAnticipado` y no generan movimientos de inventario al registrarse.
+
 ## Presencia física por ubicación
 
 - `Sucursal` guarda `latitud`, `longitud` (ambas o ninguna) y `radioMetros`

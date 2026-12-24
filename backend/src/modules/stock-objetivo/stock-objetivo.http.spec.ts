@@ -10,6 +10,7 @@ import { SurtidoOperativoController } from './surtido-operativo.controller.js';
 type Cliente = { id: number; activo: boolean; manejaMedioLitro: boolean };
 type Sabor = { id: number; nombre: string; activo: boolean };
 type Relation = { saborId: number; presentacionId: number; habilitada: boolean; presentacion: { id: number; nombre: string; litrosEquivalentes: number } };
+type Combinacion = { saborId: number; presentacionId: number };
 type Row = { clienteId: number; saborId: number; presentacionId: number; cantidad: number; createdAt: Date; updatedAt: Date };
 const clientes = new Map<number, Cliente>();
 const sabores = new Map<number, Sabor>();
@@ -29,10 +30,10 @@ const repository = {
   presentacion: { findMany: async ({ where }: { where: { id: { in: number[] } } }) => presentaciones.filter((row) => where.id.in.includes(row.id)) },
   stockObjetivo: {
     findMany: async ({ where }: { where: { clienteId: number } }) => [...rows.values()].filter((row) => row.clienteId === where.clienteId).sort((a, b) => a.saborId - b.saborId || a.presentacionId - b.presentacionId).map(details),
-    deleteMany: async ({ where }: { where: { clienteId: number; NOT?: { OR: { saborId: number; presentacionId: number }[] } } }) => {
+    deleteMany: async ({ where }: { where: { clienteId: number; OR?: Combinacion[] } }) => {
       for (const row of rows.values()) {
         if (row.clienteId !== where.clienteId) continue;
-        if (where.NOT?.OR.some((item) => item.saborId === row.saborId && item.presentacionId === row.presentacionId)) continue;
+        if (where.OR && !where.OR.some((item) => item.saborId === row.saborId && item.presentacionId === row.presentacionId)) continue;
         rows.delete(clave(row.clienteId, row.saborId, row.presentacionId));
       }
     },
@@ -77,9 +78,9 @@ describe('StockObjetivo HTTP', () => {
   const operativoPath = (id = 1) => `${base}/${id}/surtido-operativo`;
   const put = (combinaciones: unknown, id = 1) => fetch(path(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ combinaciones }) });
   const item = (presentacionId: number, cantidad: number, saborId = 1) => ({ saborId, presentacionId, cantidad });
-  const seed = (saborId: number, presentacionId: number, cantidad: number) => {
-    rows.set(clave(1, saborId, presentacionId), {
-      clienteId: 1, saborId, presentacionId, cantidad, createdAt: new Date(), updatedAt: new Date(),
+  const seed = (saborId: number, presentacionId: number, cantidad: number, clienteId = 1) => {
+    rows.set(clave(clienteId, saborId, presentacionId), {
+      clienteId, saborId, presentacionId, cantidad, createdAt: new Date(), updatedAt: new Date(),
     });
   };
 
@@ -135,6 +136,62 @@ describe('StockObjetivo HTTP', () => {
     expect(await (await fetch(path())).json()).toMatchObject([{ presentacionId: 2, cantidad: 0 }]);
     expect((await put([])).status).toBe(200);
     expect(rows.size).toBe(0);
+  });
+
+  describe('objetivos que el administrador no ve ni edita', () => {
+    const guardados = (clienteId = 1) => [...rows.values()].filter((row) => row.clienteId === clienteId)
+      .map((row) => [row.saborId, row.presentacionId, row.cantidad]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const operativo = async () => ((await (await fetch(operativoPath())).json()) as Row[]).map((row) => [row.saborId, row.presentacionId, row.cantidad]);
+    beforeEach(() => {
+      sabores.set(2, { id: 2, nombre: 'Nuez', activo: false });
+      sabores.set(3, { id: 3, nombre: 'Ciruela', activo: true });
+    });
+
+    it('conserva los de un sabor inactivo al editar los activos y los recupera al reactivarlo', async () => {
+      seed(1, 1, 4); seed(2, 1, 9); seed(2, 2, 0);
+      const response = await put([item(1, 7)]);
+      expect(response.status).toBe(200);
+      expect((await response.json() as Row[]).map((row) => row.saborId)).toEqual([1, 2, 2]);
+      expect(guardados()).toEqual([[1, 1, 7], [2, 1, 9], [2, 2, 0]]);
+      expect(await operativo()).toEqual([[1, 1, 7]]);
+
+      sabores.get(2)!.activo = true;
+      expect(await operativo()).toEqual([[1, 1, 7], [2, 1, 9], [2, 2, 0]]);
+    });
+
+    it('sigue eliminando la combinación operable que se desmarca y conserva la incluida en cero', async () => {
+      seed(1, 1, 4); seed(1, 2, 6); seed(3, 1, 5); seed(2, 1, 9);
+      expect((await put([item(1, 0)])).status).toBe(200);
+      expect(guardados()).toEqual([[1, 1, 0], [2, 1, 9]]);
+    });
+
+    it('una selección vacía elimina solo lo operable', async () => {
+      seed(1, 1, 4); seed(2, 1, 9);
+      expect((await put([])).status).toBe(200);
+      expect(guardados()).toEqual([[2, 1, 9]]);
+      expect(await operativo()).toEqual([]);
+    });
+
+    it('conserva los de 1/2 litro mientras la tienda no lo maneja y los recupera al volver a manejarlo', async () => {
+      seed(1, 1, 4); seed(1, 2, 6);
+      clientes.get(1)!.manejaMedioLitro = false;
+      expect((await put([item(1, 5)])).status).toBe(200);
+      expect(guardados()).toEqual([[1, 1, 5], [1, 2, 6]]);
+      expect(await operativo()).toEqual([[1, 1, 5]]);
+
+      clientes.get(1)!.manejaMedioLitro = true;
+      expect(await operativo()).toEqual([[1, 1, 5], [1, 2, 6]]);
+      expect((await put([item(1, 5)])).status).toBe(200);
+      expect(guardados()).toEqual([[1, 1, 5]]);
+    });
+
+    it('no toca los objetivos de otra tienda', async () => {
+      clientes.set(2, { id: 2, activo: true, manejaMedioLitro: true });
+      seed(1, 1, 4); seed(1, 1, 8, 2); seed(2, 1, 3, 2);
+      expect((await put([])).status).toBe(200);
+      expect(guardados()).toEqual([]);
+      expect(guardados(2)).toEqual([[1, 1, 8], [2, 1, 3]]);
+    });
   });
 
   it('rejects invalid amounts and duplicate combinations before changing stored rows', async () => {

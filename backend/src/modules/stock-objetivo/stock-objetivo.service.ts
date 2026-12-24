@@ -19,10 +19,13 @@ function motivoNoOperable(saborActivo: boolean, litrosEquivalentes: number | und
   return null;
 }
 
+const esOperable = (cliente: Cliente, { sabor, presentacion }: StockConDetalles) =>
+  !motivoNoOperable(sabor.activo, presentacion.litrosEquivalentes, cliente.manejaMedioLitro);
+
 function filtrarOperativo(cliente: Cliente | null, stock: StockConDetalles[]) {
   if (!cliente) throw new NotFoundException('Cliente no encontrado');
   if (!cliente.activo) throw new BadRequestException('El cliente está inactivo');
-  return stock.filter((item) => !motivoNoOperable(item.sabor.activo, item.presentacion.litrosEquivalentes, cliente.manejaMedioLitro));
+  return stock.filter((item) => esOperable(cliente, item));
 }
 
 // Espacio de claves de dos enteros: el segundo es el ID del cliente.
@@ -92,10 +95,14 @@ export class StockObjetivoService {
         if (motivo === 'medio-litro-no-permitido') throw new BadRequestException('El cliente no maneja 1/2 litro');
       }
 
-      const included = data.combinaciones.map(({ saborId, presentacionId }) => ({ saborId, presentacionId }));
-      await transaction.stockObjetivo.deleteMany({
-        where: { clienteId, ...(included.length ? { NOT: { OR: included } } : {}) },
-      });
+      // Solo se elimina lo operable que se desmarcó. Los sabores inactivos y el 1/2 litro que la tienda no maneja no se
+      // ven ni se editan en la pantalla: su objetivo se conserva y vuelve a operar cuando se reactivan.
+      const incluidas = new Set(keys);
+      const anteriores = await transaction.stockObjetivo.findMany({ where: { clienteId }, include: details });
+      const desmarcadas = anteriores
+        .filter((item) => esOperable(cliente, item) && !incluidas.has(`${item.saborId}:${item.presentacionId}`))
+        .map(({ saborId, presentacionId }) => ({ saborId, presentacionId }));
+      if (desmarcadas.length) await transaction.stockObjetivo.deleteMany({ where: { clienteId, OR: desmarcadas } });
       for (const { saborId, presentacionId, cantidad } of data.combinaciones) {
         await transaction.stockObjetivo.upsert({
           where: { clienteId_saborId_presentacionId: { clienteId, saborId, presentacionId } },

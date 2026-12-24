@@ -169,7 +169,9 @@ entidades porque su resultado se calcula y no se persiste.
    `SaborPresentacion.habilitada = true` y la presentación está permitida para
    el cliente. Para 1/2 litro esto exige `Cliente.manejaMedioLitro = true`.
    Un objetivo ausente excluye la combinación; `StockObjetivo.cantidad = 0`
-   la mantiene en el surtido operativo.
+   la mantiene en el surtido operativo. Guardar el stock objetivo reemplaza
+   solo las combinaciones operables: las de sabores inactivos o de 1/2 litro
+   no permitido se conservan y vuelven a operar al reactivarse.
 3. Las capturas nuevas incluyen todas las combinaciones operables del cliente.
    Una cantidad de cero se registra explícitamente; una combinación omitida
    hace incompleto el snapshot. Los snapshots anteriores no se modifican.

@@ -2,8 +2,10 @@
 
 Fecha: 24 de diciembre de 2026. Código auditado: `main` en `0bab3e7`.
 
-**Alcance:** auditoría, documentación y propuesta. No cambia el comportamiento del sistema, no agrega migraciones y no
-toca el POS ni las sucursales propias. Nada de las secciones 4 a 11 está autorizado para programarse.
+**Alcance:** auditoría, documentación y propuesta. Este documento no cambia el comportamiento del sistema.
+
+**Autorización del 24 de diciembre de 2026:** el usuario autorizó programar los PR 1, 2 y 3 de la sección 12. Los PR 4 a 7
+y las fases posteriores siguen sin autorizar. Cada merge requiere autorización independiente.
 
 ## Resumen
 
@@ -35,6 +37,20 @@ Confirmadas por el usuario el 24 de diciembre de 2026 para tiendas externas.
 | C9 | Se respetan los pedidos ya procesados | No existe el concepto (R10, R11) |
 | C10 | Recargar, reconectar o reintentar no genera otra visita, pedido, entrega ni descuento | No se cumple (R01 a R04) |
 | C11 | Los productos adicionales entregados descuentan inventario; los pedidos especiales van a fabricación bajo pedido | Fase posterior |
+
+### Reglas para fases posteriores
+
+Confirmadas el mismo día. **No están implementadas** ni autorizadas para programarse.
+
+| # | Regla | Decisión que resuelve |
+|---|---|---|
+| C12 | Producción prepara la carga; producción y repartidor confirman las cantidades; las diferencias se registran para conciliación | DN-8 |
+| C13 | El sobrante regresa cada día al almacén central; se distinguen sobrante esperado, devolución física y diferencia | DN-9, salvo la merma |
+| C14 | Los pedidos especiales se suman a la reposición ordinaria y pueden superar el objetivo: objetivo 10, existencia 8, reposición 2, especial 5, total 7 | Precisa C3 y C11 |
+| C15 | Una visita posterior no elimina, sustituye ni duplica un pedido especial pendiente | Límite del PR 6 |
+| C16 | Entregar más de lo registrado se permite y genera una incidencia; no se modifica la carga para cuadrar | DN-7 |
+| C17 | Cada movimiento físico se contabiliza una vez; una corrección registra solo la diferencia entre versiones | Precisa C4 y C6 |
+| C18 | El inventario de producción conserva su funcionamiento hasta autorizar la transición | Sección 7 |
 
 C2 resuelve la decisión D7 de la auditoría anterior y C8 resuelve la D9. La D8 (si lo entregado resta del pedido) queda
 resuelta para las existencias, no para el pedido: ver DN-1.
@@ -139,7 +155,7 @@ El resultado no distingue por sí solo un duplicado de una segunda visita legít
 
 ---
 
-**A partir de aquí todo es propuesta técnica no autorizada.**
+**A partir de aquí todo es propuesta técnica.** Solo lo que corresponde a los PR 1, 2 y 3 está autorizado para programarse.
 
 ## 4. Flujo propuesto y estados de la visita
 
@@ -371,9 +387,9 @@ registro son esperadas.
 | DN-4 | ¿Hasta qué hora se puede entregar una visita que cruzó la medianoche? | Hasta las 6:00 del día siguiente, contada en el día de la visita | PR 4, solo R12 |
 | DN-5 | ¿Dos repartidores pueden visitar la misma tienda el mismo día? | Sí, con aviso; cuenta la última captura de la tienda | PR 6 |
 | DN-6 | ¿Hace falta anular una visita abierta por error? | No por ahora: sin levantamiento no afecta pedidos, inventario ni ventas | Ninguno |
-| DN-7 | ¿El repartidor puede entregar más de lo que trae según el sistema? | Permitirlo y marcarlo, como hoy en producción | Inventario por repartidor |
-| DN-8 | ¿El repartidor confirma la carga que recibe? | Sí, como la sucursal con los traspasos | Inventario por repartidor |
-| DN-9 | ¿Qué pasa con la merma retirada y el sobrante de la ruta? | El sobrante regresa a producción; la merma se registra y no regresa | Inventario por repartidor |
+| DN-9 | ¿Qué pasa con la merma retirada de la tienda? (el sobrante ya se resolvió en C13) | Registrarla y no regresarla al inventario vendible | Inventario por repartidor |
+
+DN-7 y DN-8 quedaron resueltas en C16 y C12.
 
 ## 12. Plan de implementación
 

@@ -75,7 +75,9 @@ respuesta perdida devuelve la visita ya registrada; nunca crea otra. Una segunda
 pidiendo de forma explícita el número siguiente y solo si la anterior ya tiene levantamiento. Todas se conservan. El
 avance (llegada, levantada, entregada) se deriva del levantamiento y la entrega vigentes; no se guarda. El repartidor
 recupera el avance de hoy con `GET /api/clientes/:id/visitas/hoy` (permiso `reparto:operate`; una cuenta `REPARTIDOR`
-solo consulta sus propias visitas). Al cambiar el día local la visita anterior ya no se retoma. Las visitas anteriores a
+solo consulta sus propias visitas). Al cambiar el día local la visita anterior ya no se retoma. La pantalla no usa el
+almacenamiento del navegador para el avance: lleva la tienda en la dirección, retoma sola la última visita en su paso
+pendiente y distingue «Retomar visita» de «Registrar otra visita», que pide confirmación. Las visitas anteriores a
 estas columnas las conservan en nulo y se numeran por su hora de llegada, sin modificarlas.
 
 ## Clientes

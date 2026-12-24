@@ -10,7 +10,7 @@ const ENTERO = /^\d{1,6}$/;
  * Entrega real y merma de la visita: después del levantamiento, por cada combinación contada, los envases que se
  * dejaron en la tienda y los que se retiraron por caducidad. Volver a guardar el mismo día crea una corrección.
  */
-export function EntregaForm({ registro }: { registro: RegistroExistencias }) {
+export function EntregaForm({ registro, onGuardada }: { registro: RegistroExistencias; onGuardada?: (entregaId: number) => void }) {
   const visitaId = registro.visitaClienteId;
   const queryClient = useQueryClient();
   const queryKey = ['entrega-visita', visitaId];
@@ -22,7 +22,7 @@ export function EntregaForm({ registro }: { registro: RegistroExistencias }) {
   const [error, setError] = useState<string | null>(null);
   const guardar = useMutation({
     mutationFn: (detalles: DetalleEntrega[]) => entregasApi.registrar(registro.clienteId, visitaId ?? 0, registro.repartidorId, detalles),
-    onSuccess: (entrega) => { queryClient.setQueryData(queryKey, { entrega }); setEditando(false); },
+    onSuccess: (entrega) => { queryClient.setQueryData(queryKey, { entrega }); setEditando(false); onGuardada?.(entrega.id); },
   });
   if (!visitaId) return null;
   const faltante = new Map((registro.pedidoProduccion?.detalles ?? []).map((d) => [clave(d), d.cantidadSolicitada]));

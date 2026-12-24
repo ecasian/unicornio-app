@@ -10,6 +10,7 @@ import type { Cliente } from '../../shared/api/clientes';
 import type { RegistroExistencias } from '../../shared/api/existencias';
 import type { Repartidor } from '../../shared/api/repartidores';
 import type { StockObjetivo } from '../../shared/api/stock-objetivo';
+import type { VisitaHoy } from '../../shared/api/visitas';
 
 const repartidor: Repartidor = { id: 1, nombre: 'Jonathan', activo: true, createdAt: '', updatedAt: '' };
 const cliente: Cliente = {
@@ -45,6 +46,7 @@ let arrivalId: number;
 let correctionFailure: string | null;
 let correctionCount: number;
 let historicalDetails: Map<number, RegistroExistencias['detalles']>;
+let visitasDeHoy: VisitaHoy[];
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -127,6 +129,7 @@ beforeEach(() => {
   correctionFailure = null;
   correctionCount = 0;
   historicalDetails = new Map();
+  visitasDeHoy = [];
   fetchMock = vi.fn(async (resource: string, init?: RequestInit) => {
     const correctionMatch = resource.match(/\/clientes\/3\/registros-existencias\/(\d+)\/correcciones$/);
     if (correctionMatch && init?.method === 'POST') {
@@ -139,6 +142,7 @@ beforeEach(() => {
         return { ...item, registroExistenciasId: id, sabor: label.sabor, presentacion: label.presentacion };
       });
       historicalDetails.set(id, detalles);
+      visitasDeHoy = visitasDeHoy.map((item) => item.id === 11 ? { ...item, registroVigenteId: id } : item);
       const detallesPedido = payload.existencias.flatMap((existencia) => {
         const objetivo = stock.find((item) => item.saborId === existencia.saborId && item.presentacionId === existencia.presentacionId)!;
         const faltante = Math.max(objetivo.cantidad - existencia.cantidad, 0);
@@ -160,8 +164,10 @@ beforeEach(() => {
       if (arrivalFailure) return json({ message: arrivalFailure }, 500);
       const selectedClient = clientes.find((item) => resource.endsWith(`/clientes/${item.id}/visitas`))!;
       const payload = JSON.parse(String(init.body)) as { repartidorId: number };
-      return json({ id: arrivalId++, clienteId: selectedClient.id, repartidorId: payload.repartidorId,
-        llegadaAt: '2026-09-30T12:00:00.000Z' }, 201);
+      const visita: VisitaHoy = { id: arrivalId++, clienteId: selectedClient.id, repartidorId: payload.repartidorId,
+        llegadaAt: '2026-09-30T12:00:00.000Z', numeroDelDia: 1, estado: 'LLEGADA', registroVigenteId: null, entregaVigenteId: null };
+      visitasDeHoy.push(visita);
+      return json({ ...visita, retomada: false }, 201);
     }
     if (/\/clientes\/(3|4)\/registros-existencias$/.test(resource) && init?.method === 'POST') {
       if (delayedSave) return delayedSave;
@@ -175,6 +181,7 @@ beforeEach(() => {
         return { ...item, registroExistenciasId: 19, sabor: label.sabor, presentacion: label.presentacion };
       });
       historicalDetails.set(19, detalles);
+      visitasDeHoy = visitasDeHoy.map((item) => item.id === payload.visitaClienteId ? { ...item, estado: 'LEVANTADA', registroVigenteId: 19 } : item);
       const detallesPedido = (payload.existencias as { saborId: number; presentacionId: number; cantidad: number }[])
         .flatMap((existencia) => {
           const objetivo = selectedStock.find((item) => item.saborId === existencia.saborId
@@ -194,6 +201,8 @@ beforeEach(() => {
           movimiento: { id: 31, tipo: 'PEDIDO_PRODUCCION' } } : null }, 201);
     }
     if (init?.method && init.method !== 'GET') return json({ message: 'Método no permitido' }, 405);
+    const hoyMatch = resource.match(/\/clientes\/(\d+)\/visitas\/hoy\?repartidorId=1$/);
+    if (hoyMatch) return json({ fecha: '2026-09-30', timezone: 'America/Mexico_City', visitas: visitasDeHoy.filter((item) => item.clienteId === Number(hoyMatch[1])) });
     if (resource.endsWith('/repartidores?activo=true')) {
       return fail === 'repartidores' ? json({ message: 'Sin conexión' }, 503) : json(repartidores);
     }
@@ -302,13 +311,13 @@ describe('inicio de Repartidor', () => {
     button('Registrando llegada…').click();
     const arrivals = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/clientes/3/visitas'));
     expect(arrivals).toHaveLength(1);
-    expect(JSON.parse(String(arrivals[0][1].body))).toEqual({ repartidorId: 1 });
-    await act(async () => { resolveArrival(json({ id: 11, clienteId: 3, repartidorId: 1,
-      llegadaAt: '2026-09-30T12:00:00.000Z' }, 201)); });
+    expect(JSON.parse(String(arrivals[0][1].body))).toEqual({ repartidorId: 1, numeroDelDia: 1 });
+    await act(async () => { resolveArrival(json({ id: 11, clienteId: 3, repartidorId: 1, llegadaAt: '2026-09-30T12:00:00.000Z',
+      numeroDelDia: 1, estado: 'LLEGADA', registroVigenteId: null, entregaVigenteId: null, retomada: false }, 201)); });
     await flush();
     expect(container.textContent).toContain('Llegada registrada');
     expect(container.textContent).toContain('Punto Fresco');
-    expect(container.textContent).toContain(new Date('2026-09-30T12:00:00.000Z').toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }));
+    expect(container.textContent).toContain(new Date('2026-09-30T12:00:00.000Z').toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Mexico_City' }));
     expect(button('Continuar al levantamiento').disabled).toBe(false);
   });
 
@@ -364,7 +373,7 @@ describe('inicio de Repartidor', () => {
     expect(container.textContent).toContain('Fresa');
   });
 
-  it('conserva el repartidor al cambiar cliente y limpia ambos al volver al inicio', async () => {
+  it('conserva el repartidor al cambiar cliente y recupera la visita al volver a la tienda', async () => {
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
     await click('Seleccionar cliente Punto Fresco');
@@ -374,14 +383,15 @@ describe('inicio de Repartidor', () => {
     expect(container.textContent).toContain('Repartidor: Jonathan');
     expect(button('Seleccionar cliente Punto Fresco')).toBeTruthy();
     await click('Seleccionar cliente Punto Fresco');
-    expect(button('Continuar al levantamiento').disabled).toBe(true);
-    expect(container.textContent).not.toContain('Llegada registrada');
+    expect(button('Continuar al levantamiento').disabled).toBe(false);
+    expect(container.textContent).toContain('Llegada registrada');
     await click('← Cambiar repartidor');
     expect(button('Seleccionar repartidor Jonathan')).toBeTruthy();
     expect(container.textContent).not.toContain('Selecciona el cliente');
     await click('Seleccionar repartidor Jonathan');
     await click('Seleccionar cliente Punto Fresco');
-    expect(button('Continuar al levantamiento').disabled).toBe(true);
+    expect(button('Continuar al levantamiento').disabled).toBe(false);
+    expect(fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/clientes/3/visitas') && init?.method === 'POST')).toHaveLength(1);
   });
 
   it('no muestra el surtido de A mientras carga el surtido de B', async () => {

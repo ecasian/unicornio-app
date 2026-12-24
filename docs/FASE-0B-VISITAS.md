@@ -92,7 +92,8 @@ cliente como pedidos separados», 2 + 4 = 6). C8 cambia esa regla, así que su v
 ## 3. Reproducción
 
 Cada caso se ejecutó por HTTP contra PostgreSQL 16 local desechable, con objetivo de 10 envases de 1 litro. El script es
-`backend/scripts/auditoria-visitas-0b-db.mjs`; coincidieron 17 de 17. No va en el CI porque comprueba defectos.
+`backend/scripts/auditoria-visitas-0b-db.mjs`; coincidieron 17 de 17. No va en el CI porque comprueba defectos;
+al integrar el PR 2 dejará de reproducir los que ese PR corrige.
 
 | # | Caso | Resultado observado |
 |---|---|---|
@@ -355,7 +356,8 @@ original falla en la misma prueba con `401 !== 200`.
 1. Usar `createVerifierSession` y cerrarla en el `finally`.
 2. Agregar `['admin_visitas_test', 'verify-admin-visitas-db.mjs']` a la lista de `ci-verificadores.mjs`.
 3. Agregar también existencias, correcciones, producción, catálogo y stock, que siguen fuera del CI. Los cinco pasaron
-   hoy, cada uno en su base recién migrada.
+   en la auditoría, cada uno en su base recién migrada; después se vio que el del catálogo falla con la configuración
+   regional de la imagen del CI (`en_US.utf8`) porque comparaba por nombre. El PR 1 lo corrige.
 4. Actualizar el comentario de `ci-verificadores.mjs` que los declara fuera de la lista.
 
 Existencias y correcciones provocan errores 500 a propósito para probar el rollback; sus líneas `level: error` en el

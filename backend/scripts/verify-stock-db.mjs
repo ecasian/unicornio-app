@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import console from 'node:console';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
+import { URL } from 'node:url';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
@@ -10,6 +11,8 @@ import { PrismaService } from '../dist/db/prisma.service.js';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE, StockObjetivoService } from '../dist/modules/stock-objetivo/stock-objetivo.service.js';
 import { createVerifierSession } from './verifier-session.mjs';
 
+const database = new URL(process.env.DATABASE_URL ?? '');
+assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(database.hostname), 'Este verificador solo permite PostgreSQL local');
 const app = await NestFactory.create(AppModule, { logger: ['error'] });
 const secondApp = await NestFactory.create(AppModule, { logger: ['error'] });
 const prisma = app.get(PrismaService);

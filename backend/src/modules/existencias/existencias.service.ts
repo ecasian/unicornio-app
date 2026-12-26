@@ -5,6 +5,7 @@ import { PrismaService } from '../../db/prisma.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE, StockObjetivoService } from '../stock-objetivo/stock-objetivo.service.js';
+import { mensajeVencida, plazoDeVisita, plazoVisitas } from '../visitas/plazo-visita.js';
 import { CreateRegistroExistenciasDto } from './dto/create-registro-existencias.dto.js';
 import { CreateCorreccionExistenciasDto } from './dto/create-correccion-existencias.dto.js';
 
@@ -171,10 +172,10 @@ export class ExistenciasService {
       if (visita.clienteId !== clienteId || visita.repartidorId !== data.repartidorId) {
         throw new BadRequestException('La visita no corresponde al cliente y repartidor seleccionados');
       }
-      // Producción agrupa por el día local de llegada: una visita de otro día enviaría el pedido a una fecha ya consultada.
-      const hoy = resolveBusinessDate(undefined, this.timezone, new Date(), 'today');
-      if (visita.llegadaAt < hoy.start || visita.llegadaAt >= hoy.end) {
-        throw new ConflictException('La llegada no es de hoy. Registra una nueva llegada antes del levantamiento.');
+      // Producción agrupa por el día local de llegada. Fuera del plazo (DN-4) el pedido caería en una fecha ya consultada.
+      // La hora se toma con el candado: decide el instante en que se guarda, no el de la petición.
+      if (plazoDeVisita(visita.llegadaAt, plazoVisitas(this.timezone, new Date())) === 'VENCIDA') {
+        throw new ConflictException(mensajeVencida('el levantamiento'));
       }
       // El advisory lock por cliente serializa esta comprobación; el índice único parcial es la última defensa.
       const existente = await transaction.registroExistencias.findFirst({

@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../../db/prisma.service.js';
+import { resolveBusinessDate } from '../produccion/business-date.js';
 import { VisitasController } from './visitas.controller.js';
 import { VisitasService } from './visitas.service.js';
 
@@ -36,8 +37,10 @@ Module({ controllers: [VisitasController], providers: [VisitasService, { provide
 describe('VisitaCliente HTTP', () => {
   let app: INestApplication;
   let base: string;
-  const post = (clienteId: number, body: unknown) => fetch(`${base}/${clienteId}/visitas`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  /** Como la pantalla: el número siempre viaja con el día que informó el servidor; aquí, el de hoy si no se indica. */
+  const post = (clienteId: number, body: Record<string, unknown>) => fetch(`${base}/${clienteId}/visitas`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify('numeroDelDia' in body && !('fecha' in body) ? { ...body, fecha: resolveBusinessDate(undefined, 'America/Mexico_City', new Date(), 'today').fecha } : body),
   });
 
   beforeAll(async () => {
@@ -111,13 +114,33 @@ describe('VisitaCliente HTTP', () => {
     vi.setSystemTime(new Date('2026-12-25T06:00:00.000Z'));
     visits[0]?.registrosExistencias.push({ id: 41 });
     const today = await (await fetch(`${base}/1/visitas/hoy?repartidorId=2`)).json();
-    expect(today).toEqual({ fecha: '2026-12-25', timezone: 'America/Mexico_City', visitas: [] });
+    expect(today).toMatchObject({ fecha: '2026-12-25', timezone: 'America/Mexico_City', visitas: [], ahora: '2026-12-25T06:00:00.000Z', terminaAt: '2026-12-26T06:00:00.000Z',
+      diaAnterior: { fecha: '2026-12-24', limite: '2026-12-25T12:00:00.000Z', visitas: [{ id: 1, fecha: '2026-12-24', numeroDelDia: 1, estado: 'LEVANTADA' }] } });
     expect((await post(1, { repartidorId: 2, numeroDelDia: 2 })).status).toBe(409);
     expect((await post(1, { repartidorId: 2, numeroDelDia: 1 })).status).toBe(201);
     expect(visits.map((visit) => visit.fechaLocal?.toISOString().slice(0, 10))).toEqual(['2026-12-24', '2026-12-25']);
   });
 
-  it('valida el número y el repartidor consultado', async () => {
+  it('una llegada repetida después de medianoche no registra otra; una de hoy se pide con su fecha', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-31T23:59:00-06:00'));
+    const llegada = { repartidorId: 2, numeroDelDia: 1, fecha: '2026-12-31' };
+    expect((await post(1, llegada)).status).toBe(201);
+    vi.setSystemTime(new Date('2027-01-01T00:01:00-06:00'));
+    for (const body of [llegada, { repartidorId: 2 }]) {
+      const repetida = await post(1, body);
+      expect([repetida.status, await repetida.json()]).toMatchObject([200, { id: 1, fecha: '2026-12-31', retomada: true }]);
+    }
+    expect((await post(1, { ...llegada, numeroDelDia: 2 })).status).toBe(409);
+    expect(visits).toHaveLength(1);
+    expect((await post(1, { ...llegada, fecha: '2027-01-01' })).status).toBe(201);
+    vi.setSystemTime(new Date('2027-01-01T06:00:00-06:00'));
+    expect((await post(1, llegada)).status).toBe(409);
+    expect(visits.map((visit) => visit.fechaLocal?.toISOString().slice(0, 10))).toEqual(['2026-12-31', '2027-01-01']);
+  });
+
+  it('valida el número, su fecha y el repartidor consultado', async () => {
+    for (const fecha of [undefined, null, '24/12/2026', 1]) expect((await post(1, { repartidorId: 2, numeroDelDia: 1, fecha })).status).toBe(400);
     for (const numeroDelDia of [0, 1.5, '1']) expect((await post(1, { repartidorId: 2, numeroDelDia })).status).toBe(400);
     expect((await fetch(`${base}/1/visitas/hoy`)).status).toBe(400);
     expect((await fetch(`${base}/9/visitas/hoy?repartidorId=2`)).status).toBe(404);

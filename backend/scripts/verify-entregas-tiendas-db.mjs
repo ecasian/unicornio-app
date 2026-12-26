@@ -76,7 +76,7 @@ try {
 
   // Una visita de otro día ya no admite entrega.
   const ayer = await visita(30);
-  await rechaza(entregas.registrar(tienda.id, ayer.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 1, 0), entrega(nuez, 1, 0)] }), /mismo día de la visita/, 'Visita de otro día');
+  await rechaza(entregas.registrar(tienda.id, ayer.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 1, 0), entrega(nuez, 1, 0)] }), /venció a las 6:00/, 'Visita de otro día');
 
   // Inventario de producción: sin conteo inicial nada se descuenta, ni en la corrección posterior de esa visita.
   assert.equal(await prisma.movimientoInventarioProduccion.count(), 0, 'Sin conteo inicial no se descuenta');

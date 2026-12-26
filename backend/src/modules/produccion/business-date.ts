@@ -39,10 +39,11 @@ export function businessCalendarDaysBetween(from: string, to: string): number {
   return (Date.UTC(toYear, toMonth - 1, toDay) - Date.UTC(fromYear, fromMonth - 1, fromDay)) / 86_400_000;
 }
 
-function localMidnightUtc(fecha: string, timezone: string): Date {
+/** Instante UTC de una hora local en punto. */
+export function localTimeUtc(fecha: string, hour: number, timezone: string): Date {
   validateDate(fecha);
   const [year, month, day] = fecha.split('-').map(Number);
-  const target = Date.UTC(year, month - 1, day);
+  const target = Date.UTC(year, month - 1, day, hour);
   let guess = target;
   for (let attempt = 0; attempt < 6; attempt++) {
     const parts = dateParts(new Date(guess), timezone);
@@ -51,7 +52,7 @@ function localMidnightUtc(fecha: string, timezone: string): Date {
     if (delta === 0) return new Date(guess);
     guess -= delta;
   }
-  throw new Error(`No se pudo resolver la medianoche de ${fecha} en ${timezone}`);
+  throw new Error(`No se pudieron resolver las ${hour}:00 de ${fecha} en ${timezone}`);
 }
 
 function localDate(date: Date, timezone: string) {
@@ -76,10 +77,10 @@ export function resolveBusinessDate(
   // Validate the timezone early and consistently, including when fecha is provided.
   dateParts(now, timezone);
   const resolved = fecha ?? (defaultDay === 'today' ? localDate(now, timezone) : yesterdayLocal(now, timezone));
-  const start = localMidnightUtc(resolved, timezone);
+  const start = localTimeUtc(resolved, 0, timezone);
   const [year, month, day] = resolved.split('-').map(Number);
   const next = new Date(Date.UTC(year, month - 1, day + 1));
   const nextDate = `${String(next.getUTCFullYear()).padStart(4, '0')}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
-  const end = localMidnightUtc(nextDate, timezone);
+  const end = localTimeUtc(nextDate, 0, timezone);
   return { fecha: resolved, timezone, start, end };
 }

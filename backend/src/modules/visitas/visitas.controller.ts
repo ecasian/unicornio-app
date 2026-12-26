@@ -12,7 +12,7 @@ export class VisitasController {
   constructor(private readonly visitas: VisitasService) {}
 
   @Get('hoy')
-  @ApiOperation({ summary: 'Visitas de hoy de un repartidor a un cliente, con su avance' })
+  @ApiOperation({ summary: 'Visitas de hoy y del día anterior de un repartidor a un cliente, con su avance' })
   @ApiOkResponse({ type: VisitasHoyResponseDto })
   @ApiNotFoundResponse({ description: 'Cliente no encontrado' })
   hoy(@Param('clienteId', ParseIntPipe) clienteId: number, @Query() query: VisitasHoyQueryDto) {
@@ -25,7 +25,7 @@ export class VisitasController {
   @ApiOkResponse({ type: VisitaClienteResponseDto, description: 'La visita ya existía y se retoma' })
   @ApiBadRequestResponse({ description: 'Cliente o repartidor inactivo, o payload inválido' })
   @ApiNotFoundResponse({ description: 'Cliente o repartidor no encontrado' })
-  @ApiConflictResponse({ description: 'La visita anterior no tiene levantamiento o el número no es el siguiente' })
+  @ApiConflictResponse({ description: 'La visita anterior no tiene levantamiento, el número no es el siguiente o cambió el día' })
   async create(@Param('clienteId', ParseIntPipe) clienteId: number, @Body() data: CreateVisitaClienteDto, @Res({ passthrough: true }) response: Response) {
     const { visita, retomada } = await this.visitas.create(clienteId, data);
     if (retomada) response.status(HttpStatus.OK);

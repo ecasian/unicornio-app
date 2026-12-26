@@ -182,19 +182,25 @@ entidades porque su resultado se calcula y no se persiste.
    misma visita responde 409 y no crea snapshot ni pedido; un error se resuelve
    con una corrección versionada. El índice único parcial
    `RegistroExistencias_visita_original_key` lo garantiza en PostgreSQL. La
-   llegada debe pertenecer al día calendario actual de `BUSINESS_TIMEZONE`;
-   una visita de otro día responde 409 y exige registrar una llegada nueva,
-   para que el pedido no caiga en una fecha de Producción ya consultada. Las
-   correcciones conservan la visita y el día originales.
+   llegada debe pertenecer al día calendario actual de `BUSINESS_TIMEZONE` o,
+   hasta las 06:00, al anterior (DN-4); cualquier otra responde 409 y exige
+   registrar una llegada nueva. Las correcciones conservan la visita y el día
+   originales. `visitas/plazo-visita.ts` es el único lugar que define el plazo;
+   lo usan `visitas/hoy`, la llegada, el levantamiento y la entrega. Las
+   escrituras lo evalúan después de tomar el candado por cliente, así que
+   decide el instante en que se guarda.
    `POST /clientes/:id/visitas` es idempotente: toma el candado por cliente y,
    si la visita pedida ya existe hoy, la devuelve con 200 y `retomada: true`;
    solo responde 201 al registrar una llegada nueva. `numeroDelDia` es la
    posición de la visita en el día: pedir el siguiente registra otra visita
    legítima y responde 409 si la anterior no tiene levantamiento o si se salta
-   un número (por ejemplo, una pantalla abierta desde ayer). Sin número se
-   retoma la más reciente. `GET /clientes/:id/visitas/hoy` devuelve las visitas
-   del día con su avance derivado y los ids del levantamiento y la entrega
-   vigentes. Dos visitas legítimas siguen generando dos pedidos vigentes; esa
+   un número. El número viaja con la `fecha` que informó `visitas/hoy`: si ya
+   cambió el día, devuelve la visita de anoche dentro del plazo o responde 409,
+   sin registrar otra. Sin número ni fecha (pantallas anteriores) se retoma la
+   más reciente de hoy o, dentro del plazo, la de ayer sin terminar.
+   `GET /clientes/:id/visitas/hoy` devuelve `ahora` y `terminaAt` del servidor,
+   las visitas del día con su avance derivado y los ids del levantamiento y la
+   entrega vigentes y, aparte, `diaAnterior` con las de ayer y su `limite`. Dos visitas legítimas siguen generando dos pedidos vigentes; esa
    regla no cambia en este slice.
 5. Guardar existencias genera automáticamente un pedido si alguna combinación
    necesita producción. Para cada una se calcula
@@ -579,7 +585,8 @@ sesiones revocables, códigos 401/403 y la matriz por endpoint.
 4. El repartidor introduce una cantidad no negativa para **cada** combinación,
    incluidos los ceros.
 5. El backend valida la visita del mismo cliente y repartidor, que su llegada
-   sea del día local actual, que la visita no tenga ya un levantamiento
+   sea del día local actual o de anoche dentro del plazo de las 06:00 (DN-4),
+   que la visita no tenga ya un levantamiento
    original y que el snapshot sea completo; guarda una nueva cabecera ligada a
    la visita con sus detalles.
    Los registros anteriores a esta entidad conservan `visitaClienteId = null`

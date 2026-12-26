@@ -4,8 +4,28 @@ Fecha: 24 de diciembre de 2026. Código auditado: `main` en `0bab3e7`.
 
 **Alcance:** auditoría, documentación y propuesta. Este documento no cambia el comportamiento del sistema.
 
-**Autorización del 24 de diciembre de 2026:** el usuario autorizó programar los PR 1, 2 y 3 de la sección 12. Los PR 4 a 7
-y las fases posteriores siguen sin autorizar. Cada merge requiere autorización independiente.
+**Autorizaciones.** El 24 de diciembre de 2026 el usuario autorizó programar los PR 1, 2 y 3 de la sección 12. El 26 de
+diciembre autorizó integrar el PR 1 y aprobó DN-1 a DN-9 (sección 11). Los PR 4 a 7 y las fases posteriores siguen sin
+autorizar. Cada merge requiere autorización independiente.
+
+## Estado al 26 de diciembre de 2026
+
+- **Aprobado:** la regla de negocio está decidida.
+- **Implementado:** el código existe; se indica si está en `main` o solo en una rama.
+- **Verificado:** hay evidencia de pruebas y se indica dónde.
+- **Pendiente:** no hay código o falta autorizarlo.
+
+| Elemento | Aprobado | Implementado | Verificado | Pendiente |
+|---|---|---|---|---|
+| PR 1: verificadores (GitHub 81) | Sí | Sí, en `main` (`538a093`) | Local, CI de `main` y despliegue en staging | Nada |
+| PR 2: API de visitas (GitHub 82) | Sí | Solo en su rama | Local y CI | Correcciones de la sección 13, merge y staging |
+| PR 3: pantalla (GitHub 83) | Sí | Solo en su rama | Local, CI y navegador en tamaño de celular | Correcciones de la sección 13, merge, staging y celular real |
+| DN-1 a DN-9 | Sí | No, salvo lo parcial de la sección 11 | No | Autorizar su programación |
+| PR 4 a 7 | No | No | No | Autorización |
+| Principios de UX (`docs/PRINCIPIOS-UX.md`) | Sí | Como norma documental | No aplica | Corregir los incumplimientos listados, sin refactorización general |
+
+Las secciones 2 a 9 describen `main` como estaba el 24 de diciembre; siguen siendo válidas porque los PR 2 y 3 no se han
+integrado.
 
 ## Resumen
 
@@ -17,8 +37,7 @@ y las fases posteriores siguen sin autorizar. Cada merge requiere autorización 
   El problema está en la frontera entre visitas.
 - Se propone numerar las visitas del día. Una llegada repetida devuelve la visita en curso; una segunda visita legítima
   se pide de forma explícita.
-- Hay que decidir una regla antes de tocar los pedidos: si el pedido es lo que le falta a la tienda o lo que producción
-  debe reponer (DN-1).
+- El pedido mezcla dos datos: lo que le falta a la tienda y lo que producción debe reponer. DN-1 aprobó separarlos.
 
 ## 1. Decisiones confirmadas
 
@@ -34,7 +53,7 @@ Confirmadas por el usuario el 24 de diciembre de 2026 para tiendas externas.
 | C6 | El flujo de inventario es lineal, transaccional, idempotente, auditable y resistente a reintentos | Parcial (R07, R12) |
 | C7 | Una tienda puede tener varias visitas legítimas el mismo día y todas se conservan | Se conservan, pero no se distinguen de un duplicado (R01) |
 | C8 | La última captura válida determina las existencias, considerando entregas y retiradas | No se cumple: se suman las capturas (R08) |
-| C9 | Se respetan los pedidos ya procesados | No existe el concepto (R10, R11) |
+| C9 | Se respetan los pedidos ya procesados | No existe el concepto (R10, R11); DN-2 lo define |
 | C10 | Recargar, reconectar o reintentar no genera otra visita, pedido, entrega ni descuento | No se cumple (R01 a R04) |
 | C11 | Los productos adicionales entregados descuentan inventario; los pedidos especiales van a fabricación bajo pedido | Fase posterior |
 
@@ -45,7 +64,7 @@ Confirmadas el mismo día. **No están implementadas** ni autorizadas para progr
 | # | Regla | Decisión que resuelve |
 |---|---|---|
 | C12 | Producción prepara la carga; producción y repartidor confirman las cantidades; las diferencias se registran para conciliación | DN-8 |
-| C13 | El sobrante regresa cada día al almacén central; se distinguen sobrante esperado, devolución física y diferencia | DN-9, salvo la merma |
+| C13 | El sobrante regresa cada día al almacén central; se distinguen sobrante esperado, devolución física y diferencia | DN-9 |
 | C14 | Los pedidos especiales se suman a la reposición ordinaria y pueden superar el objetivo: objetivo 10, existencia 8, reposición 2, especial 5, total 7 | Precisa C3 y C11 |
 | C15 | Una visita posterior no elimina, sustituye ni duplica un pedido especial pendiente | Límite del PR 6 |
 | C16 | Entregar más de lo registrado se permite y genera una incidencia; no se modifica la carga para cuadrar | DN-7 |
@@ -53,7 +72,7 @@ Confirmadas el mismo día. **No están implementadas** ni autorizadas para progr
 | C18 | El inventario de producción conserva su funcionamiento hasta autorizar la transición | Sección 7 |
 
 C2 resuelve la decisión D7 de la auditoría anterior y C8 resuelve la D9. La D8 (si lo entregado resta del pedido) queda
-resuelta para las existencias, no para el pedido: ver DN-1.
+resuelta para las existencias; para el pedido la resuelve DN-1.
 
 ## 2. Flujo actual y causa raíz
 
@@ -156,7 +175,8 @@ El resultado no distingue por sí solo un duplicado de una segunda visita legít
 
 ---
 
-**A partir de aquí todo es propuesta técnica.** Solo lo que corresponde a los PR 1, 2 y 3 está autorizado para programarse.
+**De la sección 4 a la 10 todo es propuesta técnica.** Solo lo que corresponde a los PR 1, 2 y 3 está autorizado para
+programarse.
 
 ## 4. Flujo propuesto y estados de la visita
 
@@ -249,7 +269,7 @@ Regla propuesta, según C8 y C9:
   sustituido, y debe ajustarse en el mismo PR.
 - Un pedido procesado no cambia. Por eso las correcciones se limitarían al mismo día, como ya ocurre con las entregas.
 
-### La regla que falta definir (DN-1)
+### Por qué hacía falta DN-1
 
 Hoy el pedido es objetivo menos lo contado y la entrega no lo cambia. Ejemplo con objetivo 10, contado 2 y entrega 8:
 
@@ -265,8 +285,8 @@ La regla de «última captura» tiene el mismo efecto con dos visitas. En R08 sa
   primera visita no hubiera entregado nada, la suma pediría de más, como en R03.
 
 **Se recomienda separar los dos datos:** el faltante de la tienda (objetivo − (existencia − merma + entregado)) y la
-reposición de producción (lo entregado más lo que quedó pendiente). Mientras no se decida, el PR de pedidos no debe
-empezar.
+reposición de producción (lo entregado más lo que quedó pendiente). **Aprobado el 26 de diciembre de 2026** como DN-1; el
+cálculo está en la sección 11.
 
 ### Otras consultas
 
@@ -379,19 +399,70 @@ registro son esperadas.
 | Migración | Desde cero y sobre una base con historial; el código anterior funciona con el esquema nuevo |
 | Celular real | Recargar y perder señal en una visita en staging, con tienda de prueba |
 
-## 11. Decisiones de negocio pendientes
+## 11. Decisiones de negocio aprobadas
 
-| # | Pregunta | Recomendación | Detiene |
+El usuario aprobó DN-1 a DN-9 el 26 de diciembre de 2026. **Aprobar la regla no autoriza a programarla.**
+
+| # | Definición aprobada | Dónde se programaría | Implementación |
 |---|---|---|---|
-| **DN-1** | ¿El pedido es lo que le falta a la tienda después de entregar o lo que producción debe reponer? | Guardar los dos datos por separado | PR 6 |
-| DN-2 | ¿Cuándo queda «procesado» un pedido? | Al terminar el día de la visita, que es cuando producción lo consulta | PR 6 |
-| DN-3 | Si un pedido procesado todavía no se entrega, ¿se resta del siguiente? | Sí, hasta que una entrega lo cubra | PR posterior (R10) |
-| DN-4 | ¿Hasta qué hora se puede entregar una visita que cruzó la medianoche? | Hasta las 6:00 del día siguiente, contada en el día de la visita | PR 4, solo R12 |
-| DN-5 | ¿Dos repartidores pueden visitar la misma tienda el mismo día? | Sí, con aviso; cuenta la última captura de la tienda | PR 6 |
-| DN-6 | ¿Hace falta anular una visita abierta por error? | No por ahora: sin levantamiento no afecta pedidos, inventario ni ventas | Ninguno |
-| DN-9 | ¿Qué pasa con la merma retirada de la tienda? (el sobrante ya se resolvió en C13) | Registrarla y no regresarla al inventario vendible | Inventario por repartidor |
+| DN-1 | Conservar por separado el faltante de la tienda después de la entrega y la salida real de inventario. Una misma necesidad no se cuenta dos veces | PR 6 | Pendiente |
+| DN-2 | Un pedido queda procesado cuando producción confirma explícitamente que lo incorporó a la planificación. Se registran responsable y fecha. El cambio de día no lo procesa | PR 6 | Pendiente |
+| DN-3 | Lo procesado y pendiente de entrega se descuenta de las necesidades equivalentes posteriores hasta entregarse o cancelarse, con entregas parciales | Después del PR 6 | Pendiente |
+| DN-4 | Una visita iniciada antes de medianoche se puede terminar hasta las 06:00 del día siguiente, con su fecha operativa original y la zona horaria comercial | PR 4 en el plan; se recomienda adelantarla (sección 13) | Pendiente |
+| DN-5 | Dos repartidores pueden visitar la misma tienda el mismo día. Se muestra un aviso, se conservan ambos historiales y cuenta la última captura válida de la tienda | Aviso y última captura: PR 6 | Parcial: ambos historiales ya se conservan |
+| DN-6 | Se puede anular una visita abierta por error, con motivo, responsable e historial, sin borrar registros | Slice propio | Pendiente |
+| DN-7 | Se puede registrar una entrega mayor que el inventario disponible y se genera una incidencia de conciliación | Inventario por repartidor | Parcial: hoy se permite, sin incidencia |
+| DN-8 | Producción prepara la carga; producción y repartidor confirman las cantidades | Inventario por repartidor | Pendiente |
+| DN-9 | Los sobrantes regresan cada día al almacén central. La merma retirada se registra y no vuelve al inventario disponible para venta | Inventario por repartidor | Parcial: la merma ya se registra y no se reincorpora |
 
-DN-7 y DN-8 quedaron resueltas en C16 y C12.
+Se mantienen: pedidos especiales adicionales a la reposición, variantes configurables, sugerencias que el repartidor no
+modifica e inventario lineal sin dobles descuentos (C1 a C3, C6, C14 a C17).
+
+### Cómo aplicar DN-1 a DN-3 sin contar dos veces
+
+Propuesta técnica para el PR 6, por tienda, sabor y presentación:
+
+- **Faltante de la tienda** = máximo de 0 y objetivo − (existencia − merma + entregado), con la última captura válida.
+- **Salida real** = lo entregado en todas las visitas. Es lo que producción debe reponer.
+- **Necesidad de producción** = salida real + faltante − procesado pendiente de entrega.
+
+El pedido actual (objetivo − existencia) ya equivale a la suma de los dos primeros datos cuando hay una sola visita, sin
+merma y sin entregar de más. Por eso el faltante nunca debe sumarse al pedido actual: lo sustituye.
+
+| Caso, con objetivo 10 | Faltante | Salida real | Necesidad | Hoy |
+|---|---|---|---|---|
+| Había 2, entregó 8 | 0 | 8 | 8 | 8 |
+| Había 2, entregó 5 | 3 | 5 | 8 | 8 |
+| Había 2, retiró 1 por merma, entregó 8 | 1 | 8 | 9 | 8 |
+| Captura repetida: había 2 dos veces, sin entrega (R03) | 8 | 0 | 8 | 16 |
+| Dos visitas: entregó 8; después había 9 (R08) | 1 | 8 | 9 | 9 |
+
+La salida real no puede contarse en dos días de planificación: al confirmar DN-2, lo incorporado queda ligado a ese
+pedido.
+
+### DN-6: estrategia de reversión previa
+
+Requisito del usuario antes de programarla. Propuesta:
+
+| Estado de la visita | Qué revierte la anulación |
+|---|---|
+| Solo llegada | Nada más: no hay pedido ni movimientos. La visita queda anulada con motivo, responsable y hora |
+| Con levantamiento | El levantamiento deja de contar como última captura y su pedido no procesado pasa a un estado final sin borrarse. Vuelve a contar la captura válida anterior |
+| Con pedido procesado | No se anula en silencio: producción decide si lo cancela (DN-3) |
+| Con entrega | Un movimiento compensatorio en el mismo libro del que salió, por el neto ya descontado de la visita. Exige confirmar que la entrega física no ocurrió; si ocurrió, se corrige, no se anula |
+
+Todo ocurre en una transacción con el candado de la tienda, y anular dos veces no revierte dos veces.
+
+### Detalles por precisar al programar cada una
+
+No detienen esta fase. La recomendación acompaña a cada pregunta.
+
+- DN-2: ¿se confirma por pedido o por día completo, y se puede deshacer? Se recomienda por día, con detalle por tienda, y
+  deshacer solo con motivo.
+- DN-4: un levantamiento de las 02:00 genera un pedido con fecha del día anterior, que producción pudo haber consultado.
+  Se recomienda que quede como no procesado y se muestre como llegado después de la planificación.
+- DN-5: ¿qué ve un repartidor de la visita de otro? Se recomienda solo que existe y su hora, sin nombre ni cantidades.
+- DN-6: ¿quién anula? Se recomienda el repartidor mientras solo haya llegada y un administrador en los demás casos.
 
 ## 12. Plan de implementación
 
@@ -399,15 +470,15 @@ Cada PR es independiente, se revisa por separado y no se integra sin autorizaci�
 
 | PR | Rama sugerida | Contenido | Migración | Depende de |
 |---|---|---|---|---|
-| 1 | `test/verificadores-tiendas-ci` | Sesión en `verify-admin-visitas-db` y seis verificadores de tiendas en el CI | No | Nada |
+| 1 (integrado) | `test/verificadores-tiendas-ci` | Sesión en `verify-admin-visitas-db` y seis verificadores de tiendas en el CI | No | Nada |
 | 2 | `feat/visita-retomable-api` | Número de visita, llegada idempotente, `GET visitas/hoy` y permisos (R01, R02) | Sí | 1 |
 | 3 | `feat/visita-retomable-pantalla` | Retomar en el paso pendiente, «Registrar otra visita» y avisos de resultado incierto (R03, R04) | No | 2 |
 | 4 | `feat/capturas-idempotentes` | Clave de solicitud, versión esperada y conflictos con el registro vigente (R05 a R07); R12 con DN-4 | Sí | 3 |
 | 5 | `fix/venta-estimada-sin-captura` | Ignorar visitas sin levantamiento en la venta estimada (R09) | No | 1 |
-| 6 | `feat/pedido-ultima-captura` | Un pedido vigente por tienda y día; correcciones solo del mismo día (R08, R11) | Sí | 4, DN-1, DN-2, DN-5 |
+| 6 | `feat/pedido-ultima-captura` | Última captura de la tienda, faltante y salida separados, confirmación de producción y aviso de dos repartidores (R08, R11; DN-1, DN-2, DN-5) | Sí | 4 |
 | 7 | `feat/historicos-inmutables` | Triggers de inmutabilidad (R13) | Sí | 6 |
 
-Los PR 1 a 5 no dependen de DN-1. Con el 2 y el 3 desaparece la causa principal de los duplicados. El script de auditoría
+Con el 2 y el 3 desaparece la causa principal de los duplicados. El script de auditoría
 se retira cuando todos sus casos estén en verificadores.
 
 Fuera de esta fase, cada uno con su propia autorización: pedidos procesados pendientes de entregar (R10), inventario por
@@ -417,8 +488,72 @@ repartidor, catálogo de productos adicionales y pedidos especiales.
 `AGENTS.md` dice que la entrega no cambia el pedido, no define qué pedido cuenta con dos visitas el mismo día y no
 contempla productos adicionales ni pedidos especiales de tiendas externas.
 
+## 13. Revisión de los PR 82 y 83 frente a DN-4 y DN-5
+
+Fecha: 26 de diciembre de 2026. Código revisado: `4710898` (API) y `7f3b4fb` (pantalla). El servidor se probó con
+PostgreSQL 16 desechable en una zona horaria donde acababa de pasar la medianoche y con cuentas `REPARTIDOR` reales; la
+misma prueba se repitió con el código de `main`. La pantalla se probó con el servidor simulado de sus pruebas. Ningún
+cambio se hizo en esos PR.
+
+### Requieren corrección antes del merge
+
+| # | Hallazgo | Evidencia | Corrección propuesta |
+|---|---|---|---|
+| V1 | **Al pasar la medianoche la visita desaparece de la pantalla sin explicación.** Al desbloquear el celular se vuelve a consultar el día, la lista llega vacía, se pierde la entrega a medio escribir y se ofrece «Llegué a la tienda». Con `main` la pantalla conservaba la visita | S1: sin aviso ni alerta. El servidor devuelve `visitas: []`, rechaza la entrega con 409 y acepta otra llegada: 2 visitas y 2 pedidos vigentes | Adelantar DN-4 a estos PR: hasta las 06:00 la API devuelve aparte la visita sin terminar de ayer y acepta su levantamiento y entrega; la pantalla la ofrece primero, con su fecha |
+| V2 | **Se pierden cantidades escritas sin avisar.** «Retomar visita», que agrega el PR 83, sigue activo con la entrega abierta. También ocurre al cambiar de tienda y si otro equipo guarda mientras se cuenta | S2: el formulario de entrega desaparece. S6: el conteo vuelve vacío. S8: la captura se cierra sin aviso | Pedir confirmación antes de salir con cantidades sin guardar y no cerrar una captura abierta por una actualización automática |
+| V3 | **Una entrega guardada se anuncia como fallida.** Si se pierde la respuesta, la pantalla dice «No se pudo guardar: Failed to fetch» | S3: la entrega estaba guardada en el servidor. El texto es anterior al PR 83, pero este dice atender la respuesta perdida | Consultar la entrega vigente tras el error y mostrar «guardada» o «sin confirmar». La idempotencia sigue en el PR 4 |
+| V4 | **Los avisos nuevos muestran texto técnico en inglés** | S7: «El servidor no confirmó tu llegada (Failed to fetch)» | Quitar el detalle técnico; decir qué revisar |
+| V5 | `AGENTS.md` del PR 82 dice que al cambiar el día la visita ya no se retoma | Contradice DN-4 | Corregir la frase junto con V1 |
+
+### Corresponden a fases posteriores
+
+| # | Hallazgo | Por qué puede esperar | Fase |
+|---|---|---|---|
+| V6 | Dos repartidores en la misma tienda: ambos historiales se conservan, pero ninguno recibe aviso y los dos pedidos se suman (8 y 1) | Igual que hoy. El modelo es compatible: la visita incluye al repartidor. El aviso necesita definir qué se revela sin romper la privacidad | PR 6 |
+| V7 | Dos visitas legítimas suman dos pedidos | Igual que hoy. La confirmación del PR 83 lo advierte | PR 6 |
+| V8 | Repetir el envío de una entrega crea otra versión, sin otro descuento; levantamiento y corrección responden 409 | Protegido por visita; falta la clave de solicitud | PR 4 |
+| V9 | Una llegada por error queda abierta y se retoma todo el día con su hora original | No genera pedido ni inventario | DN-6 |
+
+### Lo que se sostiene
+
+- **Privacidad:** un repartidor recibe 403 al consultar las visitas de hoy, el levantamiento o la entrega de otro, y al
+  registrar una llegada a su nombre. Sin `repartidorId` también se deniega. La caché de la pantalla se borra al salir.
+- **Recuperación:** el avance sale del servidor. Si no se puede consultar, no se ofrece registrar la llegada.
+- **Retomar y registrar otra:** son acciones distintas; solo la segunda escribe, pide confirmación y muestra el número.
+- **DN-4 y la migración:** `fechaLocal` guarda el día de llegada, que es la fecha operativa original. DN-4 no necesita otra
+  migración, pero la visita de ayer debe ir en un campo aparte de `visitas`: la pantalla numera por esa lista.
+
+### Versiones mezcladas durante el despliegue
+
+Frontend y Backend se despliegan por separado; en los dos últimos despliegues de staging, el
+Frontend terminó entre 40 segundos y 2 minutos antes.
+
+| Combinación | Resultado comprobado |
+|---|---|
+| Pantalla nueva, servidor anterior | `visitas/hoy` responde 404 y una llegada numerada, 400. La pantalla no deja registrar y ofrece «Reintentar». No duplica |
+| Pantalla anterior, servidor nuevo | La llegada repetida devuelve la misma visita. Después del levantamiento, contar otra vez responde 409. No duplica, pero no permite una segunda visita hasta recargar |
+| Servidor anterior, esquema nuevo | Funciona; las visitas quedan sin número y después se numeran por su hora |
+
+- El `index.html` de staging se sirve sin `Cache-Control`, así que un navegador puede conservar la pantalla anterior un
+  tiempo. Es previo a estos PR. Conviene enviar `Cache-Control: no-cache` solo para ese archivo, en un cambio aparte.
+- Los PR 82 y 83 deben integrarse juntos y fuera del horario de reparto.
+
+### Migración y reversión
+
+- La migración agrega dos columnas nulas, una validación y un índice único. No modifica filas. Crear el índice bloquea
+  brevemente las escrituras de `VisitaCliente`, una tabla pequeña.
+- **Integrar el PR 82 a `main` aplica la migración en staging**, porque el paso previo al despliegue ejecuta
+  `prisma migrate deploy`. Autorizar ese merge es autorizar esa migración.
+- Para revertir se regresan **los dos servicios** al commit anterior; regresar solo el Backend deja la pantalla nueva sin
+  poder registrar. Las columnas pueden quedarse. Quitarlas es opcional:
+  `ALTER TABLE "VisitaCliente" DROP COLUMN "numeroDelDia", DROP COLUMN "fechaLocal";`
+- En producción, además: respaldo verificado antes y ventana sin rutas abiertas.
+
+**Recomendación:** no integrar los PR 82 y 83 todavía. Corregir V1 a V5 en sus ramas, repetir sus pruebas y entonces pedir
+la autorización de ambos.
+
 ## Límites de esta auditoría
 
 - No se probó en staging ni en producción, ni se midió cuántos duplicados reales existen.
 - No se probó en un celular físico con pérdida de señal.
-- La propuesta no se ha programado; los nombres de columnas y rutas pueden ajustarse al implementarla.
+- La propuesta de los PR 4 a 7 no se ha programado; los nombres de columnas y rutas pueden ajustarse al implementarla.

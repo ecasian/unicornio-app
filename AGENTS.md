@@ -733,20 +733,34 @@ Solo descuentan las entregas registradas con el conteo inicial de producción he
 (`EntregaVisita.descuentaProduccion`); si la primera versión de una visita no descontó, sus correcciones tampoco.
 Las entregas anteriores a este cambio no se descuentan.
 
-## Reparto a tiendas externas: reglas confirmadas sin implementar
+## Reparto a tiendas externas: reglas aprobadas
 
-Confirmadas por el usuario el 24 de diciembre de 2026. Son reglas de negocio, no autorización para programar: cada una
-necesita su propio slice. El análisis está en `docs/FASE-0B-VISITAS.md`.
+Aprobadas por el usuario el 24 y el 26 de diciembre de 2026 (DN-1 a DN-9). Son reglas de negocio, **no autorización para
+programar**: cada una necesita su propio slice. Salvo donde se indica, no están implementadas. El estado de cada una, el
+cálculo propuesto y las pruebas están en `docs/FASE-0B-VISITAS.md`.
 
-- Carga de mercancía: producción prepara la carga del repartidor y ambos confirman las cantidades. La transferencia
-  establece el inventario bajo responsabilidad del repartidor; las diferencias quedan registradas para conciliación.
-- Devolución de sobrantes: la mercancía sobrante regresa cada día al almacén central al terminar la ruta. Se distinguen el
-  sobrante esperado, la devolución física y la diferencia de inventario. El tratamiento definitivo de la merma está pendiente.
+- DN-1, faltante y salida: se conservan por separado el faltante de la tienda después de la entrega y la salida real de
+  inventario. Una misma necesidad de producción no se cuenta dos veces.
+- DN-2, pedido procesado: lo es cuando producción confirma explícitamente que lo incorporó a la planificación, con
+  responsable y fecha. El cambio de día no lo procesa.
+- DN-3, pedido procesado sin entregar: se descuenta de las necesidades equivalentes posteriores hasta su entrega o
+  cancelación, considerando entregas parciales.
+- DN-4, medianoche: una visita iniciada antes de medianoche se puede terminar hasta las 06:00 del día siguiente en
+  `BUSINESS_TIMEZONE`, con su fecha operativa original. Hoy el levantamiento y la entrega solo se aceptan el día de la llegada.
+- DN-5, dos repartidores: pueden visitar la misma tienda el mismo día. Se muestra un aviso, se conservan ambos historiales
+  (ya ocurre) y cuenta la última captura válida de la tienda.
+- DN-6, anulación: una visita abierta por error se puede anular con motivo, responsable e historial, sin borrar registros.
+  Si hay movimientos relacionados, la estrategia de reversión se documenta antes de programarla.
+- DN-7, inventario insuficiente: se permite registrar una entrega mayor que el inventario disponible (ya ocurre) y se genera
+  una incidencia de conciliación. No se ocultan diferencias ni se modifica la carga inicial para cuadrar.
+- DN-8, carga de mercancía: producción la prepara; producción y repartidor confirman las cantidades. Establece el inventario
+  bajo responsabilidad del repartidor; las diferencias quedan registradas para conciliación.
+- DN-9, sobrantes y merma: la mercancía sobrante regresa cada día al almacén central. Se distinguen el sobrante esperado, la
+  devolución física y la diferencia. La merma retirada se registra y no vuelve al inventario disponible para venta.
 - Pedidos especiales: son adicionales a la reposición ordinaria y pueden superar temporalmente el stock objetivo (objetivo
   10, existencia 8, reposición 2, pedido especial 5: total solicitado 7). Una visita posterior no elimina, sustituye ni
   duplica uno pendiente. Van a fabricación bajo pedido y registrarlos no descuenta inventario físico.
-- Inventario insuficiente: si el repartidor entrega más de lo que tiene registrado, se permite capturar lo ocurrido y se
-  genera una incidencia de conciliación. No se ocultan diferencias ni se modifica la carga inicial para cuadrar.
+- Variantes: el administrador configura los productos y los habilita por tienda. El repartidor no modifica las sugerencias.
 - Inventario lineal: cada movimiento físico se contabiliza exactamente una vez. La carga es una transferencia entre
   inventarios; la entrega, una salida definitiva; la devolución, una transferencia de regreso; una corrección registra solo
   la diferencia entre versiones.
@@ -754,11 +768,19 @@ necesita su propio slice. El análisis está en `docs/FASE-0B-VISITAS.md`.
 Hasta autorizar expresamente la transición, las entregas a tiendas siguen descontando del inventario de producción como se
 describe en «Predicción de ventas».
 
+## Experiencia de usuario
+
+`docs/PRINCIPIOS-UX.md` es obligatorio para todo desarrollo nuevo con interfaz y para lo que se modifique dentro de un slice,
+en todos los módulos. Cada usuario, sin importar su experiencia con la tecnología, debe comprender dónde está, qué hace y por
+qué, qué debe capturar, cómo se obtuvo un resultado, qué consecuencias tiene su acción, si quedó registrada, qué sigue y cómo
+recuperarse de un error. No autoriza refactorizar la interfaz existente: los incumplimientos se listan en ese documento y se
+corrigen por slices autorizados.
+
 ## Fuera del alcance autorizado
 
 No implementar todavía:
 
-- inventario por repartidor, cargas, devoluciones y pedidos especiales de tiendas externas (reglas confirmadas; falta autorizar su slice)
+- lo no implementado de «Reparto a tiendas externas: reglas aprobadas» (falta autorizar cada slice)
 - modelo predictivo (autorizado solo como fase futura; ver «Predicción de ventas»)
 - rutas
 - funcionalidad de sucursal no listada en «Sucursales»
@@ -790,6 +812,7 @@ Todo slice debe comenzar informando: `Environment Preflight: READY`, `BLOCKED` o
 - Mantener diffs pequeños; respetar arquitectura y contratos; agregar pruebas pertinentes; evitar dependencias innecesarias y mantenimiento oportunista. Explicar decisiones no evidentes.
 - Al terminar ejecutar backend lint/tests/build y frontend lint/tests/build; Prisma validate y migrate status cuando apliquen; verificadores PostgreSQL pertinentes; `git diff --check`; revisar también archivos nuevos no rastreados y hacer code review final.
 - GitHub Actions (`.github/workflows/ci.yml`) repite en cada pull request y en `main`, contra un PostgreSQL desechable del runner: lint, pruebas y build de backend y frontend, Prisma validate, migraciones desde cero, que coincidan con el esquema y los verificadores de `backend/scripts/ci-verificadores.mjs` (localmente: `DATABASE_URL=<PostgreSQL local> node scripts/ci-verificadores.mjs [filtro]`). Un verificador nuevo se agrega a esa lista con su base aislada.
+- Si el slice tiene interfaz, revisar la definición de terminado de `docs/PRINCIPIOS-UX.md` y anotar en el PR lo que no aplica.
 - Informar resultados, limitaciones, hallazgos, impacto y entorno utilizado.
 
 ### Criterio de entrega y seguridad

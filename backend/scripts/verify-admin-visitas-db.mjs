@@ -8,6 +8,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../dist/app.module.js';
 import { PrismaService } from '../dist/db/prisma.service.js';
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../dist/modules/produccion/business-date.js';
+import { createVerifierSession } from './verifier-session.mjs';
 
 const database = new URL(process.env.DATABASE_URL ?? '');
 assert.ok(['localhost', '127.0.0.1', '::1'].includes(database.hostname), 'Este verificador solo permite PostgreSQL local');
@@ -15,6 +16,7 @@ const app = await NestFactory.create(AppModule, { logger: false });
 const prisma = app.get(PrismaService);
 const suffix = randomUUID().slice(0, 8);
 const fixture = { clienteIds: [], repartidorIds: [] };
+const sesiones = [];
 
 async function readScopedState(clienteIds) {
   const where = { clienteId: { in: clienteIds } };
@@ -59,9 +61,16 @@ try {
   await prisma.cliente.update({ where: { id: clienteOne.id }, data: { activo: false } });
   await prisma.repartidor.update({ where: { id: repartidorOne.id }, data: { activo: false } });
 
+  const administrador = await createVerifierSession(prisma, 'admin-visitas');
+  sesiones.push(administrador);
+  const cuentaRepartidor = await createVerifierSession(prisma, 'visitas-reparto', { rol: 'REPARTIDOR', repartidorId: repartidorTwo.id });
+  sesiones.push(cuentaRepartidor);
+  assert.equal((await globalThis.fetch(`${base}?fecha=2026-10-05`)).status, 401, 'El historial exige iniciar sesión');
+  assert.equal((await cuentaRepartidor.fetch(`${base}?fecha=2026-10-05`)).status, 403, 'El historial exige el permiso visitas:read');
+
   const allBefore = await readScopedState(fixture.clienteIds);
   const list = async (query = '') => {
-    const response = await globalThis.fetch(`${base}${query}`);
+    const response = await administrador.fetch(`${base}${query}`);
     return { status: response.status, body: await response.json() };
   };
 
@@ -94,11 +103,12 @@ try {
 
   const allAfter = await readScopedState(fixture.clienteIds);
   assert.deepEqual(allAfter, allBefore, 'La consulta no cambia visitas, existencias, pedidos ni bitácora');
-  console.log('Historial administrativo de visitas verificado con PostgreSQL local: filtros, visitas repetidas, inactivos, límites temporales y solo lectura.');
+  console.log('Historial administrativo de visitas verificado con PostgreSQL local: sesión y permiso, filtros, visitas repetidas, inactivos, límites temporales y solo lectura.');
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
 } finally {
+  for (const sesion of sesiones) await sesion.close();
   if (fixture.clienteIds.length) {
     await prisma.visitaCliente.deleteMany({ where: { clienteId: { in: fixture.clienteIds } } });
     await prisma.registroExistencias.deleteMany({ where: { clienteId: { in: fixture.clienteIds } } });
@@ -107,6 +117,7 @@ try {
     await prisma.cliente.deleteMany({ where: { id: { in: fixture.clienteIds } } });
   }
   if (fixture.repartidorIds.length) {
+    await prisma.usuarioInterno.updateMany({ where: { repartidorId: { in: fixture.repartidorIds } }, data: { repartidorId: null } });
     await prisma.repartidor.deleteMany({ where: { id: { in: fixture.repartidorIds } } });
   }
   await app.close();

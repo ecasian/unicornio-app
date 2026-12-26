@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import console from 'node:console';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
+import { URL } from 'node:url';
 import { PrismaClient } from '@prisma/client';
 
+const database = new URL(process.env.DATABASE_URL ?? '');
+assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(database.hostname), 'Este verificador solo permite PostgreSQL local');
 const prisma = new PrismaClient();
 
 try {
   const presentaciones = await prisma.presentacion.findMany({
     select: { nombre: true, litrosEquivalentes: true },
-    orderBy: { nombre: 'asc' },
+    // Por litros y no por nombre: el orden de «1 litro» y «1/2 litro» depende de la configuración regional de PostgreSQL.
+    orderBy: { litrosEquivalentes: 'desc' },
   });
   assert.deepEqual(presentaciones, [
     { nombre: '1 litro', litrosEquivalentes: 1 },

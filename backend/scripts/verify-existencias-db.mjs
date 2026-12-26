@@ -3,6 +3,7 @@ import console from 'node:console';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { URL } from 'node:url';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../dist/app.module.js';
@@ -10,6 +11,8 @@ import { PrismaService } from '../dist/db/prisma.service.js';
 import { createVerifierSession } from './verifier-session.mjs';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE } from '../dist/modules/stock-objetivo/stock-objetivo.service.js';
 
+const database = new URL(process.env.DATABASE_URL ?? '');
+assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(database.hostname), 'Este verificador solo permite PostgreSQL local');
 const app = await NestFactory.create(AppModule, { logger: ['error'] });
 const prisma = app.get(PrismaService);
 const suffix = randomUUID().slice(0, 8);

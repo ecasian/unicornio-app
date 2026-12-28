@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withCsrfMock } from '../../test-utils';
 import { AppRouter } from '../../app/router';
@@ -10,6 +10,7 @@ import type { Cliente } from '../../shared/api/clientes';
 import type { RegistroExistencias } from '../../shared/api/existencias';
 import type { Repartidor } from '../../shared/api/repartidores';
 import type { StockObjetivo } from '../../shared/api/stock-objetivo';
+import type { VisitaHoy } from '../../shared/api/visitas';
 
 const repartidor: Repartidor = { id: 1, nombre: 'Jonathan', activo: true, createdAt: '', updatedAt: '' };
 const cliente: Cliente = {
@@ -45,6 +46,7 @@ let arrivalId: number;
 let correctionFailure: string | null;
 let correctionCount: number;
 let historicalDetails: Map<number, RegistroExistencias['detalles']>;
+let visitasDeHoy: VisitaHoy[];
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -86,7 +88,7 @@ async function renderFlow(session: Record<string, unknown> = {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/repartidor']}><AppRouter /></MemoryRouter>
+        <RouterProvider router={createMemoryRouter([{ path: '*', element: <AppRouter /> }], { initialEntries: ['/repartidor'] })} />
       </QueryClientProvider>,
     );
   });
@@ -97,7 +99,7 @@ async function renderFlow(session: Record<string, unknown> = {
 async function openCapture() {
   const queryClient = await renderFlow();
   await click('Seleccionar repartidor Jonathan');
-  await click('Seleccionar cliente Punto Fresco');
+  await click('Seleccionar tienda Punto Fresco');
   await click('Llegué a la tienda');
   await click('Continuar al levantamiento');
   return queryClient;
@@ -127,6 +129,7 @@ beforeEach(() => {
   correctionFailure = null;
   correctionCount = 0;
   historicalDetails = new Map();
+  visitasDeHoy = [];
   fetchMock = vi.fn(async (resource: string, init?: RequestInit) => {
     const correctionMatch = resource.match(/\/clientes\/3\/registros-existencias\/(\d+)\/correcciones$/);
     if (correctionMatch && init?.method === 'POST') {
@@ -139,6 +142,7 @@ beforeEach(() => {
         return { ...item, registroExistenciasId: id, sabor: label.sabor, presentacion: label.presentacion };
       });
       historicalDetails.set(id, detalles);
+      visitasDeHoy = visitasDeHoy.map((item) => item.id === 11 ? { ...item, registroVigenteId: id } : item);
       const detallesPedido = payload.existencias.flatMap((existencia) => {
         const objetivo = stock.find((item) => item.saborId === existencia.saborId && item.presentacionId === existencia.presentacionId)!;
         const faltante = Math.max(objetivo.cantidad - existencia.cantidad, 0);
@@ -160,8 +164,10 @@ beforeEach(() => {
       if (arrivalFailure) return json({ message: arrivalFailure }, 500);
       const selectedClient = clientes.find((item) => resource.endsWith(`/clientes/${item.id}/visitas`))!;
       const payload = JSON.parse(String(init.body)) as { repartidorId: number };
-      return json({ id: arrivalId++, clienteId: selectedClient.id, repartidorId: payload.repartidorId,
-        llegadaAt: '2026-09-30T12:00:00.000Z' }, 201);
+      const visita: VisitaHoy = { id: arrivalId++, clienteId: selectedClient.id, repartidorId: payload.repartidorId,
+        llegadaAt: '2026-09-30T14:00:00.000Z', fecha: '2026-09-30', numeroDelDia: 1, estado: 'LLEGADA', registroVigenteId: null, entregaVigenteId: null };
+      visitasDeHoy.push(visita);
+      return json({ ...visita, retomada: false }, 201);
     }
     if (/\/clientes\/(3|4)\/registros-existencias$/.test(resource) && init?.method === 'POST') {
       if (delayedSave) return delayedSave;
@@ -175,6 +181,7 @@ beforeEach(() => {
         return { ...item, registroExistenciasId: 19, sabor: label.sabor, presentacion: label.presentacion };
       });
       historicalDetails.set(19, detalles);
+      visitasDeHoy = visitasDeHoy.map((item) => item.id === payload.visitaClienteId ? { ...item, estado: 'LEVANTADA', registroVigenteId: 19 } : item);
       const detallesPedido = (payload.existencias as { saborId: number; presentacionId: number; cantidad: number }[])
         .flatMap((existencia) => {
           const objetivo = selectedStock.find((item) => item.saborId === existencia.saborId
@@ -194,6 +201,9 @@ beforeEach(() => {
           movimiento: { id: 31, tipo: 'PEDIDO_PRODUCCION' } } : null }, 201);
     }
     if (init?.method && init.method !== 'GET') return json({ message: 'Método no permitido' }, 405);
+    const hoyMatch = resource.match(/\/clientes\/(\d+)\/visitas\/hoy\?repartidorId=1$/);
+    if (hoyMatch) return json({ fecha: '2026-09-30', timezone: 'America/Mexico_City', ahora: '2026-09-30T14:00:00.000Z', terminaAt: '2026-10-01T06:00:00.000Z',
+      diaAnterior: { fecha: '2026-09-29', limite: '2026-09-30T12:00:00.000Z', visitas: [] }, visitas: visitasDeHoy.filter((item) => item.clienteId === Number(hoyMatch[1])) });
     if (resource.endsWith('/repartidores?activo=true')) {
       return fail === 'repartidores' ? json({ message: 'Sin conexión' }, 503) : json(repartidores);
     }
@@ -227,7 +237,7 @@ describe('inicio de Repartidor', () => {
     expect(container.textContent).toContain('Repartidor: Jonathan');
     expect(container.textContent).not.toContain('¿Quién realiza la visita?');
     expect(container.querySelector('button[aria-label="Seleccionar repartidor Jonathan"]')).toBeNull();
-    expect(container.textContent).toContain('Selecciona el cliente');
+    expect(container.textContent).toContain('Selecciona la tienda');
     expect(container.textContent).not.toContain('Cambiar repartidor');
     expect([...container.querySelectorAll('button')].some((button) => button.textContent?.includes('Cambiar repartidor'))).toBe(false);
   });
@@ -236,7 +246,7 @@ describe('inicio de Repartidor', () => {
     await renderFlow({ id: 8, username: 'unlinked', nombre: 'Cuenta sin ficha', repartidorId: null,
       roles: ['REPARTIDOR'], permissions: ['auth:session', 'reparto:operate'] });
     expect(container.textContent).toContain('Tu cuenta no tiene una ficha vinculada');
-    expect(container.textContent).toContain('ADMIN_GENERAL');
+    expect(container.textContent).toContain('Pide a un administrador');
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/repartidores'))).toBe(false);
   });
 
@@ -256,13 +266,13 @@ describe('inicio de Repartidor', () => {
     clientes.push({ ...cliente, id: 4, nombre: 'Tienda inactiva', activo: false });
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    expect(container.textContent).toContain('Selecciona el cliente');
+    expect(container.textContent).toContain('Selecciona la tienda');
     expect(document.activeElement?.id).toBe('seleccionar-cliente');
     expect(container.textContent).toContain('5551234567');
     expect(container.textContent).toContain('Calle Norte 12');
     expect(container.textContent).not.toContain('Tienda inactiva');
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/clientes?activo=true')).toBe(true);
-    await click('Seleccionar cliente Punto Fresco');
+    await click('Seleccionar tienda Punto Fresco');
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/clientes/3/surtido-operativo')).toBe(true);
     expect(document.activeElement?.id).toBe('resumen-surtido');
     expect(container.textContent).toContain('Surtido de Punto Fresco');
@@ -283,7 +293,7 @@ describe('inicio de Repartidor', () => {
     stock = [];
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
+    await click('Seleccionar tienda Punto Fresco');
     expect(container.textContent).toContain('Sin surtido operativo');
     expect(container.textContent).toContain('No puede iniciarse el levantamiento');
     expect(button('Continuar al levantamiento').disabled).toBe(true);
@@ -294,7 +304,7 @@ describe('inicio de Repartidor', () => {
     delayedArrival = new Promise<Response>((resolve) => { resolveArrival = resolve; });
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
+    await click('Seleccionar tienda Punto Fresco');
     expect(button('Continuar al levantamiento').disabled).toBe(true);
     await click('Llegué a la tienda');
     expect(button('Registrando llegada…').disabled).toBe(true);
@@ -302,13 +312,13 @@ describe('inicio de Repartidor', () => {
     button('Registrando llegada…').click();
     const arrivals = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/clientes/3/visitas'));
     expect(arrivals).toHaveLength(1);
-    expect(JSON.parse(String(arrivals[0][1].body))).toEqual({ repartidorId: 1 });
-    await act(async () => { resolveArrival(json({ id: 11, clienteId: 3, repartidorId: 1,
-      llegadaAt: '2026-09-30T12:00:00.000Z' }, 201)); });
+    expect(JSON.parse(String(arrivals[0][1].body))).toEqual({ repartidorId: 1, fecha: '2026-09-30', numeroDelDia: 1 });
+    await act(async () => { resolveArrival(json({ id: 11, clienteId: 3, repartidorId: 1, llegadaAt: '2026-09-30T14:00:00.000Z', fecha: '2026-09-30',
+      numeroDelDia: 1, estado: 'LLEGADA', registroVigenteId: null, entregaVigenteId: null, retomada: false }, 201)); });
     await flush();
     expect(container.textContent).toContain('Llegada registrada');
     expect(container.textContent).toContain('Punto Fresco');
-    expect(container.textContent).toContain(new Date('2026-09-30T12:00:00.000Z').toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }));
+    expect(container.textContent).toContain(new Date('2026-09-30T14:00:00.000Z').toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Mexico_City' }));
     expect(button('Continuar al levantamiento').disabled).toBe(false);
   });
 
@@ -316,9 +326,9 @@ describe('inicio de Repartidor', () => {
     arrivalFailure = 'Fallo temporal';
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
+    await click('Seleccionar tienda Punto Fresco');
     await click('Llegué a la tienda');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Fallo temporal');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Por verificar');
     expect(button('Continuar al levantamiento').disabled).toBe(true);
     arrivalFailure = null;
     await click('Llegué a la tienda');
@@ -330,7 +340,7 @@ describe('inicio de Repartidor', () => {
     delayedStock = new Promise<Response>((resolve) => { resolveStock = resolve; });
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
+    await click('Seleccionar tienda Punto Fresco');
     expect(container.querySelector('[role="status"]')?.textContent).toContain('Cargando surtido');
     await act(async () => { resolveStock(json(stock)); });
     for (let index = 0; index < 3; index++) await flush();
@@ -346,42 +356,43 @@ describe('inicio de Repartidor', () => {
     await flush();
     fail = 'clientes';
     await click('Seleccionar repartidor Jonathan');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Sin conexión');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('El sistema tuvo un problema');
     fail = null;
     await click('Reintentar');
-    expect(button('Seleccionar cliente Punto Fresco')).toBeTruthy();
+    expect(button('Seleccionar tienda Punto Fresco')).toBeTruthy();
   });
 
   it('muestra loading del surtido y recupera un error sin perder las selecciones', async () => {
     fail = 'stock';
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Sin conexión');
+    await click('Seleccionar tienda Punto Fresco');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('El sistema tuvo un problema');
     fail = null;
     await click('Reintentar');
     expect(container.textContent).toContain('Surtido de Punto Fresco');
     expect(container.textContent).toContain('Fresa');
   });
 
-  it('conserva el repartidor al cambiar cliente y limpia ambos al volver al inicio', async () => {
+  it('conserva el repartidor al cambiar cliente y recupera la visita al volver a la tienda', async () => {
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
+    await click('Seleccionar tienda Punto Fresco');
     await click('Llegué a la tienda');
     expect(container.textContent).toContain('Llegada registrada');
-    await click('← Cambiar cliente');
+    await click('← Cambiar tienda');
     expect(container.textContent).toContain('Repartidor: Jonathan');
-    expect(button('Seleccionar cliente Punto Fresco')).toBeTruthy();
-    await click('Seleccionar cliente Punto Fresco');
-    expect(button('Continuar al levantamiento').disabled).toBe(true);
-    expect(container.textContent).not.toContain('Llegada registrada');
+    expect(button('Seleccionar tienda Punto Fresco')).toBeTruthy();
+    await click('Seleccionar tienda Punto Fresco');
+    expect(button('Continuar al levantamiento').disabled).toBe(false);
+    expect(container.textContent).toContain('Llegada registrada');
     await click('← Cambiar repartidor');
     expect(button('Seleccionar repartidor Jonathan')).toBeTruthy();
-    expect(container.textContent).not.toContain('Selecciona el cliente');
+    expect(container.textContent).not.toContain('Selecciona la tienda');
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
-    expect(button('Continuar al levantamiento').disabled).toBe(true);
+    await click('Seleccionar tienda Punto Fresco');
+    expect(button('Continuar al levantamiento').disabled).toBe(false);
+    expect(fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/clientes/3/visitas') && init?.method === 'POST')).toHaveLength(1);
   });
 
   it('no muestra el surtido de A mientras carga el surtido de B', async () => {
@@ -392,10 +403,10 @@ describe('inicio de Repartidor', () => {
     delayedStockB = new Promise<Response>((resolve) => { resolveB = resolve; });
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
+    await click('Seleccionar tienda Punto Fresco');
     expect(container.textContent).toContain('Fresa');
-    await click('← Cambiar cliente');
-    await click('Seleccionar cliente Punto Sur');
+    await click('← Cambiar tienda');
+    await click('Seleccionar tienda Punto Sur');
     expect(container.textContent).toContain('Surtido de Punto Sur');
     expect(container.querySelector('[role="status"]')?.textContent).toContain('Cargando surtido');
     expect(container.textContent).not.toContain('Fresa');
@@ -410,7 +421,7 @@ describe('inicio de Repartidor', () => {
     stock = [stockBase, { ...medioLitro, cantidad: 0 }];
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
+    await click('Seleccionar tienda Punto Fresco');
     expect(container.textContent).not.toContain('Sin surtido operativo');
     expect(container.textContent).toContain('1 litro');
     expect(container.textContent).toContain('1/2 litro');
@@ -423,14 +434,14 @@ describe('inicio de Repartidor', () => {
   it('identifica cada cliente con nombre y dirección para tecnologías de apoyo', async () => {
     await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    expect(button('Seleccionar cliente Punto Fresco').getAttribute('aria-label')).toContain('Dirección: Calle Norte 12');
+    expect(button('Seleccionar tienda Punto Fresco').getAttribute('aria-label')).toContain('Dirección: Calle Norte 12');
   });
 
   it('captura todas las combinaciones, incluido cero, y confirma el snapshot', async () => {
     await openCapture();
     const linksToHome = () => [...container.querySelectorAll<HTMLAnchorElement>('a[href="/"]')];
     expect(linksToHome().some((link) => link.textContent?.trim() === 'Volver al inicio')).toBe(false);
-    expect(container.textContent).toContain('Stock objetivo: 0 envases');
+    expect(container.textContent).toContain('Objetivo: 0 envases');
     expect(container.querySelectorAll('input[type="number"]')).toHaveLength(2);
     await enter('Fresa · 1 litro', '0');
     await enter('Fresa · 1/2 litro', '4');
@@ -471,7 +482,7 @@ describe('inicio de Repartidor', () => {
     await save('Guardar existencias');
     const before = fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/registros-existencias') && init?.method === 'POST').length;
     await click('Elegir otra tienda');
-    expect(container.textContent).toContain('Selecciona el cliente');
+    expect(container.textContent).toContain('Selecciona la tienda');
     expect(container.textContent).toContain('Repartidor:');
     expect(fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/registros-existencias') && init?.method === 'POST')).toHaveLength(before);
   });
@@ -496,7 +507,7 @@ describe('inicio de Repartidor', () => {
     await enter('Fresa · 1/2 litro', '6');
     await save('Guardar existencias');
     expect(container.textContent).toContain('Existencias guardadas');
-    expect(container.textContent).toContain('Este cliente no requiere producción.');
+    expect(container.textContent).toContain('Esta tienda no requiere producción.');
     expect(container.textContent).not.toContain('Pedido enviado automáticamente');
   });
 
@@ -507,8 +518,9 @@ describe('inicio de Repartidor', () => {
     await openCapture();
     await enter('Fresa · 1 litro', '9');
     await enter('Fresa · 1/2 litro', '4');
-    await click('← Cambiar cliente');
-    await click('Seleccionar cliente Punto Sur');
+    await click('← Cambiar tienda');
+    await click('Salir y descartar');
+    await click('Seleccionar tienda Punto Sur');
     expect(container.textContent).not.toContain('Fresa');
     expect(container.textContent).toContain('Nuez');
     expect(button('Continuar al levantamiento').disabled).toBe(true);
@@ -552,8 +564,7 @@ describe('inicio de Repartidor', () => {
     expect(fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/registros-existencias') && init?.method === 'POST')).toHaveLength(1);
     await act(async () => { resolveSave(json({ message: 'Fallo del servidor' }, 500)); });
     await flush();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Fallo del servidor');
-    expect(container.querySelector('[role="note"]')?.textContent).toContain('El servidor no confirmó el resultado');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Por verificar: no sabemos si tu levantamiento quedó guardado');
     expect((container.querySelector('input[type="number"]') as HTMLInputElement).value).toBe('3');
   });
 
@@ -565,8 +576,7 @@ describe('inicio de Repartidor', () => {
     await save('Guardar existencias');
     const posts = fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/registros-existencias') && init?.method === 'POST');
     expect(posts).toHaveLength(1);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Failed to fetch');
-    expect(container.querySelector('[role="note"]')?.textContent).toContain('Antes de reenviar, consulta Auditoría');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('todavía no aparece en el sistema');
     const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')];
     expect(inputs.map((input) => input.value)).toEqual(['3', '0']);
     await flush();
@@ -576,7 +586,7 @@ describe('inicio de Repartidor', () => {
   it('preserva la captura y bloquea el guardado si cambia el surtido remoto', async () => {
     const queryClient = await renderFlow();
     await click('Seleccionar repartidor Jonathan');
-    await click('Seleccionar cliente Punto Fresco');
+    await click('Seleccionar tienda Punto Fresco');
     await click('Llegué a la tienda');
     await click('Continuar al levantamiento');
     await enter('Fresa · 1 litro', '5');
@@ -587,6 +597,7 @@ describe('inicio de Repartidor', () => {
     expect((container.querySelector('input[type="number"]') as HTMLInputElement).value).toBe('5');
     expect(button('Revisar registro').disabled).toBe(true);
     await click('Recargar levantamiento');
+    await click('Salir y descartar');
     expect(container.querySelectorAll('input[type="number"]')).toHaveLength(0);
   });
 
@@ -608,7 +619,7 @@ describe('inicio de Repartidor', () => {
     await click('Corregir existencias');
     const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')];
     expect(inputs.map((input) => input.value)).toEqual(['0', '4']);
-    expect(container.textContent).toContain('Stock objetivo actual: 6 envases');
+    expect(container.textContent).toContain('Objetivo actual: 6 envases');
     expect(container.querySelectorAll('input')).toHaveLength(2);
     expect(button('Revisar registro').disabled).toBe(false);
     await enter('Fresa · 1/2 litro', '0');
@@ -627,7 +638,7 @@ describe('inicio de Repartidor', () => {
     await save('Guardar corrección');
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/21/correcciones'))).toBe(true);
     expect(container.textContent).toContain('Corrección guardada correctamente');
-    expect(container.textContent).toContain('Este cliente no requiere producción.');
+    expect(container.textContent).toContain('Esta tienda no requiere producción.');
   });
 
   it.each([
@@ -654,7 +665,7 @@ describe('inicio de Repartidor', () => {
     expect(button('Revisar registro').disabled).toBe(changed);
     expect(container.textContent?.includes('Este registro no puede corregirse con la configuración actual.')).toBe(changed);
     if (current.length === 1 || (changed && current.length === 2)) {
-      expect(container.textContent).toContain('Stock objetivo actual: no disponible');
+      expect(container.textContent).toContain('Objetivo actual: no disponible');
     }
   });
 
@@ -683,7 +694,7 @@ describe('inicio de Repartidor', () => {
     await enter('Fresa · 1 litro', '0');
     await enter('Fresa · 1/2 litro', '6');
     await save('Guardar existencias');
-    expect(container.textContent).toContain('Este cliente no requiere producción.');
+    expect(container.textContent).toContain('Esta tienda no requiere producción.');
     await click('Corregir existencias');
     await enter('Fresa · 1/2 litro', '3');
     await save('Guardar corrección');

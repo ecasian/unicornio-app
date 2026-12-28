@@ -4,6 +4,8 @@ import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext } fr
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../shared/api/request';
 import { authApi, type AuthUser } from '../shared/api/auth';
+import { mensajeDeError, resultadoIncierto } from '../shared/api/errores';
+import { antesDeSalir } from '../shared/antes-de-salir';
 import { inicioApi, type Pendiente } from '../shared/api/inicio';
 import { pedidosAnticipadosApi } from '../shared/api/pedidos-anticipados';
 import { itemActual, pestanaDe, pestanasDe, seccionesVisibles, tieneInicio, type SeccionId } from './navigation';
@@ -23,7 +25,7 @@ function LoadingSession() {
 function SessionError({ error }: { error: Error }) {
   return <main className="mx-auto max-w-xl p-6" role="alert">
     <h1 className="text-xl font-semibold">No se pudo comprobar la sesión</h1>
-    <p className="mt-2">{error.message}</p>
+    <p className="mt-2">{mensajeDeError(error)}</p>
     <button className="mt-4 rounded bg-slate-900 px-4 py-2 text-white" onClick={() => window.location.reload()}>Reintentar</button>
   </main>;
 }
@@ -44,7 +46,8 @@ export function AuthenticatedLayout() {
   const unauthorized = session.error instanceof ApiError && session.error.status === 401;
   if (session.isPending) return <LoadingSession />;
   if (unauthorized) return <Navigate to="/login" replace state={{ from: location }} />;
-  if (session.error) return <SessionError error={session.error} />;
+  // Con la sesión ya cargada, una revisión fallida por falta de señal no cierra la pantalla ni lo que se está capturando.
+  if (session.error && !session.data) return <SessionError error={session.error} />;
   if (!session.data) return <Navigate to="/login" replace state={{ from: location }} />;
   const requiredPermission = routePermission(location.pathname);
   if (requiredPermission && !session.data.permissions.includes(requiredPermission)) return <AccessDenied />;
@@ -159,7 +162,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
             <span className="block max-w-36 truncate text-sm font-semibold sm:max-w-64">{user.nombre}</span>
             <span className="hidden max-w-64 truncate text-xs text-slate-300 sm:block">{user.roles.map((role) => roleLabels[role] ?? role).join(' · ')}</span>
           </div>
-          <button type="button" className={`min-h-10 shrink-0 rounded bg-white/10 px-3 py-2 text-sm ${focoClaro}`} onClick={() => logout.mutate()} disabled={logout.isPending}>
+          <button type="button" className={`min-h-10 shrink-0 rounded bg-white/10 px-3 py-2 text-sm ${focoClaro}`} onClick={() => antesDeSalir(() => logout.mutate())} disabled={logout.isPending}>
             {logout.isPending ? 'Saliendo…' : 'Cerrar sesión'}
           </button>
         </div>
@@ -207,7 +210,7 @@ export function LoginPage() {
       const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
       navigate(from || '/', { replace: true });
     },
-    onError: (error: Error) => setErrorMessage(error.message),
+    onError: (error: Error) => setErrorMessage(resultadoIncierto(error) ? mensajeDeError(error) : error.message),
   });
   useEffect(() => {
     const expire = () => { queryClient.clear(); };

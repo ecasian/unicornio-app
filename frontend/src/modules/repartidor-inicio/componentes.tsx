@@ -1,6 +1,6 @@
 export function FlowHeader({ step }: { step: number }) {
   const steps = [
-    { name: 'Repartidor', short: 'Repart.' }, { name: 'Cliente', short: 'Cliente' },
+    { name: 'Repartidor', short: 'Repart.' }, { name: 'Tienda', short: 'Tienda' },
     { name: 'Surtido', short: 'Surtido' }, { name: 'Llegada', short: 'Llegada' },
     { name: 'Levantamiento', short: 'Captura' },
   ];

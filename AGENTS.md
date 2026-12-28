@@ -77,7 +77,9 @@ avance (llegada, levantada, entregada) se deriva del levantamiento y la entrega 
 recupera el avance de hoy con `GET /api/clientes/:id/visitas/hoy` (permiso `reparto:operate`; una cuenta `REPARTIDOR`
 solo consulta sus propias visitas). Una visita sin terminar se continúa de madrugada (DN-4, abajo). La pantalla no usa el
 almacenamiento del navegador para el avance: lleva la tienda en la dirección, retoma sola la última visita en su paso
-pendiente y distingue «Retomar visita» de «Registrar otra visita», que pide confirmación. Las visitas anteriores a
+pendiente y distingue «Retomar visita» de «Registrar otra visita», que pide confirmación. Ninguna actualización cierra ni
+reemplaza una captura con cantidades, y salir de ella pide confirmar. Sin respuesta, un guardado queda «por verificar»: se
+consulta al servidor, solo se confirma si coincide lo enviado y nunca se reenvía solo. Las visitas anteriores a
 estas columnas las conservan en nulo y se numeran por su hora de llegada, sin modificarlas.
 
 Continuidad de madrugada (DN-4): el levantamiento o la entrega que le falten a una visita iniciada antes de medianoche se

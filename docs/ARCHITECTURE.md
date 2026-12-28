@@ -584,10 +584,31 @@ sesiones revocables, códigos 401/403 y la matriz por endpoint.
    de hoy si ya existía. La pantalla lleva la selección en la dirección
    (`?repartidor=&tienda=`) y pide el avance a `GET /clientes/:id/visitas/hoy`:
    al recargar o volver continúa en el paso pendiente. Sin esa respuesta no
-   ofrece registrar la llegada. No guarda nada en el navegador. Si la respuesta
-   de una escritura se pierde, vuelve a consultar el avance antes de decidir.
-   «Retomar visita» solo cambia la visita que se muestra; «Registrar otra
-   visita» pide confirmación y envía el número siguiente.
+   ofrece registrar la llegada. «Retomar visita» solo cambia la visita que se
+   muestra; «Registrar otra visita» pide confirmación y envía el número
+   siguiente. Una pendiente de anoche se retoma con su día y su límite a la
+   vista; el plazo se mide con la hora del servidor (`ahora`), no con la del
+   dispositivo (`useVisitasDeTienda`). Tres reglas de la captura:
+   - *No se pierde sola.* La captura abierta vive en `VisitaTienda` y ninguna
+     actualización, cambio de día o guardado de otro equipo la cierra; si hay
+     conflicto se muestran ambas versiones y decide la persona. Con cantidades
+     sin guardar, navegar, usar Atrás o cerrar sesión pide confirmación
+     (`useCambiosSinGuardar`, que necesita el enrutador de datos de
+     `app/providers.tsx`) y recargar o cerrar muestra el aviso del navegador.
+   - *No se afirma lo que no se sabe.* Un guardado está guardando, confirmado,
+     rechazado (4xx) o por verificar (sin respuesta o 5xx). Por verificar
+     consulta al servidor y solo confirma si lo encontrado sigue a la versión
+     que había al abrir y tiene exactamente las mismas cantidades
+     (`useEnvioVerificado`). Nunca reenvía solo; repetir es acción de la persona
+     y vuelve a consultar antes.
+   - *Sin mensajes técnicos.* `shared/api/errores.ts` traduce los errores; el
+     estado y el id de solicitud solo van a la consola del navegador.
+   Límites: no se guarda nada en el equipo, así que se pierde lo no guardado si
+   el sistema cierra el navegador por la fuerza, se apaga el celular o vence la
+   sesión. Falta la clave de solicitud y la versión esperada (PR 4): una
+   petición atrasada que llega después de que la persona la repitió crea otra
+   versión de la entrega con las mismas cantidades, y dos equipos que capturan
+   exactamente lo mismo no se distinguen.
 4. El repartidor introduce una cantidad no negativa para **cada** combinación,
    incluidos los ceros.
 5. El backend valida la visita del mismo cliente y repartidor, que su llegada

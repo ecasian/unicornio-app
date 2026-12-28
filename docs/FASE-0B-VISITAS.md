@@ -8,7 +8,7 @@ Fecha: 24 de diciembre de 2026. Código auditado: `main` en `0bab3e7`.
 diciembre autorizó integrar el PR 1 y aprobó DN-1 a DN-9 (sección 11). Los PR 4 a 7 y las fases posteriores siguen sin
 autorizar. Cada merge requiere autorización independiente.
 
-## Estado al 26 de diciembre de 2026
+## Estado al 27 de diciembre de 2026
 
 - **Aprobado:** la regla de negocio está decidida.
 - **Implementado:** el código existe; se indica si está en `main` o solo en una rama.
@@ -18,9 +18,10 @@ autorizar. Cada merge requiere autorización independiente.
 | Elemento | Aprobado | Implementado | Verificado | Pendiente |
 |---|---|---|---|---|
 | PR 1: verificadores (GitHub 81) | Sí | Sí, en `main` (`538a093`) | Local, CI de `main` y despliegue en staging | Nada |
-| PR 2: API de visitas (GitHub 82) | Sí | Solo en su rama | Local y CI | Correcciones de la sección 13, merge y staging |
-| PR 3: pantalla (GitHub 83) | Sí | Solo en su rama | Local, CI y navegador en tamaño de celular | Correcciones de la sección 13, merge, staging y celular real |
-| DN-1 a DN-9 | Sí | No, salvo lo parcial de la sección 11 | No | Autorizar su programación |
+| PR 2: API de visitas (GitHub 82) | Sí | Solo en su rama, con DN-4 | Local, PostgreSQL desechable y CI | Merge y staging |
+| PR 3: pantalla (GitHub 83) | Sí | Solo en su rama, con V1 a V5 corregidos | Local, CI y navegador en tamaño de celular | Merge, staging y celular real |
+| DN-4 | Sí, y autorizado adelantarla | Solo en las ramas de los PR 82 y 83 | Local y CI | Lo que depende de DN-2 (sección 13) |
+| DN-1 a DN-3 y DN-5 a DN-9 | Sí | No, salvo lo parcial de la sección 11 | No | Autorizar su programación |
 | PR 4 a 7 | No | No | No | Autorización |
 | Principios de UX (`docs/PRINCIPIOS-UX.md`) | Sí | Como norma documental | No aplica | Corregir los incumplimientos listados, sin refactorización general |
 
@@ -408,7 +409,7 @@ El usuario aprobó DN-1 a DN-9 el 26 de diciembre de 2026. **Aprobar la regla no
 | DN-1 | Conservar por separado el faltante de la tienda después de la entrega y la salida real de inventario. Una misma necesidad no se cuenta dos veces | PR 6 | Pendiente |
 | DN-2 | Un pedido queda procesado cuando producción confirma explícitamente que lo incorporó a la planificación. Se registran responsable y fecha. El cambio de día no lo procesa | PR 6 | Pendiente |
 | DN-3 | Lo procesado y pendiente de entrega se descuenta de las necesidades equivalentes posteriores hasta entregarse o cancelarse, con entregas parciales | Después del PR 6 | Pendiente |
-| DN-4 | Una visita iniciada antes de medianoche se puede terminar hasta las 06:00 del día siguiente, con su fecha operativa original y la zona horaria comercial | PR 4 en el plan; se recomienda adelantarla (sección 13) | Pendiente |
+| DN-4 | Una visita iniciada antes de medianoche se puede terminar hasta las 06:00 del día siguiente, con su fecha operativa original y la zona horaria comercial | PR 82 y 83, adelantada del PR 4 | En ramas, sin integrar (sección 13) |
 | DN-5 | Dos repartidores pueden visitar la misma tienda el mismo día. Se muestra un aviso, se conservan ambos historiales y cuenta la última captura válida de la tienda | Aviso y última captura: PR 6 | Parcial: ambos historiales ya se conservan |
 | DN-6 | Se puede anular una visita abierta por error, con motivo, responsable e historial, sin borrar registros | Slice propio | Pendiente |
 | DN-7 | Se puede registrar una entrega mayor que el inventario disponible y se genera una incidencia de conciliación | Inventario por repartidor | Parcial: hoy se permite, sin incidencia |
@@ -459,8 +460,8 @@ No detienen esta fase. La recomendación acompaña a cada pregunta.
 
 - DN-2: ¿se confirma por pedido o por día completo, y se puede deshacer? Se recomienda por día, con detalle por tienda, y
   deshacer solo con motivo.
-- DN-4: un levantamiento de las 02:00 genera un pedido con fecha del día anterior, que producción pudo haber consultado.
-  Se recomienda que quede como no procesado y se muestre como llegado después de la planificación.
+- DN-4 con DN-2: un levantamiento de las 02:00 genera un pedido con fecha del día anterior, que producción pudo haber
+  consultado. La propuesta está en la sección 13, «Dependencia con DN-2».
 - DN-5: ¿qué ve un repartidor de la visita de otro? Se recomienda solo que existe y su hora, sin nombre ni cantidades.
 - DN-6: ¿quién anula? Se recomienda el repartidor mientras solo haya llegada y un administrador en los demás casos.
 
@@ -473,7 +474,7 @@ Cada PR es independiente, se revisa por separado y no se integra sin autorizaci�
 | 1 (integrado) | `test/verificadores-tiendas-ci` | Sesión en `verify-admin-visitas-db` y seis verificadores de tiendas en el CI | No | Nada |
 | 2 | `feat/visita-retomable-api` | Número de visita, llegada idempotente, `GET visitas/hoy` y permisos (R01, R02) | Sí | 1 |
 | 3 | `feat/visita-retomable-pantalla` | Retomar en el paso pendiente, «Registrar otra visita» y avisos de resultado incierto (R03, R04) | No | 2 |
-| 4 | `feat/capturas-idempotentes` | Clave de solicitud, versión esperada y conflictos con el registro vigente (R05 a R07); R12 con DN-4 | Sí | 3 |
+| 4 | `feat/capturas-idempotentes` | Clave de solicitud, versión esperada y conflictos con el registro vigente (R05 a R07). R12 se adelantó a los PR 82 y 83 | Sí | 3 |
 | 5 | `fix/venta-estimada-sin-captura` | Ignorar visitas sin levantamiento en la venta estimada (R09) | No | 1 |
 | 6 | `feat/pedido-ultima-captura` | Última captura de la tienda, faltante y salida separados, confirmación de producción y aviso de dos repartidores (R08, R11; DN-1, DN-2, DN-5) | Sí | 4 |
 | 7 | `feat/historicos-inmutables` | Triggers de inmutabilidad (R13) | Sí | 6 |
@@ -492,10 +493,12 @@ contempla productos adicionales ni pedidos especiales de tiendas externas.
 
 Fecha: 26 de diciembre de 2026. Código revisado: `4710898` (API) y `7f3b4fb` (pantalla). El servidor se probó con
 PostgreSQL 16 desechable en una zona horaria donde acababa de pasar la medianoche y con cuentas `REPARTIDOR` reales; la
-misma prueba se repitió con el código de `main`. La pantalla se probó con el servidor simulado de sus pruebas. Ningún
-cambio se hizo en esos PR.
+misma prueba se repitió con el código de `main`. La pantalla se probó con el servidor simulado de sus pruebas.
 
-### Requieren corrección antes del merge
+**Las correcciones de V1 a V5 se autorizaron después y están en esas ramas, sin integrar.** Las dos tablas siguientes
+conservan los hallazgos como se encontraron.
+
+### Hallazgos corregidos en las ramas
 
 | # | Hallazgo | Evidencia | Corrección propuesta |
 |---|---|---|---|
@@ -505,13 +508,59 @@ cambio se hizo en esos PR.
 | V4 | **Los avisos nuevos muestran texto técnico en inglés** | S7: «El servidor no confirmó tu llegada (Failed to fetch)» | Quitar el detalle técnico; decir qué revisar |
 | V5 | `AGENTS.md` del PR 82 dice que al cambiar el día la visita ya no se retoma | Contradice DN-4 | Corregir la frase junto con V1 |
 
+### Cómo quedaron
+
+| # | Causa raíz | Corrección |
+|---|---|---|
+| V1 | La API identificaba la visita solo por el día actual y la pantalla mostraba únicamente esa lista | `visitas/plazo-visita.ts` define el plazo una sola vez para la consulta, la llegada, el levantamiento y la entrega. `visitas/hoy` devuelve aparte `diaAnterior`. La pantalla ofrece la pendiente con su fecha y su límite |
+| V2 | El formulario abierto dependía de los datos del servidor: cada actualización podía desmontarlo | La captura abierta se guarda aparte, con la versión que había al abrirla. Salir con cantidades pide confirmar; un cambio de otro equipo se muestra y decide la persona |
+| V3 | Cualquier error, incluida la falta de respuesta, se trataba como rechazo | Cuatro estados: guardando, confirmado, rechazado y por verificar. Sin respuesta se consulta al servidor y solo se confirma si la versión sigue a la que había y las cantidades son iguales. Nunca reenvía solo |
+| V4 | Se mostraba el mensaje del navegador o del servidor tal cual | Un solo lugar traduce los errores (`shared/api/errores.ts`); el detalle técnico queda en la consola |
+| V5 | La regla cambió después de escribir el PR 82 | `AGENTS.md`, `ARCHITECTURE.md` y `README.md` corregidos en las ramas |
+
+Al reproducirlos apareció otro caso de V2: si fallaba por señal la revisión de la sesión, toda la página se reemplazaba por
+«No se pudo comprobar la sesión: Failed to fetch» y se perdía la captura. También está corregido.
+
+**Límite exacto.** Cuenta la hora del servidor al guardar, en `BUSINESS_TIMEZONE`: 05:59:59.999 se acepta y 06:00:00.000
+ya no. La visita, su número y su pedido conservan el día original; levantamiento, entrega y movimientos guardan su instante
+real. De madrugada solo se registra lo que falta: una entrega ya guardada no se corrige al día siguiente. La corrección
+del levantamiento no tenía límite de fecha y no cambió.
+
+### Dependencia con DN-2: pedidos que llegan de madrugada
+
+Un levantamiento de madrugada agrega un pedido al día original. **No modifica ningún pedido existente**, pero la lista de
+ese día crece y producción pudo haberla consultado. Hoy el sistema no sabe si producción ya la usó, porque esa confirmación
+es DN-2 y no existe. Mientras tanto, la pantalla pide al repartidor avisar a producción.
+
+Propuesta para el PR 6, sin programar:
+
+1. Al confirmar un día, guardar responsable, hora y los pedidos incluidos.
+2. Un pedido que llega después de la confirmación se muestra aparte, como «llegó después de planificar», sin sumarse al
+   total confirmado.
+3. Producción lo incorpora de forma explícita, al mismo día o al siguiente, y queda registrado.
+
+### Lo que sigue necesitando el PR 4
+
+La verificación por cantidades cubre la respuesta perdida, pero no sustituye una clave de solicitud ni una versión esperada:
+
+- Una petición atrasada que llega después de que la persona la repitió crea otra versión de la entrega con las mismas
+  cantidades. El inventario no se descuenta dos veces.
+- Si otro equipo guarda una entrega distinta entre la última consulta y el envío, el servidor la toma como una corrección
+  de esa. Se conservan ambas versiones.
+- Dos equipos que capturan exactamente lo mismo no se distinguen: se confirma que esas cantidades están registradas.
+
+### Lo que la pantalla no puede proteger
+
+Nada se guarda en el celular. Se pierde lo no guardado si el sistema cierra el navegador por la fuerza, se apaga el
+equipo o vence la sesión. El aviso al recargar o cerrar la pestaña lo muestra el navegador, y algunos celulares lo omiten.
+
 ### Corresponden a fases posteriores
 
 | # | Hallazgo | Por qué puede esperar | Fase |
 |---|---|---|---|
 | V6 | Dos repartidores en la misma tienda: ambos historiales se conservan, pero ninguno recibe aviso y los dos pedidos se suman (8 y 1) | Igual que hoy. El modelo es compatible: la visita incluye al repartidor. El aviso necesita definir qué se revela sin romper la privacidad | PR 6 |
 | V7 | Dos visitas legítimas suman dos pedidos | Igual que hoy. La confirmación del PR 83 lo advierte | PR 6 |
-| V8 | Repetir el envío de una entrega crea otra versión, sin otro descuento; levantamiento y corrección responden 409 | Protegido por visita; falta la clave de solicitud | PR 4 |
+| V8 | Repetir el envío de una entrega crea otra versión, sin otro descuento; levantamiento y corrección responden 409 | Protegido por visita; la pantalla consulta antes de repetir. Falta la clave de solicitud | PR 4 |
 | V9 | Una llegada por error queda abierta y se retoma todo el día con su hora original | No genera pedido ni inventario | DN-6 |
 
 ### Lo que se sostiene
@@ -549,8 +598,8 @@ Frontend terminó entre 40 segundos y 2 minutos antes.
   `ALTER TABLE "VisitaCliente" DROP COLUMN "numeroDelDia", DROP COLUMN "fechaLocal";`
 - En producción, además: respaldo verificado antes y ventana sin rutas abiertas.
 
-**Recomendación:** no integrar los PR 82 y 83 todavía. Corregir V1 a V5 en sus ramas, repetir sus pruebas y entonces pedir
-la autorización de ambos.
+**Recomendación:** con V1 a V5 corregidos, pedir la autorización de los PR 82 y 83 juntos, fuera del horario de reparto, y
+validar en staging con un celular físico antes de considerar producción.
 
 ## Límites de esta auditoría
 

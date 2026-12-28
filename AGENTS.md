@@ -746,7 +746,7 @@ cálculo propuesto y las pruebas están en `docs/FASE-0B-VISITAS.md`.
 - DN-3, pedido procesado sin entregar: se descuenta de las necesidades equivalentes posteriores hasta su entrega o
   cancelación, considerando entregas parciales.
 - DN-4, medianoche: una visita iniciada antes de medianoche se puede terminar hasta las 06:00 del día siguiente en
-  `BUSINESS_TIMEZONE`, con su fecha operativa original. Hoy el levantamiento y la entrega solo se aceptan el día de la llegada.
+  `BUSINESS_TIMEZONE`, con su fecha operativa original. Programada en los PR 82 y 83 (sección «Visitas a tiendas externas»).
 - DN-5, dos repartidores: pueden visitar la misma tienda el mismo día. Se muestra un aviso, se conservan ambos historiales
   (ya ocurre) y cuenta la última captura válida de la tienda.
 - DN-6, anulación: una visita abierta por error se puede anular con motivo, responsable e historial, sin borrar registros.

@@ -109,7 +109,8 @@ no se revisó. No se corrige nada en este cambio.
 | U9 | Cinco confirmaciones usan el cuadro del navegador, que no nombra la acción en el botón | Terminales, propuesta de abastecimiento y stock objetivo de sucursal | 5 | Baja |
 | U10 | Los pedidos de tiendas pueden incluir visitas repetidas y se muestran como total definitivo | `/produccion` y «Qué producir»; se resuelve con la Fase 0B | 16 | Alta |
 
-Los hallazgos de la pantalla del repartidor aún sin integrar (PR 83) están en `docs/FASE-0B-VISITAS.md`, sección 13.
+En la pantalla del repartidor, el PR 83 (sin integrar) corrige U1 a U3 y U5, y deja «tienda» como único nombre (U4) y explica el
+pedido (U6). El detalle está en `docs/FASE-0B-VISITAS.md`, sección 13. Las demás pantallas siguen pendientes.
 
 **Orden sugerido:** U1 y U2 juntos en `shared/api`, porque benefician a todos los módulos; U3 al tocar cada formulario; los
 demás, cuando un slice modifique esa pantalla.

@@ -735,21 +735,37 @@ describe('V6: dos equipos en la misma visita', () => {
     expect(texto()).toContain('Entrega corregida: 7 envases');
   });
 
-  it('T02: con la consulta de A sin terminar tampoco se sustituye nada', async () => {
-    await capturarEntrega('7');
-    nuevaEntrega(visitas[0]!, 8);
-    const original = fetch; let soltar = () => {};
+  /** Detiene las consultas (GET) que coinciden hasta soltarlas; así el orden de las respuestas no depende del equipo. */
+  function detener(ruta: RegExp) {
+    const original = fetch; const enEspera: (() => void)[] = []; let detenidas = true;
     vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
-      if (String(args[0]).endsWith('/entrega') && !args[1]?.method) await new Promise<void>((r) => { soltar = r; });
+      if (detenidas && !args[1]?.method && ruta.test(String(args[0]))) await new Promise<void>((r) => { enEspera.push(r); });
       return original(...args);
     });
-    await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
+    return async () => { detenidas = false; for (const soltar of enEspera) soltar(); await flush(); };
+  }
+
+  it('T02: con las consultas de A sin terminar tampoco se sustituye nada', async () => {
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8);
+    const soltar = detener(/\/visitas\/hoy|\/entrega$/); await volverALaPantalla();
     await guardarEntrega();
-    expect(versiones()).toEqual([[8, 0]]);
-    expect(comparado()[0]).toBe(V6);
-    soltar(); await flush();
+    const revisar = () => { expect(versiones()).toEqual([[8, 0]]); expect(comparado()[0]).toBe(V6); expect(campo('entrega-7-1-entregado')?.value).toBe('7'); };
+    revisar();
+    await soltar();
+    revisar();
+  });
+
+  it('T02: si ya se sabe que hay otra entrega y todavía no carga, espera a compararla y no deja guardar', async () => {
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8);
+    const soltar = detener(/\/entrega$/); await volverALaPantalla();
+    expect(texto()).toContain('Esta visita tiene una entrega guardada más recienteCargándola…');
+    expect(buscar('Guardar entrega')).toBeUndefined();
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    await soltar();
     expect(comparado()[0]).toBe(V6);
     expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    expect(versiones()).toEqual([[8, 0]]);
+    expect(envios).toHaveLength(0);
   });
 
   it('dejar lo del sistema conserva la vigente y pide confirmar antes de perder lo escrito', async () => {
@@ -998,7 +1014,7 @@ describe('UX-01: el encabezado y la captura dicen lo mismo', () => {
     const soltar: (() => void)[] = [];
     // El servidor respondió antes de la entrega del otro equipo, pero la respuesta viene en camino.
     interceptar(/\/visitas\/hoy|\/entrega$/, async (pedir) => { const vieja = await pedir(); await new Promise<void>((r) => { soltar.push(r); }); return vieja; });
-    await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); await new Promise((r) => setTimeout(r, 0)); });
+    await volverALaPantalla();
     expect(soltar).toHaveLength(2);
     nuevaEntrega(visitas[0]!, 8); await guardarEntrega();
     const revisar = () => { expect(encabezado()).toMatch(ENTREGADA); expect(comparado()[0]).toBe('Entregado Diferente: escribiste 1 menos | 7 | 8'); };

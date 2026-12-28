@@ -93,7 +93,8 @@ const rules: PermissionRule[] = [
   { method: 'GET', path: /^\/api\/clientes\/\d+\/registros-existencias\/\d+$/, permission: 'reparto:operate' },
   { method: 'GET', path: /^\/api\/clientes\/\d+\/visitas\/hoy$/, permission: 'reparto:operate' },
   { method: 'GET', path: /^\/api\/clientes\/\d+\/visitas\/\d+\/entrega$/, permission: 'reparto:operate' },
-  { method: 'POST', path: /^\/api\/clientes\/\d+\/visitas(\/\d+\/entrega)?$/, permission: 'reparto:operate' },
+  { method: 'GET', path: /^\/api\/clientes\/\d+\/visitas\/\d+\/solicitudes\/[0-9a-f-]{36}$/i, permission: 'reparto:operate' },
+  { method: 'POST', path: /^\/api\/clientes\/\d+\/visitas(\/\d+\/entrega(\/\d+\/correcciones)?)?$/, permission: 'reparto:operate' },
   { method: 'POST', path: /^\/api\/clientes\/\d+\/registros-existencias(\/\d+\/correcciones)?$/, permission: 'reparto:operate' },
   { method: 'GET', path: /^\/api\/clientes(\/\d+)?$/, permission: 'clientes:read' },
   { method: 'POST', path: /^\/api\/clientes$/, permission: 'clientes:manage' },
@@ -244,7 +245,7 @@ export class RepartidorScopeGuard implements CanActivate {
         throw new ForbiddenException('Solo puedes consultar tus propias visitas');
       }
     }
-    const entregaMatch = path.match(/^\/api\/clientes\/(\d+)\/visitas\/(\d+)\/entrega$/);
+    const entregaMatch = path.match(/^\/api\/clientes\/(\d+)\/visitas\/(\d+)\/(?:entrega(?:\/\d+\/correcciones)?|solicitudes\/[0-9a-f-]{36})$/i);
     if (entregaMatch && (method === 'GET' || method === 'POST')) {
       const visita = await this.prisma.visitaCliente.findUnique({ where: { id: Number(entregaMatch[2]) }, select: { repartidorId: true, clienteId: true } });
       const cuerpo = method === 'POST' ? Number((request.body as { repartidorId?: number }).repartidorId) : assignedId;

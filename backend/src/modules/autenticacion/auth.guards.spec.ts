@@ -24,6 +24,8 @@ describe('permission matrix', () => {
     ['GET', '/api/insumos', 'insumos:read'],
     ['GET', '/api/clientes/3/visitas/9/entrega', 'reparto:operate'],
     ['POST', '/api/clientes/3/visitas/9/entrega', 'reparto:operate'],
+    ['POST', '/api/clientes/3/visitas/9/entrega/4/correcciones', 'reparto:operate'],
+    ['GET', '/api/clientes/3/visitas/9/solicitudes/6f9619ff-8b86-4011-b42d-00c04fc964ff', 'reparto:operate'],
     ['PUT', '/api/pos/productos/4/receta', 'pos:manage'],
     ['GET', '/api/inventario-insumos', 'insumos:read'],
     ['POST', '/api/insumos', 'insumos:manage'],
@@ -244,5 +246,12 @@ describe('permission matrix', () => {
     await expect(spoofedDelivery.guard.canActivate(spoofedDelivery.execution)).rejects.toBeInstanceOf(ForbiddenException);
     const ownDelivery = build('/api/clientes/9/visitas/3/entrega', 'POST', { repartidorId: 5, clienteId: 9 }, 5);
     await expect(ownDelivery.guard.canActivate(ownDelivery.execution)).resolves.toBe(true);
+    // La corrección de la entrega y la consulta por clave siguen la misma regla, también con la clave en mayúsculas.
+    for (const [ruta, metodo] of [['entrega/4/correcciones', 'POST'], ['solicitudes/6F9619FF-8B86-4011-B42D-00C04FC964FF', 'GET']] as const) {
+      const ajena = build(`/api/clientes/9/visitas/3/${ruta}`, metodo, { repartidorId: 6, clienteId: 9 }, 5);
+      await expect(ajena.guard.canActivate(ajena.execution)).rejects.toBeInstanceOf(ForbiddenException);
+      const propia = build(`/api/clientes/9/visitas/3/${ruta}`, metodo, { repartidorId: 5, clienteId: 9 }, 5);
+      await expect(propia.guard.canActivate(propia.execution)).resolves.toBe(true);
+    }
   });
 });

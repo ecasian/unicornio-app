@@ -79,6 +79,7 @@ try {
       contar: (visitaClienteId, cantidad, repartidorId = ana.id, cuenta = cuentaAna) => pedir(cuenta, 'POST', `${base}/registros-existencias`, { repartidorId, visitaClienteId, existencias: [{ ...clave, cantidad }] }),
       corregir: (id, cantidad) => pedir(cuentaAna, 'POST', `${base}/registros-existencias/${id}/correcciones`, { existencias: [{ ...clave, cantidad }] }),
       entregar: (id, entregado, repartidorId = ana.id, cuenta = cuentaAna) => pedir(cuenta, 'POST', `${base}/visitas/${id}/entrega`, { repartidorId, detalles: [{ ...clave, entregado, merma: 0 }] }),
+      corregirEntrega: (id, entregaId, entregado) => pedir(cuentaAna, 'POST', `${base}/visitas/${id}/entrega/${entregaId}/correcciones`, { repartidorId: ana.id, detalles: [{ ...clave, entregado, merma: 0 }] }),
       visitas: () => prisma.visitaCliente.findMany({ where: { clienteId: tienda.id }, orderBy: { id: 'asc' } }),
       litros: async () => Number((await prisma.movimientoInventarioProduccion.aggregate({ where: { saborId: sabor.id }, _sum: { litros: true } }))._sum.litros ?? 0),
       producir: async (fecha) => (await ok(pedir(admin, 'GET', `/produccion?fecha=${fecha}`), 200)).consolidado.find((p) => p.saborId === sabor.id)?.cantidad ?? 0,
@@ -173,12 +174,13 @@ try {
     reloj('2027-07-05T23:00:00');
     const visita = await ok(t.llegar(), 201);
     await ok(t.contar(visita.id, 2), 201);
-    await ok(t.entregar(visita.id, 5), 201);
-    await ok(t.entregar(visita.id, 6), 201);
+    const { id: original } = await ok(t.entregar(visita.id, 5), 201);
+    const { id: vigente } = await ok(t.corregirEntrega(visita.id, original, 6), 201);
     reloj('2027-07-06T00:30:00');
-    const rechazo = await t.entregar(visita.id, 8);
-    assert.equal(rechazo.status, 409);
-    assert.match(rechazo.body.message, /ya está registrada/);
+    for (const rechazo of [await t.entregar(visita.id, 8), await t.corregirEntrega(visita.id, vigente, 8)]) {
+      assert.equal(rechazo.status, 409);
+      assert.match(rechazo.body.message, /ya está registrada/);
+    }
     assert.deepEqual([await prisma.entregaVisita.count({ where: { visitaClienteId: visita.id } }), await t.litros()], [2, -6]);
     const u = await escenario();
     reloj('2027-07-05T23:00:00');

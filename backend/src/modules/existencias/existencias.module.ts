@@ -7,5 +7,6 @@ import { ExistenciasService } from './existencias.service.js';
   imports: [StockObjetivoModule],
   controllers: [ExistenciasController],
   providers: [ExistenciasService],
+  exports: [ExistenciasService],
 })
 export class ExistenciasModule {}

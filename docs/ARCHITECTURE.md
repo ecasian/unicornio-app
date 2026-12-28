@@ -198,6 +198,44 @@ entidades porque su resultado se calcula y no se persiste.
    cambió el día, devuelve la visita de anoche dentro del plazo o responde 409,
    sin registrar otra. Sin número ni fecha (pantallas anteriores) se retoma la
    más reciente de hoy o, dentro del plazo, la de ayer sin terminar.
+
+   **Capturas idempotentes** (`visitas/solicitud-reparto.ts`). Las cuatro
+   escrituras (levantamiento, entrega y sus correcciones) siguen el mismo orden
+   dentro de su transacción: candado de la clave (`pg_advisory_xact_lock` sobre
+   `solicitud-reparto:<uuid en minúsculas>`), búsqueda de la clave en las dos
+   tablas, candado de la tienda, reglas (visita, versión, plazo, combinaciones),
+   candado de producción si es entrega, escritura y auditoría. Ese orden evita
+   interbloqueos y hace que un reintento se confirme aunque hoy ya no pudiera
+   guardarse. La intención se compara como texto (`contenidoDe`) y se
+   reconstruye de los registros, que son inmutables; no se guarda aparte.
+
+   | Respuesta | Cuándo |
+   |---|---|
+   | 201 `repetida: false` | Se guardó |
+   | 200 `repetida: true` | La clave ya había guardado lo mismo; devuelve ese registro con su `vigente` |
+   | 409 `CLAVE_EN_USO` | La clave guardó otra cosa; sin datos |
+   | 409 `YA_REGISTRADA` | Se quiso crear y ya existe; trae `vigente` y `correccionPermitida` |
+   | 409 `VERSION_ANTERIOR` | Se corrige una versión que ya no es la vigente; trae la vigente |
+   | 409 `PLAZO_VENCIDO`, `SOLO_MISMO_DIA` | Plazo de DN-4 |
+
+   La consulta por clave lee sin esperar candados: con la escritura en proceso
+   responde `SIN_CONFIRMAR`, que no es una falla. La entrega devuelve además
+   `registroVigenteId`: si el conteo cambió mientras se capturaba, la entrega se
+   guarda igual (es un hecho físico) y la pantalla puede avisarlo.
+
+   *Trazabilidad.* `EventoAuditoria` guarda en la misma transacción el
+   `actorUsuarioId` (la cuenta que guardó) y en `metadata` el `recurso`, el
+   `targetId` (la versión), `creada`, `repartidorId` (el de la visita), `visitaId`
+   y `corrigeId`. El responsable de una versión es el actor del evento
+   `MUTATION_SUCCEEDED` con ese `targetId` y `creada: true`; un reintento queda con
+   `creada: false`. Los eventos anteriores no llevan esos datos ni se completan.
+
+   *Cómo retirar la compatibilidad sin clave.* 1) Con la pantalla nueva en
+   operación, contar por día los registros nuevos con `claveSolicitud` nula en
+   ambas tablas. 2) Tras 14 días seguidos en cero, quitar `IsOptional` en
+   `ClaveSolicitud()` y volver obligatoria la clave en `solicitudRepetida`.
+   3) Cambiar el caso T16 del verificador para exigir 400 sin clave. La columna
+   sigue aceptando nulos por el historial; no se inventan claves anteriores.
    `GET /clientes/:id/visitas/hoy` devuelve `ahora` y `terminaAt` del servidor,
    las visitas del día con su avance derivado y los ids del levantamiento y la
    entrega vigentes y, aparte, `diaAnterior` con las de ayer y su `limite`. Dos visitas legítimas siguen generando dos pedidos vigentes; esa
@@ -607,10 +645,8 @@ sesiones revocables, códigos 401/403 y la matriz por endpoint.
      estado y el id de solicitud solo van a la consola del navegador.
    Límites: no se guarda nada en el equipo, así que se pierde lo no guardado si
    el sistema cierra el navegador por la fuerza, se apaga el celular o vence la
-   sesión. Falta la clave de solicitud y la versión esperada (PR 4): una
-   petición atrasada, o repetida por el navegador, puede crear otra versión de
-   la entrega con las mismas cantidades (sin otro descuento de inventario), y dos equipos que capturan
-   exactamente lo mismo no se distinguen.
+   sesión. El Backend ya reconoce reintentos por clave y versión
+   («Reglas de negocio», punto 4); la pantalla todavía no manda la clave (PR 4B).
 4. El repartidor introduce una cantidad no negativa para **cada** combinación,
    incluidos los ceros.
 5. El backend valida la visita del mismo cliente y repartidor, que su llegada

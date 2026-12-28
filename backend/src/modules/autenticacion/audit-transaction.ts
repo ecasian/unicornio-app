@@ -19,8 +19,11 @@ export function setAuditActor(actorUserId: number): void {
   if (context) context.actorUserId = actorUserId;
 }
 
-/** Persists the HTTP success terminal in the same PostgreSQL transaction as the business mutation. */
-export async function recordMutationSucceededInTransaction(transaction: Prisma.TransactionClient): Promise<void> {
+/**
+ * Persists the HTTP success terminal in the same PostgreSQL transaction as the business mutation.
+ * `detalle` identifica lo que se creó (por ejemplo, la versión de una entrega); nunca lleva el cuerpo de la petición.
+ */
+export async function recordMutationSucceededInTransaction(transaction: Prisma.TransactionClient, detalle: Prisma.InputJsonObject = {}): Promise<void> {
   const context = contextStorage.getStore();
   if (!context) return;
   await transaction.eventoAuditoria.create({
@@ -31,7 +34,7 @@ export async function recordMutationSucceededInTransaction(transaction: Prisma.T
       metodo: context.method,
       resultado: 'SUCCESS',
       requestId: context.requestId,
-      metadata: { committedWithBusinessTransaction: true },
+      metadata: { ...detalle, committedWithBusinessTransaction: true },
     },
   });
 }

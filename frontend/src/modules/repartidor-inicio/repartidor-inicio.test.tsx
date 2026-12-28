@@ -169,6 +169,7 @@ beforeEach(() => {
       visitasDeHoy.push(visita);
       return json({ ...visita, retomada: false }, 201);
     }
+    if (resource.includes('/solicitudes/')) return json({ estado: 'SIN_CONFIRMAR' });
     if (/\/clientes\/(3|4)\/registros-existencias$/.test(resource) && init?.method === 'POST') {
       if (delayedSave) return delayedSave;
       if (saveNetworkFailure) throw new TypeError('Failed to fetch');
@@ -448,7 +449,7 @@ describe('inicio de Repartidor', () => {
     await save('Guardar existencias');
     const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/clientes/3/registros-existencias') && init?.method === 'POST');
     expect(post).toBeTruthy();
-    expect(JSON.parse(String(post![1].body))).toEqual({ repartidorId: 1, visitaClienteId: 11, existencias: [
+    expect(JSON.parse(String(post![1].body))).toEqual({ repartidorId: 1, visitaClienteId: 11, claveSolicitud: expect.any(String), existencias: [
       { saborId: 7, presentacionId: 1, cantidad: 0 },
       { saborId: 7, presentacionId: 2, cantidad: 4 },
     ] });
@@ -534,7 +535,7 @@ describe('inicio de Repartidor', () => {
     const posts = fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/registros-existencias') && init?.method === 'POST');
     expect(posts).toHaveLength(1);
     expect(posts[0][0]).toBe('/api/clientes/4/registros-existencias');
-    expect(JSON.parse(String(posts[0][1].body))).toEqual({ repartidorId: 1, visitaClienteId: 12, existencias: [
+    expect(JSON.parse(String(posts[0][1].body))).toEqual({ repartidorId: 1, visitaClienteId: 12, claveSolicitud: expect.any(String), existencias: [
       { saborId: 8, presentacionId: 1, cantidad: 2 },
     ] });
     expect(container.textContent).toContain('Registro de existencias guardado correctamente');
@@ -626,7 +627,7 @@ describe('inicio de Repartidor', () => {
     await save('Guardar corrección');
     const first = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/19/correcciones'));
     expect(first?.[1].method).toBe('POST');
-    expect(JSON.parse(String(first?.[1].body))).toEqual({ existencias: [
+    expect(JSON.parse(String(first?.[1].body))).toEqual({ claveSolicitud: expect.any(String), existencias: [
       { saborId: 7, presentacionId: 1, cantidad: 0 },
       { saborId: 7, presentacionId: 2, cantidad: 0 },
     ] });

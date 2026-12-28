@@ -15,8 +15,8 @@ type Props = {
   isSaving: boolean;
   isStockUnavailable: boolean;
   saveError: string | null;
-  /** En qué quedó el guardado o por qué no se puede guardar; recibe lo escrito, o nulo si falta alguna cantidad. */
-  aviso?: (cantidades: ExistenciaItem[] | null) => ReactNode;
+  /** En qué quedó el guardado o por qué no se puede guardar; recibe las cantidades, o nulo si falta alguna, y lo escrito en cada campo. */
+  aviso?: (cantidades: ExistenciaItem[] | null, escrito: Record<string, string>) => ReactNode;
   /** No se puede guardar esta captura (plazo vencido, conflicto o resultado por verificar). */
   isBlocked?: boolean;
   /** Avisa si hay cantidades escritas distintas de las iniciales. */
@@ -101,7 +101,7 @@ export function ExistenciasForm({ initialStock, currentStock, isSaving, isStockU
         })}
       </ul>
       {validation && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-900">{validation}</p>}
-      {!errorChanged && aviso?.(complete)}
+      {!errorChanged && aviso?.(complete, values)}
       {reviewing && <button type="button" disabled={isSaving || isBlocked} onClick={() => setReviewing(false)} className="min-h-12 w-full rounded-full border border-slate-400 bg-white px-6 font-bold">Volver a editar</button>}
       <button type="submit" disabled={isSaving || isBlocked || isStockUnavailable || changed || Boolean(errorChanged)}
         className="min-h-12 w-full rounded-full bg-fuchsia-700 px-6 font-bold text-white disabled:opacity-50">

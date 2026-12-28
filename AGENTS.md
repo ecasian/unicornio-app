@@ -79,7 +79,10 @@ solo consulta sus propias visitas). Una visita sin terminar se continúa de madr
 almacenamiento del navegador para el avance: lleva la tienda en la dirección, retoma sola la última visita en su paso
 pendiente y distingue «Retomar visita» de «Registrar otra visita», que pide confirmación. Ninguna actualización cierra ni
 reemplaza una captura con cantidades, y salir de ella pide confirmar. Sin respuesta, un guardado queda «por verificar»: se
-consulta al servidor, solo se confirma si coincide lo enviado y nunca se reenvía solo. Las visitas anteriores a
+consulta al servidor por su clave, solo se confirma si está guardado y nunca se reenvía solo. Si ya hay otra versión, la
+pantalla compara lo escrito con lo guardado y no cambia nada: corregir exige elegirlo y después guardarlo; con cantidades iguales
+explica que ya estaban registradas, sin atribuirlas a nadie. Si el conteo cambia durante la entrega se avisa y se puede registrar
+lo entregado. Las visitas anteriores a
 estas columnas las conservan en nulo y se numeran por su hora de llegada, sin modificarlas.
 
 Capturas idempotentes: el levantamiento, la entrega y sus correcciones aceptan `claveSolicitud` (UUID v4 que genera la pantalla por

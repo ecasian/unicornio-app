@@ -14,8 +14,8 @@ const presentacion = { id: 1, nombre: '1 litro', litrosEquivalentes: 1 };
 
 /** Servidor simulado con las reglas de la API y su propio reloj, que avanza aunque el del dispositivo esté mal. */
 type Detalle = { saborId: number; presentacionId: number; entregado: number; merma: number };
-type Registro = { id: number; cantidad: number; corrige: number | null; at: number };
-type Entrega = { id: number; corrigeEntregaId: number | null; detalles: Detalle[] };
+type Registro = { id: number; cantidad: number; corrige: number | null; at: number; clave?: string };
+type Entrega = { id: number; corrigeEntregaId: number | null; at: number; detalles: Detalle[]; clave?: string };
 type Visita = { id: number; clienteId: number; llegada: number; registros: Registro[]; entregas: Entrega[] };
 let tiendas: Record<string, unknown>[];
 let visitas: Visita[];
@@ -49,7 +49,8 @@ const vistaRegistro = (v: Visita, r: Registro) => ({
   detalles: [{ registroExistenciasId: r.id, saborId: 7, presentacionId: 1, cantidad: r.cantidad, sabor, presentacion }],
   requiereProduccion: true, pedidoProduccion: { id: 500 + r.id, detalles: [{ saborId: 7, presentacionId: 1, cantidadSolicitada: 10 - r.cantidad, sabor, presentacion }] },
 });
-const vistaEntrega = (v: Visita) => { const e = v.entregas.at(-1); return e ? { ...e, visitaClienteId: v.id, createdAt: '', vigente: true, detalles: e.detalles.map((d) => ({ ...d, sabor: 'Fresa', presentacion: '1 litro' })) } : null; };
+const vistaEntrega = (v: Visita, e = v.entregas.at(-1)) => (e ? { id: e.id, corrigeEntregaId: e.corrigeEntregaId, visitaClienteId: v.id, createdAt: iso(e.at), vigente: v.entregas.at(-1) === e, descuentaProduccion: true,
+  detalles: e.detalles.map((d) => ({ ...d, sabor: 'Fresa', presentacion: '1 litro' })) } : null);
 /** HOY, CONTINUIDAD (de ayer, antes de las 06:00) o VENCIDA. */
 function plazo(v: Visita) {
   const hoy = dia(ahora());
@@ -57,8 +58,20 @@ function plazo(v: Visita) {
   return dia(v.llegada) === dia(medianoche(hoy) - 1) && ahora() < medianoche(hoy) + 6 * HORA ? 'CONTINUIDAD' : 'VENCIDA';
 }
 const nuevaVisita = (clienteId: number, llegada = ahora()) => { const v: Visita = { id: ++ids, clienteId, llegada, registros: [], entregas: [] }; visitas.push(v); return v; };
-const nuevoRegistro = (v: Visita, cantidad: number) => { const r: Registro = { id: ++ids, cantidad, corrige: v.registros.at(-1)?.id ?? null, at: ahora() }; v.registros.push(r); return r; };
-const nuevaEntrega = (v: Visita, entregado: number, merma = 0) => v.entregas.push({ id: ++ids, corrigeEntregaId: v.entregas.at(-1)?.id ?? null, detalles: [{ saborId: 7, presentacionId: 1, entregado, merma }] });
+const nuevoRegistro = (v: Visita, cantidad: number, clave?: string) => { const r: Registro = { id: ++ids, cantidad, corrige: v.registros.at(-1)?.id ?? null, at: ahora(), clave }; v.registros.push(r); return r; };
+const nuevaEntrega = (v: Visita, entregado: number, merma = 0, clave?: string) => { const e: Entrega = { id: ++ids, corrigeEntregaId: v.entregas.at(-1)?.id ?? null, at: ahora(), detalles: [{ saborId: 7, presentacionId: 1, entregado, merma }], clave }; v.entregas.push(e); return e; };
+const conflicto = (codigo: string, vigente: unknown, correccionPermitida = true) => json({ statusCode: 409, codigo, message: 'La versión guardada es otra.', vigente, correccionPermitida }, 409);
+/** Como la API: la misma clave con lo mismo devuelve lo guardado; con otra cosa se rechaza. */
+function repetida(clave: unknown, corrige: number | null, cantidades: number[]): Response | null {
+  for (const v of visitas) {
+    const r = v.registros.find((x) => x.clave === clave); const e = v.entregas.find((x) => x.clave === clave);
+    if (!r && !e) continue;
+    const guardado = r ? [r.corrige, r.cantidad] : [e!.corrigeEntregaId, e!.detalles[0]!.entregado, e!.detalles[0]!.merma];
+    if (JSON.stringify(guardado) !== JSON.stringify([corrige, ...cantidades])) return json({ codigo: 'CLAVE_EN_USO', message: 'Este envío no coincide con el que ya se había recibido.' }, 409);
+    return json({ ...(r ? vistaRegistro(v, r) : vistaEntrega(v, e)), repetida: true });
+  }
+  return null;
+}
 
 function responder(ruta: string, metodo: string, cuerpo: Record<string, unknown>): Response {
   if (ruta.endsWith('/repartidores?activo=true')) return json([{ id: 1, nombre: 'Jonathan', activo: true, createdAt: '', updatedAt: '' }]);
@@ -78,28 +91,46 @@ function responder(ruta: string, metodo: string, cuerpo: Record<string, unknown>
     if (cuerpo.fecha !== hoy) return json({ message: 'Empezó otro día. Vuelve a cargar la tienda: ahí verás lo que quedó registrado y podrás registrar tu llegada de hoy.' }, 409);
     return json({ ...vista(nuevaVisita(clienteId)), retomada: false }, 201);
   }
+  const deSolicitud = /\/visitas\/(\d+)\/solicitudes\/([0-9a-f-]{36})$/.exec(ruta);
+  if (deSolicitud) {
+    const v = visitas.find((x) => x.id === Number(deSolicitud[1]))!;
+    const r = v.registros.find((x) => x.clave === deSolicitud[2]); const e = v.entregas.find((x) => x.clave === deSolicitud[2]);
+    return json(r || e ? { estado: 'GUARDADA', operacion: 'X', existencias: r ? vistaRegistro(v, r) : null, entrega: e ? vistaEntrega(v, e) : null } : { estado: 'SIN_CONFIRMAR' });
+  }
+  const cantidad = (cuerpo.existencias as { cantidad: number }[] | undefined)?.[0]?.cantidad ?? 0;
+  const claveSolicitud = String(cuerpo.claveSolicitud);
+  if (metodo === 'POST') expect(claveSolicitud, 'Toda captura lleva su clave').toMatch(/^[0-9a-f-]{36}$/);
   const deRegistro = /\/registros-existencias\/(\d+)(\/correcciones)?$/.exec(ruta);
   if (deRegistro) {
     const v = visitas.find((x) => x.registros.some((r) => r.id === Number(deRegistro[1])));
     const r = v?.registros.find((x) => x.id === Number(deRegistro[1]));
     if (!v || !r) return json({ message: 'No encontrado' }, 404);
     if (!deRegistro[2]) return json(vistaRegistro(v, r));
-    if (v.registros.at(-1) !== r) return json({ message: 'Este levantamiento ya fue corregido. Recarga la información antes de continuar.' }, 409);
-    return json(vistaRegistro(v, nuevoRegistro(v, (cuerpo.existencias as { cantidad: number }[])[0]!.cantidad)), 201);
+    const previa = repetida(claveSolicitud, r.id, [cantidad]);
+    if (previa) return previa;
+    if (v.registros.at(-1) !== r) return conflicto('VERSION_ANTERIOR', vistaRegistro(v, v.registros.at(-1)!));
+    return json({ ...vistaRegistro(v, nuevoRegistro(v, cantidad, claveSolicitud)), repetida: false }, 201);
   }
   if (ruta.endsWith('/registros-existencias') && metodo === 'POST') {
     const v = visitas.find((x) => x.id === cuerpo.visitaClienteId)!;
-    if (v.registros.length) return json({ message: 'Esta visita ya tiene un levantamiento.' }, 409);
+    const previa = repetida(claveSolicitud, null, [cantidad]);
+    if (previa) return previa;
+    if (v.registros.length) return conflicto('YA_REGISTRADA', vistaRegistro(v, v.registros.at(-1)!));
     if (plazo(v) === 'VENCIDA') return json({ message: 'Ya no se puede registrar el levantamiento: el plazo para terminar una visita del día anterior venció a las 6:00 a. m.' }, 409);
-    return json(vistaRegistro(v, nuevoRegistro(v, (cuerpo.existencias as { cantidad: number }[])[0]!.cantidad)), 201);
+    return json({ ...vistaRegistro(v, nuevoRegistro(v, cantidad, claveSolicitud)), repetida: false }, 201);
   }
-  const deEntrega = /\/visitas\/(\d+)\/entrega$/.exec(ruta);
+  const deEntrega = /\/visitas\/(\d+)\/entrega(?:\/(\d+)\/correcciones)?$/.exec(ruta);
   if (deEntrega) {
     const v = visitas.find((x) => x.id === Number(deEntrega[1]))!;
     if (metodo === 'GET') return json({ entrega: vistaEntrega(v) });
-    if (plazo(v) === 'VENCIDA' || (plazo(v) === 'CONTINUIDAD' && v.entregas.length)) return json({ message: 'Ya no se puede registrar la entrega.' }, 409);
-    v.entregas.push({ id: ++ids, corrigeEntregaId: v.entregas.at(-1)?.id ?? null, detalles: cuerpo.detalles as Detalle[] });
-    return json(vistaEntrega(v), 201);
+    const { entregado, merma } = (cuerpo.detalles as Detalle[])[0]!;
+    const esperada = deEntrega[2] ? Number(deEntrega[2]) : null;
+    const previa = repetida(claveSolicitud, esperada, [entregado, merma]);
+    if (previa) return previa;
+    const vigente = v.entregas.at(-1);
+    if ((vigente?.id ?? null) !== esperada) return conflicto(esperada === null ? 'YA_REGISTRADA' : 'VERSION_ANTERIOR', vistaEntrega(v), plazo(v) === 'HOY');
+    if (plazo(v) === 'VENCIDA' || (plazo(v) === 'CONTINUIDAD' && vigente)) return json({ codigo: 'PLAZO_VENCIDO', message: 'Ya no se puede registrar la entrega.' }, 409);
+    return json({ ...vistaEntrega(v, nuevaEntrega(v, entregado, merma, claveSolicitud)), repetida: false, registroVigenteId: v.registros.at(-1)?.id }, 201);
   }
   return json({ message: `Cannot ${metodo} ${ruta}` }, 404);
 }
@@ -109,7 +140,7 @@ let root: Root;
 let router: ReturnType<typeof createMemoryRouter>;
 const ubicacion = () => router.state.location.pathname + router.state.location.search;
 const texto = () => container.textContent ?? '';
-const TECNICO = /failed to fetch|network ?error|internal server|service unavailable|typeerror|\bHTTP\b|\b50\d\b|cannot (get|post)|ADMIN_GENERAL|undefined|null\b|NaN/i;
+const TECNICO = /failed to fetch|network ?error|internal server|service unavailable|typeerror|\bHTTP\b|\b50\d\b|cannot (get|post)|\b4[0-2]\d\b|[a-z]_[a-z]|[0-9a-f]{8}-[0-9a-f]{4}|claveSolicitud|undefined|null\b|NaN/i;
 /** Deja asentar la pantalla. En ningún momento, en ninguna prueba, debe verse un mensaje técnico. */
 const flush = async () => {
   for (let i = 0; i < 8; i++) { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); expect(texto()).not.toMatch(TECNICO); }
@@ -168,6 +199,9 @@ async function capturarEntrega(cantidad: string) {
 const guardarEntrega = () => tocar(buscar('Guardar corrección') ? 'Guardar corrección' : 'Guardar entrega');
 const entregar = async (cantidad: string) => { await capturarEntrega(cantidad); await guardarEntrega(); };
 const dialogo = () => container.querySelector('dialog[open]');
+/** Renglones de la comparación: dato, lo escrito y lo guardado. */
+const comparado = () => [...container.querySelectorAll('table tbody tr')].filter((f) => f.children.length === 3)
+  .map((f) => [...f.children].map((c) => [...c.childNodes].map((n) => n.textContent?.trim()).join(' ')).join(' | '));
 const alerta = () => [...container.querySelectorAll('[role="alert"]')].map((n) => n.textContent).join(' ');
 
 beforeEach(async () => {
@@ -507,8 +541,8 @@ describe('V2: capturas sin guardar', () => {
     await empezarConteo();
     nuevoRegistro(visitas[0]!, 4);
     await volverALaPantalla();
-    expect(alerta()).toContain('Otro equipo guardó un conteo de esta visita');
-    expect(alerta()).toContain('Había 4');
+    expect(alerta()).toContain('Esta visita ya tiene un conteo guardado');
+    expect(comparado()).toEqual(['Había Diferente: escribiste 2 más | 6 | 4']);
     expect(campo('existencia-7-1')?.value).toBe('6');
     expect(buscar('Revisar registro')?.disabled).toBe(true);
     await tocar('Corregir con mis cantidades');
@@ -522,9 +556,9 @@ describe('V2: capturas sin guardar', () => {
     await irA('Punto Fresco'); await capturarEntrega('8');
     nuevaEntrega(visitas[0]!, 5, 1);
     await volverALaPantalla();
-    expect(alerta()).toContain('Otro equipo guardó una entrega');
-    expect(alerta()).toContain('entregado 5, merma 1');
-    expect(buscar('Guardar entrega')?.disabled).toBe(true);
+    expect(alerta()).toContain('Esta visita ya tiene una entrega guardada');
+    expect(comparado()).toEqual(['Entregado Diferente: escribiste 3 más | 8 | 5', 'Retirado por caducidad Diferente: escribiste 1 menos | 0 | 1']);
+    expect(buscar('Guardar entrega')).toBeUndefined();
     await tocar('Dejar lo del sistema'); await tocar('Salir y descartar');
     expect(texto()).toContain('Entrega guardada: 5 envases');
     expect(envios).toHaveLength(0);
@@ -543,8 +577,9 @@ describe('V2: capturas sin guardar', () => {
 describe('V3: resultados inciertos', () => {
   beforeEach(async () => { nuevoRegistro(nuevaVisita(3), 2); await irA('Punto Fresco'); });
   const entregas = () => visitas[0]!.entregas.map((e) => e.detalles[0]!.entregado);
+  const claves = (final: string) => enviosA(final).map((e) => e.cuerpo.claveSolicitud);
 
-  it('entrega guardada con la respuesta perdida: la confirma porque coincide', async () => {
+  it('T21: entrega guardada con la respuesta perdida: la confirma por su clave, sin otro envío', async () => {
     perderRespuesta = /\/entrega$/;
     await entregar('8');
     expect(texto()).toContain('Confirmado: el sistema tiene guardadas exactamente');
@@ -552,7 +587,7 @@ describe('V3: resultados inciertos', () => {
     expect(enviosA('/entrega')).toHaveLength(1);
   });
 
-  it('entrega que no llegó: queda por verificar, conserva cantidades y solo reenvía la persona', async () => {
+  it('T22: entrega que no llegó: queda por verificar, conserva cantidades y solo reenvía la persona, con la misma clave', async () => {
     perderPeticion = /\/entrega$/;
     await entregar('8');
     expect(alerta()).toContain('Por verificar');
@@ -567,6 +602,7 @@ describe('V3: resultados inciertos', () => {
     await tocar('Seguir capturando');
     await tocar('Enviar otra vez');
     expect(entregas()).toEqual([8]);
+    expect(new Set(claves('/entrega')).size).toBe(1);
     expect(texto()).toContain('Entrega guardada: 8 envases');
   });
 
@@ -585,7 +621,7 @@ describe('V3: resultados inciertos', () => {
 
   it('una entrega anterior distinta no se toma como confirmación', async () => {
     nuevaEntrega(visitas[0]!, 5); await recargar();
-    perderPeticion = /\/entrega$/;
+    perderPeticion = /\/correcciones$/;
     await entregar('8');
     expect(alerta()).toContain('Por verificar');
     expect(texto()).not.toContain('Confirmado');
@@ -599,8 +635,10 @@ describe('V3: resultados inciertos', () => {
     perderPeticion = /\/entrega$/;
     nuevaEntrega(visitas[0]!, 5);
     await guardarEntrega();
-    expect(alerta()).toContain('Por verificar: el sistema tiene otra entrega');
-    expect(alerta()).toContain('entregado 5');
+    expect(alerta()).toContain('Por verificar');
+    await tocar('Enviar otra vez');
+    expect(alerta()).toContain('Esta visita ya tiene una entrega guardada');
+    expect(comparado()[0]).toBe('Entregado Diferente: escribiste 3 más | 8 | 5');
     expect(texto()).not.toContain('Confirmado');
     expect(entregas()).toEqual([5]);
     await tocar('Corregir con mis cantidades');
@@ -609,16 +647,16 @@ describe('V3: resultados inciertos', () => {
     expect(entregas()).toEqual([5, 8]);
   });
 
-  it('antes de reenviar revisa de nuevo: si la primera llegó tarde no la duplica', async () => {
+  it('si la primera copia llegó tarde, enviar otra vez la reconoce y no la duplica', async () => {
     perderPeticion = /\/entrega$/;
     await entregar('8');
-    nuevaEntrega(visitas[0]!, 8);
+    nuevaEntrega(visitas[0]!, 8, 0, String(claves('/entrega')[0]));
     await tocar('Enviar otra vez');
     expect(entregas()).toEqual([8]);
-    expect(enviosA('/entrega')).toHaveLength(1);
+    expect(texto()).toContain('Confirmado: el sistema tiene guardadas exactamente');
   });
 
-  it('si el navegador repite el envío por su cuenta, el rechazo de la copia no se anuncia como fallo', async () => {
+  it('T23: si el navegador repite el envío por su cuenta, se confirma y no se anuncia un fallo', async () => {
     await tocar('← Cambiar tienda'); await irA('Punto Sur'); await tocar('Llegué a la tienda');
     repiteNavegador = /\/registros-existencias$/;
     await levantar('3');
@@ -631,12 +669,13 @@ describe('V3: resultados inciertos', () => {
     expect(visitas[1]?.entregas).toHaveLength(1);
   });
 
-  it('si otro equipo se adelantó, el rechazo muestra lo suyo como de otro equipo', async () => {
+  it('T08: si otro equipo se adelantó con el conteo, se comparan los dos', async () => {
     await tocar('← Cambiar tienda'); await irA('Punto Sur'); await tocar('Llegué a la tienda');
     await tocar('Continuar al levantamiento'); await escribir('existencia-7-1', '3'); await tocar('Revisar registro');
     nuevoRegistro(visitas[1]!, 5);
     await tocar('Confirmar y guardar registro');
-    expect(alerta()).toContain('Otro equipo guardó un conteo de esta visita');
+    expect(alerta()).toContain('Esta visita ya tiene un conteo guardado');
+    expect(comparado()).toEqual(['Había Diferente: escribiste 2 menos | 3 | 5']);
     expect(texto()).not.toContain('Confirmado');
     expect(campo('existencia-7-1')?.value).toBe('3');
   });
@@ -661,5 +700,211 @@ describe('V3: resultados inciertos', () => {
     await tocar('Enviar otra vez');
     expect(texto()).toContain('Corrección guardada correctamente');
     expect(visitas[1]?.registros.map((r) => r.cantidad)).toEqual([3, 4]);
+  });
+});
+
+describe('V6: dos equipos en la misma visita', () => {
+  beforeEach(async () => { nuevoRegistro(nuevaVisita(3), 2); await irA('Punto Fresco'); });
+  const versiones = () => visitas[0]!.entregas.map((e) => [e.detalles[0]!.entregado, e.detalles[0]!.merma]);
+  const claves = () => envios.map((e) => e.cuerpo.claveSolicitud);
+  const V6 = 'Entregado Diferente: escribiste 1 menos | 7 | 8';
+
+  it('T01 y T05: B guarda 8 y A intenta 7: queda 8, se comparan y corregir exige dos acciones', async () => {
+    await capturarEntrega('7');
+    nuevaEntrega(visitas[0]!, 8);
+    await guardarEntrega();
+    expect(versiones()).toEqual([[8, 0]]);
+    expect(alerta()).toContain('Esta visita ya tiene una entrega guardada');
+    expect(alerta()).toMatch(/Última actualización: 24 dic 2026,? 10:15/);
+    expect(alerta()).toContain('Lo que escribiste no se ha guardado y sigue aquí');
+    expect(comparado()).toEqual([V6, 'Retirado por caducidad | 0 | 0']);
+    expect(document.activeElement?.textContent).toBe('Esta visita ya tiene una entrega guardada');
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    expect(buscar('Guardar entrega')).toBeUndefined();
+    await tocar('Corregir con mis cantidades');
+    expect(document.activeElement?.textContent).toContain('Vas a corregir la entrega guardada el');
+    expect(versiones()).toEqual([[8, 0]]);
+    expect(envios).toHaveLength(1);
+    expect(texto()).toContain('Vas a corregir la entrega guardada el 24 dic 2026');
+    expect(texto()).toContain('el inventario de producción se ajusta con la diferencia');
+    expect(comparado()[0]).toBe(V6);
+    await tocar('Guardar corrección');
+    expect(versiones()).toEqual([[8, 0], [7, 0]]);
+    expect(envios.at(-1)?.ruta).toBe(`/api/clientes/3/visitas/${visitas[0]!.id}/entrega/${visitas[0]!.entregas[0]!.id}/correcciones`);
+    expect(new Set(claves()).size).toBe(2);
+    expect(texto()).toContain('Entrega corregida: 7 envases');
+  });
+
+  it('T02: con la consulta de A sin terminar tampoco se sustituye nada', async () => {
+    await capturarEntrega('7');
+    nuevaEntrega(visitas[0]!, 8);
+    const original = fetch; let soltar = () => {};
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).endsWith('/entrega') && !args[1]?.method) await new Promise<void>((r) => { soltar = r; });
+      return original(...args);
+    });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
+    await guardarEntrega();
+    expect(versiones()).toEqual([[8, 0]]);
+    expect(comparado()[0]).toBe(V6);
+    soltar(); await flush();
+    expect(comparado()[0]).toBe(V6);
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+  });
+
+  it('dejar lo del sistema conserva la vigente y pide confirmar antes de perder lo escrito', async () => {
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8); await guardarEntrega();
+    await tocar('Dejar lo del sistema'); await tocar('Seguir capturando');
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    await tocar('Dejar lo del sistema'); await tocar('Salir y descartar');
+    expect(texto()).toContain('Entrega guardada: 8 envases');
+    expect(versiones()).toEqual([[8, 0]]);
+  });
+
+  it('T03 y T06: si la versión cambia mientras se compara o se corrige, se compara otra vez con la más reciente', async () => {
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8); await guardarEntrega();
+    nuevaEntrega(visitas[0]!, 5);
+    await volverALaPantalla();
+    expect(comparado()[0]).toBe('Entregado Diferente: escribiste 2 más | 7 | 5');
+    await tocar('Corregir con mis cantidades');
+    nuevaEntrega(visitas[0]!, 6, 1);
+    await tocar('Guardar corrección');
+    expect(alerta()).toContain('La entrega cambió mientras la corregías');
+    expect(comparado()).toEqual(['Entregado Diferente: escribiste 1 más | 7 | 6', 'Retirado por caducidad Diferente: escribiste 1 menos | 0 | 1']);
+    expect(versiones()).toEqual([[8, 0], [5, 0], [6, 1]]);
+    await tocar('Corregir con mis cantidades'); await tocar('Guardar corrección');
+    expect(versiones().at(-1)).toEqual([7, 0]);
+  });
+
+  it('T38 y P4: con las mismas cantidades explica que ya están registradas, sin atribuirlas, y no crea otra versión', async () => {
+    await capturarEntrega('8'); nuevaEntrega(visitas[0]!, 8); await guardarEntrega();
+    expect(alerta()).toBe('');
+    expect(texto()).toContain('El sistema ya tiene estas mismas cantidades');
+    expect(texto()).toMatch(/ya estaba registrada \(24 dic 2026/);
+    expect(texto()).not.toMatch(/Confirmado|tu entrega|la guardaste/i);
+    expect(buscar('Corregir con mis cantidades')).toBeUndefined();
+    await tocar('Continuar');
+    expect(dialogo()).toBeNull();
+    expect(texto()).toContain('Entrega guardada: 8 envases');
+    expect(versiones()).toEqual([[8, 0]]);
+  });
+
+  it('T39: si solo cambia la merma, se muestra como diferencia', async () => {
+    await capturarEntrega('8'); await escribir('entrega-7-1-merma', '2'); nuevaEntrega(visitas[0]!, 8); await guardarEntrega();
+    expect(comparado()).toEqual(['Entregado | 8 | 8', 'Retirado por caducidad Diferente: escribiste 2 más | 2 | 0']);
+  });
+
+  it('una corrección igual a lo guardado no se envía', async () => {
+    nuevaEntrega(visitas[0]!, 8); await recargar();
+    await tocar('Corregir entrega'); await tocar('Guardar corrección');
+    expect(alerta()).toContain('no hay nada que corregir');
+    expect(envios).toHaveLength(0);
+  });
+
+  it('T12: si lo suyo se guardó y otro lo corrigió antes de la respuesta, dice ambas cosas', async () => {
+    await capturarEntrega('8');
+    perderRespuesta = /\/entrega$/;
+    const original = fetch;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      try { return await original(...args); } catch (error) { nuevaEntrega(visitas[0]!, 3); throw error; }
+    });
+    await guardarEntrega();
+    expect(texto()).toContain('Tu entrega sí se guardó, pero después se corrigió');
+    expect(texto()).toContain('Entrega corregida: 3 envases');
+    expect(versiones()).toEqual([[8, 0], [3, 0]]);
+  });
+
+  it('T12: si no se pudo consultar la vigente, no afirma que la que muestra es la que vale', async () => {
+    await capturarEntrega('8');
+    perderRespuesta = /\/entrega$/;
+    const original = fetch; let corregida = false;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      if (corregida && String(args[0]).endsWith('/entrega')) throw new TypeError('Failed to fetch');
+      try { return await original(...args); } catch (error) { nuevaEntrega(visitas[0]!, 3); corregida = true; throw error; }
+    });
+    await guardarEntrega();
+    expect(texto()).toContain('Abajo ves la tuya: no pudimos consultar la que vale ahora');
+    expect(texto()).not.toContain('Abajo está la que vale ahora');
+  });
+
+  it('T12: lo mismo con el conteo', async () => {
+    await tocar('← Cambiar tienda'); await irA('Punto Sur'); await tocar('Llegué a la tienda');
+    perderRespuesta = /\/registros-existencias$/;
+    const original = fetch;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      try { return await original(...args); } catch (error) { nuevoRegistro(visitas[1]!, 5); throw error; }
+    });
+    await levantar('3');
+    expect(texto()).toContain('Tu conteo sí se guardó, pero después se corrigió');
+    expect(texto()).toContain('Había 5');
+  });
+
+  it('T24: descartar y capturar otra cantidad usa otra clave; la primera copia ya no puede sustituirla', async () => {
+    perderPeticion = /\/entrega$/;
+    await entregar('8');
+    await tocar('Cancelar'); await tocar('Salir y descartar');
+    await entregar('6');
+    const [perdida, segunda] = envios;
+    expect(perdida!.cuerpo.claveSolicitud).not.toBe(segunda!.cuerpo.claveSolicitud);
+    expect(responder(perdida!.ruta, 'POST', perdida!.cuerpo).status).toBe(409);
+    expect(versiones()).toEqual([[6, 0]]);
+  });
+
+  it('T26: un doble toque en guardar envía una sola vez', async () => {
+    await capturarEntrega('8');
+    await act(async () => { const b = buscar('Guardar entrega'); b?.click(); b?.click(); });
+    await flush();
+    expect(envios).toHaveLength(1);
+  });
+
+  it('T33: de madrugada, si ya hay entrega de ayer, la compara sin ofrecer corregirla', async () => {
+    visitas[0]!.llegada = Date.parse('2026-12-24T23:50:00-06:00'); ponerHora('2026-12-25T00:10:00'); await recargar();
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8); await guardarEntrega();
+    expect(comparado()[0]).toBe(V6);
+    expect(buscar('Corregir con mis cantidades')).toBeUndefined();
+    expect(alerta()).toContain('avisa a un administrador');
+  });
+
+  it('P3: si cambia el conteo durante la entrega, lo informa, conserva lo escrito y guarda lo entregado', async () => {
+    await capturarEntrega('7');
+    nuevoRegistro(visitas[0]!, 6);
+    await volverALaPantalla();
+    expect(texto()).toContain('El conteo de la tienda cambió mientras capturabas');
+    expect(texto()).toContain('Había 6 · para el objetivo faltan 4');
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    await guardarEntrega();
+    expect(versiones()).toEqual([[7, 0]]);
+  });
+
+  it('P3: si la pantalla no se había enterado del nuevo conteo, lo dice al guardar', async () => {
+    await capturarEntrega('7');
+    nuevoRegistro(visitas[0]!, 6);
+    await guardarEntrega();
+    expect(versiones()).toEqual([[7, 0]]);
+    expect(texto()).toContain('Tu entrega se guardó con las cantidades que escribiste');
+    expect(texto()).toContain('Había 6');
+  });
+
+  it('T41: con el servidor anterior no guarda nada y lo explica sin tecnicismos', async () => {
+    await capturarEntrega('7');
+    const original = fetch;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => (args[1]?.method === 'POST' ? json({ statusCode: 400, message: ['property claveSolicitud should not exist'], error: 'Bad Request' }, 400) : original(...args)));
+    await guardarEntrega();
+    expect(alerta()).toContain('El sistema cambió o se está actualizando');
+    expect(texto()).not.toContain('claveSolicitud');
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+  });
+
+  it('T08: dos correcciones del mismo conteo: la segunda compara y decide', async () => {
+    await tocar('Corregir existencias'); await escribir('existencia-7-1', '4'); await tocar('Revisar registro');
+    nuevoRegistro(visitas[0]!, 9);
+    await tocar('Guardar corrección');
+    expect(alerta()).toContain('El conteo cambió mientras lo corregías');
+    expect(comparado()).toEqual(['Había Diferente: escribiste 5 menos | 4 | 9']);
+    expect(visitas[0]!.registros.map((r) => r.cantidad)).toEqual([2, 9]);
+    await tocar('Corregir con mis cantidades');
+    expect(comparado()).toEqual(['Había Diferente: escribiste 5 menos | 4 | 9']);
+    await tocar('Revisar registro'); await tocar('Guardar corrección');
+    expect(visitas[0]!.registros.map((r) => r.cantidad)).toEqual([2, 9, 4]);
   });
 });

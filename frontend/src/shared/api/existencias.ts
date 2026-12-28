@@ -27,6 +27,8 @@ export type RegistroExistencias = {
     sabor: { id: number; nombre: string }; presentacion: { id: number; nombre: string } })[];
   movimiento: { id: number; tipo: 'REGISTRO_EXISTENCIAS'; createdAt: string };
   requiereProduccion: boolean;
+  /** Al guardar: el sistema ya lo tenía con esta misma clave. */
+  repetida?: boolean;
   pedidoProduccion: {
     id: number;
     clienteId: number;
@@ -40,16 +42,16 @@ export type RegistroExistencias = {
 };
 
 export const existenciasApi = {
-  create: (clienteId: number, repartidorId: number, visitaClienteId: number, existencias: ExistenciaItem[]) =>
+  create: (clienteId: number, repartidorId: number, visitaClienteId: number, existencias: ExistenciaItem[], claveSolicitud: string) =>
     request<RegistroExistencias>(`/clientes/${clienteId}/registros-existencias`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ repartidorId, visitaClienteId, existencias }),
+      body: JSON.stringify({ repartidorId, visitaClienteId, existencias, claveSolicitud }),
     }),
   get: (clienteId: number, id: number) =>
     request<RegistroExistencias>(`/clientes/${clienteId}/registros-existencias/${id}`),
-  correct: (clienteId: number, id: number, existencias: ExistenciaItem[]) =>
+  correct: (clienteId: number, id: number, existencias: ExistenciaItem[], claveSolicitud: string) =>
     request<RegistroExistencias>(`/clientes/${clienteId}/registros-existencias/${id}/correcciones`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ existencias }),
+      body: JSON.stringify({ existencias, claveSolicitud }),
     }),
 };

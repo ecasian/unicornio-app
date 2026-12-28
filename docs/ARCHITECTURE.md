@@ -629,24 +629,37 @@ sesiones revocables, códigos 401/403 y la matriz por endpoint.
    dispositivo (`useVisitasDeTienda`). Tres reglas de la captura:
    - *No se pierde sola.* La captura abierta vive en `VisitaTienda` y ninguna
      actualización, cambio de día o guardado de otro equipo la cierra; si hay
-     conflicto se muestran ambas versiones y decide la persona. Con cantidades
+     conflicto se comparan ambas versiones y decide la persona (abajo). Con cantidades
      sin guardar, navegar, usar Atrás o cerrar sesión pide confirmación
      (`useCambiosSinGuardar`, que necesita el enrutador de datos de
      `app/providers.tsx`) y recargar o cerrar muestra el aviso del navegador.
    - *No se afirma lo que no se sabe.* Un guardado está guardando, confirmado,
      rechazado (4xx) o por verificar (sin respuesta o 5xx). Por verificar
-     consulta al servidor y solo confirma si lo encontrado sigue a la versión
-     que había al abrir y tiene exactamente las mismas cantidades
-     (`useEnvioVerificado`). Nunca reenvía solo; repetir es acción de la persona
-     y vuelve a consultar antes. Un 409 también se verifica: si la conexión se
-     corta, el navegador puede repetir por su cuenta el envío y el conflicto es
-     con la primera copia.
+     consulta al servidor por la clave del envío y solo confirma si la
+     encuentra guardada (`useEnvioVerificado`). Cada intención lleva su clave:
+     la misma operación, versión y cantidades la conservan; cambiar algo genera
+     otra. Que no aparezca no prueba que falló, así que sigue por verificar.
+     Nunca reenvía solo: repetir es acción de la persona, usa la misma clave y
+     no se duplica aunque el primer envío siga en camino. Si lo suyo se guardó y
+     después alguien lo corrigió, dice ambas cosas y muestra lo vigente.
    - *Sin mensajes técnicos.* `shared/api/errores.ts` traduce los errores; el
      estado y el id de solicitud solo van a la consola del navegador.
+   Resolver un conflicto (`Comparacion.tsx`): cuando el servidor responde
+   `YA_REGISTRADA` o `VERSION_ANTERIOR` no se guardó nada y la pantalla compara,
+   por producto y presentación, lo escrito con lo guardado, su fecha y hora, y
+   marca cada diferencia de entregado, merma o conteo. «Dejar lo del sistema»
+   descarta lo escrito tras confirmarlo. «Corregir con mis cantidades» no
+   guarda: abre una corrección sobre la versión comparada, explica sus
+   consecuencias y espera «Guardar corrección»; si la versión vuelve a cambiar,
+   se compara otra vez. Una creación nunca se convierte sola en corrección. Con
+   las mismas cantidades no se ofrece corregir: se explica que ya estaban
+   registradas, sin decir quién las guardó. Si el conteo cambia durante la
+   entrega, se avisa, se muestra el vigente y se conservan las cantidades: lo
+   entregado se puede registrar.
    Límites: no se guarda nada en el equipo, así que se pierde lo no guardado si
    el sistema cierra el navegador por la fuerza, se apaga el celular o vence la
-   sesión. El Backend ya reconoce reintentos por clave y versión
-   («Reglas de negocio», punto 4); la pantalla todavía no manda la clave (PR 4B).
+   sesión. Se pierde también la clave: al volver, la visita muestra lo que haya
+   quedado guardado.
 4. El repartidor introduce una cantidad no negativa para **cada** combinación,
    incluidos los ceros.
 5. El backend valida la visita del mismo cliente y repartidor, que su llegada

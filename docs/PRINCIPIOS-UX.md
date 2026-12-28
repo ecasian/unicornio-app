@@ -108,8 +108,9 @@ no se revisó. No se corrige nada en este cambio.
 | U8 | Un «—» en entregado, merma o venta estimada no explica qué falta | Historial de visitas | 13, 16 | Media |
 | U9 | Cinco confirmaciones usan el cuadro del navegador, que no nombra la acción en el botón | Terminales, propuesta de abastecimiento y stock objetivo de sucursal | 5 | Baja |
 | U10 | Los pedidos de tiendas pueden incluir visitas repetidas y se muestran como total definitivo | `/produccion` y «Qué producir»; se resuelve con la Fase 0B | 16 | Alta |
+| U11 | Guardar una entrega puede sustituir la que otro equipo registró, sin avisar ni pedir corregirla | Reparto; hallazgo V6 de `docs/FASE-0B-VISITAS.md` | 5, 8, 9 | Alta |
 
-En la pantalla del repartidor, el PR 83 (sin integrar) corrige U1 a U3 y U5, y deja «tienda» como único nombre (U4) y explica el
+En la pantalla del repartidor, el PR 83 (en `main` desde el 27 de diciembre de 2026) corrige U1 a U3 y U5, y deja «tienda» como único nombre (U4) y explica el
 pedido (U6). El detalle está en `docs/FASE-0B-VISITAS.md`, sección 13. Las demás pantallas siguen pendientes.
 
 **Orden sugerido:** U1 y U2 juntos en `shared/api`, porque benefician a todos los módulos; U3 al tocar cada formulario; los

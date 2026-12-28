@@ -5,8 +5,8 @@ Fecha: 24 de diciembre de 2026. Código auditado: `main` en `0bab3e7`.
 **Alcance:** auditoría, documentación y propuesta. Este documento no cambia el comportamiento del sistema.
 
 **Autorizaciones.** El 24 de diciembre de 2026 el usuario autorizó programar los PR 1, 2 y 3 de la sección 12. El 26 de
-diciembre autorizó integrar el PR 1 y aprobó DN-1 a DN-9 (sección 11). Los PR 4 a 7 y las fases posteriores siguen sin
-autorizar. Cada merge requiere autorización independiente.
+diciembre autorizó integrar el PR 1 y aprobó DN-1 a DN-9 (sección 11). El 27 de diciembre autorizó integrar los PR 2 y 3 y
+su despliegue solo en staging, y pidió el diseño del PR 4. Programar los PR 4 a 7 y las fases posteriores sigue sin autorizar. Cada merge requiere autorización independiente.
 
 ## Estado al 27 de diciembre de 2026
 
@@ -18,15 +18,18 @@ autorizar. Cada merge requiere autorización independiente.
 | Elemento | Aprobado | Implementado | Verificado | Pendiente |
 |---|---|---|---|---|
 | PR 1: verificadores (GitHub 81) | Sí | Sí, en `main` (`538a093`) | Local, CI de `main` y despliegue en staging | Nada |
-| PR 2: API de visitas (GitHub 82) | Sí | Solo en su rama, con DN-4 | Local, PostgreSQL desechable y CI | Merge y staging |
-| PR 3: pantalla (GitHub 83) | Sí | Solo en su rama, con V1 a V5 corregidos | Local, CI y navegador en tamaño de celular | Merge, staging y celular real |
-| DN-4 | Sí, y autorizado adelantarla | Solo en las ramas de los PR 82 y 83 | Local y CI | Lo que depende de DN-2 (sección 13) |
+| PR 2: API de visitas (GitHub 82) | Sí | Sí, en `main` (`ad2db5f`), con DN-4 | Local, CI de `main`, migración y despliegue en staging | Pruebas funcionales en staging |
+| PR 3: pantalla (GitHub 83) | Sí | Sí, en `main` (`19da6c9`), con V1 a V5 corregidos | Local, CI de `main`, navegador en tamaño de celular y despliegue en staging | Pruebas funcionales en staging y celular real |
+| **V6: una entrega se sobrescribe sin avisar** (sección 14) | Corregirla en el PR 4 | No | Reproducido en staging y en una prueba local | Autorizar el PR 4 |
+| DN-4 | Sí, y autorizado adelantarla | Sí, en `main` | Local y CI; en staging falta un cruce natural de medianoche | Lo que depende de DN-2 (sección 13) |
 | DN-1 a DN-3 y DN-5 a DN-9 | Sí | No, salvo lo parcial de la sección 11 | No | Autorizar su programación |
-| PR 4 a 7 | No | No | No | Autorización |
+| PR 4 | Diseño pedido, sin programar | No; propuesta en `docs/FASE-0B-PR4-DISENO.md` | No | Revisar el diseño y autorizar |
+| PR 5 a 7 | No | No | No | Autorización |
 | Principios de UX (`docs/PRINCIPIOS-UX.md`) | Sí | Como norma documental | No aplica | Corregir los incumplimientos listados, sin refactorización general |
 
-Las secciones 2 a 9 describen `main` como estaba el 24 de diciembre; siguen siendo válidas porque los PR 2 y 3 no se han
-integrado.
+**Producción no ha cambiado:** sigue en `24c8eea`, sin los PR 1 a 3.
+
+Las secciones 2 a 9 describen `main` como estaba el 24 de diciembre, antes de los PR 1 a 3. Se conservan como evidencia.
 
 ## Resumen
 
@@ -409,7 +412,7 @@ El usuario aprobó DN-1 a DN-9 el 26 de diciembre de 2026. **Aprobar la regla no
 | DN-1 | Conservar por separado el faltante de la tienda después de la entrega y la salida real de inventario. Una misma necesidad no se cuenta dos veces | PR 6 | Pendiente |
 | DN-2 | Un pedido queda procesado cuando producción confirma explícitamente que lo incorporó a la planificación. Se registran responsable y fecha. El cambio de día no lo procesa | PR 6 | Pendiente |
 | DN-3 | Lo procesado y pendiente de entrega se descuenta de las necesidades equivalentes posteriores hasta entregarse o cancelarse, con entregas parciales | Después del PR 6 | Pendiente |
-| DN-4 | Una visita iniciada antes de medianoche se puede terminar hasta las 06:00 del día siguiente, con su fecha operativa original y la zona horaria comercial | PR 82 y 83, adelantada del PR 4 | En ramas, sin integrar (sección 13) |
+| DN-4 | Una visita iniciada antes de medianoche se puede terminar hasta las 06:00 del día siguiente, con su fecha operativa original y la zona horaria comercial | PR 82 y 83, adelantada del PR 4 | En `main` y en staging (sección 13) |
 | DN-5 | Dos repartidores pueden visitar la misma tienda el mismo día. Se muestra un aviso, se conservan ambos historiales y cuenta la última captura válida de la tienda | Aviso y última captura: PR 6 | Parcial: ambos historiales ya se conservan |
 | DN-6 | Se puede anular una visita abierta por error, con motivo, responsable e historial, sin borrar registros | Slice propio | Pendiente |
 | DN-7 | Se puede registrar una entrega mayor que el inventario disponible y se genera una incidencia de conciliación | Inventario por repartidor | Parcial: hoy se permite, sin incidencia |
@@ -474,7 +477,7 @@ Cada PR es independiente, se revisa por separado y no se integra sin autorizaci�
 | 1 (integrado) | `test/verificadores-tiendas-ci` | Sesión en `verify-admin-visitas-db` y seis verificadores de tiendas en el CI | No | Nada |
 | 2 | `feat/visita-retomable-api` | Número de visita, llegada idempotente, `GET visitas/hoy` y permisos (R01, R02) | Sí | 1 |
 | 3 | `feat/visita-retomable-pantalla` | Retomar en el paso pendiente, «Registrar otra visita» y avisos de resultado incierto (R03, R04) | No | 2 |
-| 4 | `feat/capturas-idempotentes` | Clave de solicitud, versión esperada y conflictos con el registro vigente (R05 a R07). R12 se adelantó a los PR 82 y 83 | Sí | 3 |
+| 4 | `feat/capturas-idempotentes` | Clave de solicitud, versión esperada y conflictos con el registro vigente (R05 a R07, V6 y V8). Diseño en `docs/FASE-0B-PR4-DISENO.md`, que propone dividirlo en 4A y 4B. R12 se adelantó a los PR 82 y 83 | Sí | 3 |
 | 5 | `fix/venta-estimada-sin-captura` | Ignorar visitas sin levantamiento en la venta estimada (R09) | No | 1 |
 | 6 | `feat/pedido-ultima-captura` | Última captura de la tienda, faltante y salida separados, confirmación de producción y aviso de dos repartidores (R08, R11; DN-1, DN-2, DN-5) | Sí | 4 |
 | 7 | `feat/historicos-inmutables` | Triggers de inmutabilidad (R13) | Sí | 6 |
@@ -495,7 +498,7 @@ Fecha: 26 de diciembre de 2026. Código revisado: `4710898` (API) y `7f3b4fb` (p
 PostgreSQL 16 desechable en una zona horaria donde acababa de pasar la medianoche y con cuentas `REPARTIDOR` reales; la
 misma prueba se repitió con el código de `main`. La pantalla se probó con el servidor simulado de sus pruebas.
 
-**Las correcciones de V1 a V5 se autorizaron después y están en esas ramas, sin integrar.** Las dos tablas siguientes
+**Las correcciones de V1 a V5 se autorizaron después y están en `main` desde el 27 de diciembre.** Las dos tablas siguientes
 conservan los hallazgos como se encontraron.
 
 ### Hallazgos corregidos en las ramas
@@ -548,8 +551,8 @@ Propuesta para el PR 6, sin programar:
 La verificación por cantidades cubre la respuesta perdida, pero no sustituye una clave de solicitud ni una versión esperada:
 
 - Una petición atrasada, o repetida por el navegador, puede crear otra versión de la entrega con las mismas cantidades. El inventario no se descuenta dos veces.
-- Si otro equipo guarda una entrega distinta entre la última consulta y el envío, el servidor la toma como una corrección
-  de esa. Se conservan ambas versiones.
+- Si otro equipo guarda una entrega distinta entre la última consulta y el envío, el servidor toma la segunda como una
+  corrección de la primera. **Esta revisión lo trató como un caso menor; es V6 y tiene su propia sección (14).**
 - Dos equipos que capturan exactamente lo mismo no se distinguen: se confirma que esas cantidades están registradas.
 
 ### Lo que la pantalla no puede proteger
@@ -561,10 +564,12 @@ equipo o vence la sesión. El aviso al recargar o cerrar la pestaña lo muestra 
 
 | # | Hallazgo | Por qué puede esperar | Fase |
 |---|---|---|---|
-| V6 | Dos repartidores en la misma tienda: ambos historiales se conservan, pero ninguno recibe aviso y los dos pedidos se suman (8 y 1) | Igual que hoy. El modelo es compatible: la visita incluye al repartidor. El aviso necesita definir qué se revela sin romper la privacidad | PR 6 |
+| V10 (antes V6) | Dos repartidores en la misma tienda: ambos historiales se conservan, pero ninguno recibe aviso y los dos pedidos se suman (8 y 1) | Igual que hoy. El modelo es compatible: la visita incluye al repartidor. El aviso necesita definir qué se revela sin romper la privacidad | PR 6 |
 | V7 | Dos visitas legítimas suman dos pedidos | Igual que hoy. La confirmación del PR 83 lo advierte | PR 6 |
 | V8 | Repetir el envío de una entrega crea otra versión, sin otro descuento; levantamiento y corrección responden 409 | Protegido por visita; la pantalla consulta antes de repetir. Falta la clave de solicitud | PR 4 |
 | V9 | Una llegada por error queda abierta y se retoma todo el día con su hora original | No genera pedido ni inventario | DN-6 |
+
+El número V6 se reasignó el 27 de diciembre al hallazgo de la sección 14.
 
 ### Lo que se sostiene
 
@@ -601,11 +606,35 @@ Frontend terminó entre 40 segundos y 2 minutos antes.
   `ALTER TABLE "VisitaCliente" DROP COLUMN "numeroDelDia", DROP COLUMN "fechaLocal";`
 - En producción, además: respaldo verificado antes y ventana sin rutas abiertas.
 
-**Recomendación:** con V1 a V5 corregidos, pedir la autorización de los PR 82 y 83 juntos, fuera del horario de reparto, y
-validar en staging con un celular físico antes de considerar producción.
+**Resultado:** los PR 82 y 83 se integraron juntos el 27 de diciembre, con la migración aplicada solo en staging. Falta validar en
+staging y en un celular físico antes de considerar producción.
+
+## 14. V6: una entrega vigente se sobrescribe sin avisar
+
+Detectado el 27 de diciembre de 2026 por la validación independiente de staging, en `19da6c9`. **Sin corregir.** Su
+corrección es obligatoria en el PR 4.
+
+**Reproducción.** La misma visita se abre en dos pestañas con la misma sesión. A escribe 7, B guarda 8 y después A toca
+«Guardar entrega». El servidor acepta los 7 como una corrección, sin advertencia. Producción registra −8 y después +1: una
+salida neta de 7. A nunca pidió corregir una entrega.
+
+| Aspecto | Hallazgo |
+|---|---|
+| Causa raíz | La misma ruta registra y corrige. La pantalla conoce la versión que vio, pero no la envía, y el servidor encadena la nueva a la vigente |
+| Por qué el aviso de V2 no basta | Solo aparece si la pantalla alcanzó a consultar de nuevo antes de guardar. Una prueba local temporal lo confirmó: con la consulta terminada avisa; sin ella, o a medias, sobrescribe |
+| Origen | Es anterior a los PR 82 y 83: viene de la primera versión de las entregas (`3d18a16`) |
+| Alcance | También ocurre entre dos celulares, al corregir desde dos equipos y con un envío atrasado (R07). Levantamientos y correcciones de existencias no se sobrescriben: responden 409 |
+| Producción | El mismo código está en `24c8eea`, sin aviso en pantalla. Se comprobó leyendo el código, no los datos |
+| Daño | Queda vigente una cantidad que nadie confirmó sobre la otra. Ambas versiones se conservan y el libro coincide con la vigente |
+| Por qué no se detectó | El verificador y el servidor simulado de las pruebas daban por correcta esa conversión en corrección |
+| Mitigación | Capturar cada visita en un solo equipo y una sola pestaña |
+
+El diseño, la migración, la reversión y la matriz de pruebas están en `docs/FASE-0B-PR4-DISENO.md`. Falta autorizar su
+programación.
 
 ## Límites de esta auditoría
 
-- No se probó en staging ni en producción, ni se midió cuántos duplicados reales existen.
+- La auditoría no se probó en staging ni en producción, ni midió cuántos duplicados reales existen. V6 se detectó después, en
+  staging.
 - No se probó en un celular físico con pérdida de señal.
 - La propuesta de los PR 4 a 7 no se ha programado; los nombres de columnas y rutas pueden ajustarse al implementarla.

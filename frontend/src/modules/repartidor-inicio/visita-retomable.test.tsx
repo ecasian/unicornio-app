@@ -23,6 +23,7 @@ let ids: number;
 let inicio: { servidor: number; real: number };
 let perderRespuesta: RegExp | null; // se guarda, pero la respuesta no llega
 let perderPeticion: RegExp | null; // nunca llega al servidor
+let repiteNavegador: RegExp | null; // el navegador reenvía solo tras perder la conexión y entrega la segunda respuesta
 let sinRed: boolean;
 let fallarHoy: boolean;
 let envios: { ruta: string; cuerpo: Record<string, unknown> }[];
@@ -173,7 +174,7 @@ beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   tiendas = [{ id: 3, nombre: 'Punto Fresco' }, { id: 4, nombre: 'Punto Sur' }]
     .map((t) => ({ ...t, celular: null, direccion: 'Calle 1', manejaMedioLitro: false, activo: true, createdAt: '', updatedAt: '' }));
-  visitas = []; ids = 10; perderRespuesta = null; perderPeticion = null; sinRed = false; fallarHoy = false; envios = [];
+  visitas = []; ids = 10; perderRespuesta = null; perderPeticion = null; repiteNavegador = null; sinRed = false; fallarHoy = false; envios = [];
   ponerHora('2026-12-24T10:15:00');
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   localStorage.clear(); sessionStorage.clear();
@@ -183,6 +184,7 @@ beforeEach(async () => {
     const cuerpo = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     if (metodo !== 'GET') envios.push({ ruta, cuerpo });
     if (metodo !== 'GET' && perderPeticion?.test(ruta)) { perderPeticion = null; throw new TypeError('Failed to fetch'); }
+    if (metodo !== 'GET' && repiteNavegador?.test(ruta)) { repiteNavegador = null; responder(ruta, metodo, cuerpo); }
     const respuesta = responder(ruta, metodo, cuerpo);
     if (metodo !== 'GET' && perderRespuesta?.test(ruta)) { perderRespuesta = null; throw new TypeError('Failed to fetch'); }
     return respuesta;
@@ -545,7 +547,7 @@ describe('V3: resultados inciertos', () => {
   it('entrega guardada con la respuesta perdida: la confirma porque coincide', async () => {
     perderRespuesta = /\/entrega$/;
     await entregar('8');
-    expect(texto()).toContain('Confirmado: se cortó la conexión');
+    expect(texto()).toContain('Confirmado: el sistema tiene guardadas exactamente');
     expect(texto()).toContain('Entrega guardada: 8 envases');
     expect(enviosA('/entrega')).toHaveLength(1);
   });
@@ -577,7 +579,7 @@ describe('V3: resultados inciertos', () => {
     expect(alerta()).toContain('el sistema no responde');
     expect(buscar('Enviar otra vez')).toBeUndefined();
     await recuperarSenal();
-    expect(texto()).toContain('Confirmado: se cortó la conexión');
+    expect(texto()).toContain('Confirmado: el sistema tiene guardadas exactamente');
     expect(enviosA('/entrega')).toHaveLength(1);
   });
 
@@ -616,6 +618,29 @@ describe('V3: resultados inciertos', () => {
     expect(enviosA('/entrega')).toHaveLength(1);
   });
 
+  it('si el navegador repite el envío por su cuenta, el rechazo de la copia no se anuncia como fallo', async () => {
+    await tocar('← Cambiar tienda'); await irA('Punto Sur'); await tocar('Llegué a la tienda');
+    repiteNavegador = /\/registros-existencias$/;
+    await levantar('3');
+    expect(texto()).toContain('Confirmado: el sistema tiene guardadas exactamente');
+    expect(visitas[1]?.registros).toHaveLength(1);
+    visitas[1]!.llegada = Date.parse('2026-12-24T23:50:00-06:00'); ponerHora('2026-12-25T00:10:00'); await recargar();
+    repiteNavegador = /\/entrega$/;
+    await entregar('7');
+    expect(texto()).toContain('Confirmado: el sistema tiene guardadas exactamente');
+    expect(visitas[1]?.entregas).toHaveLength(1);
+  });
+
+  it('si otro equipo se adelantó, el rechazo muestra lo suyo como de otro equipo', async () => {
+    await tocar('← Cambiar tienda'); await irA('Punto Sur'); await tocar('Llegué a la tienda');
+    await tocar('Continuar al levantamiento'); await escribir('existencia-7-1', '3'); await tocar('Revisar registro');
+    nuevoRegistro(visitas[1]!, 5);
+    await tocar('Confirmar y guardar registro');
+    expect(alerta()).toContain('Otro equipo guardó un conteo de esta visita');
+    expect(texto()).not.toContain('Confirmado');
+    expect(campo('existencia-7-1')?.value).toBe('3');
+  });
+
   it('un rechazo del servidor sí afirma que no se guardó y conserva las cantidades', async () => {
     await capturarEntrega('8');
     visitas[0]!.llegada -= 48 * HORA;
@@ -628,7 +653,7 @@ describe('V3: resultados inciertos', () => {
     await tocar('← Cambiar tienda'); await irA('Punto Sur'); await tocar('Llegué a la tienda');
     perderRespuesta = /\/registros-existencias$/;
     await levantar('3');
-    expect(texto()).toContain('Confirmado: se cortó la conexión');
+    expect(texto()).toContain('Confirmado: el sistema tiene guardadas exactamente');
     await tocar('Corregir existencias'); await escribir('existencia-7-1', '4');
     perderPeticion = /\/correcciones$/;
     await tocar('Revisar registro'); await tocar('Guardar corrección');

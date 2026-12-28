@@ -48,7 +48,7 @@ export function AvisoConflicto({ titulo, guardado, onConservarGuardado, onUsarMi
   return (
     <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
       <p className="font-bold">{titulo}</p>
-      <p className="mt-1">No cambiamos lo que escribiste y tampoco lo hemos guardado encima. Compara antes de seguir. En el sistema está:</p>
+      <p className="mt-1">Lo que escribiste sigue aquí y no reemplazamos nada. Compara antes de seguir. En el sistema está:</p>
       <div className="mt-2 rounded-lg bg-white p-3">{guardado}</div>
       {children}
       <div className="mt-3 grid gap-3 sm:grid-cols-2">

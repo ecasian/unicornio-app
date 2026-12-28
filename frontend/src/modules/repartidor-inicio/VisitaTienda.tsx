@@ -194,7 +194,7 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
     setVisitaElegidaId(visitaId); setCaptura(null); setResultado(null); llegada.reset(); envio.limpiar();
   }
   const limite = datos ? soloHora(datos.diaAnterior.limite, datos.timezone) : '';
-  const textoVencida = (falta: string) => visita && `El plazo para terminar la visita del ${diaYMes(visita.fecha)} venció a las ${limite}. Ya no se puede registrar ${falta}; lo que ya estaba guardado se conserva. ${captura ? 'Anota las cantidades que ves aquí y avisa' : 'Avisa'} a un administrador. Para trabajar hoy en la tienda, registra una llegada nueva.`;
+  const textoVencida = (falta: string) => visita && `El plazo para terminar la visita del ${diaYMes(visita.fecha)} venció a las ${limite} y ya no se puede registrar ${falta}. Lo que ya estaba guardado se conserva. ${captura ? 'Anota las cantidades que ves aquí y avisa' : 'Avisa'} a un administrador. Para trabajar hoy en la tienda, registra una llegada nueva.`;
   const titulo = existencias?.tipo === 'levantamiento' ? `Levantamiento de ${cliente.nombre}` : registroVisible || registroId !== null ? 'Existencias guardadas' : `Surtido de ${cliente.nombre}`;
   const enlace = 'min-h-11 underline underline-offset-4 disabled:opacity-50';
 
@@ -223,7 +223,7 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
             headingRef={llegadaHeading} onRetomar={(id) => proteger(() => retomar(id))} onRegistrarOtra={registrarLlegada} />
         )}
         {!visita && sinTerminar.length > 0 && <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
-          Tu visita del {diaYMes(sinTerminar[0].fecha)} a esta tienda quedó sin {sinTerminar.some((item) => item.estado === 'LLEGADA') ? 'levantamiento' : 'entrega registrada'}. El plazo para terminarla venció a las {limite}. Lo guardado se conserva; si dejaste producto y no lo registraste, avisa a un administrador.</p>}
+          Tu visita del {diaYMes(sinTerminar[0].fecha)} a esta tienda quedó sin {sinTerminar.some((item) => item.estado === 'LLEGADA') ? 'levantamiento' : 'entrega registrada'}. El plazo para terminarla venció a las {limite} y ya no se puede completar. Lo guardado se conserva; si dejaste producto y no lo registraste, avisa a un administrador.</p>}
         {llegadaConfirmada && visita?.estado === 'LLEGADA' && !abierta && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 text-green-950">Confirmado: tu llegada sí quedó registrada. Continúa con la visita.</p>}
         {visita && llegada.isError && !llegadaConfirmada && !comprobandoLlegada && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-900">{resultadoIncierto(llegada.error)
           ? 'Por verificar: se cortó la conexión y no sabemos si la otra visita quedó registrada. Cuando tengas señal, pídela de nuevo: si ya se había guardado, se retoma y no se duplica.'
@@ -264,7 +264,7 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
           </>
         ) : registroVisible ? (
           <>
-            {nota?.recuperado && <p role="status" className="rounded-xl border border-green-300 bg-green-50 p-4 text-green-950">Confirmado: se cortó la conexión, pero el sistema tiene guardadas exactamente las cantidades que capturaste.</p>}
+            {nota?.recuperado && <p role="status" className="rounded-xl border border-green-300 bg-green-50 p-4 text-green-950">Confirmado: el sistema tiene guardadas exactamente las cantidades que capturaste.</p>}
             <RegistroGuardado registro={registroVisible} timezone={datos.timezone} fechaVisita={visita?.fecha ?? datos.fecha} teniaPedido={nota?.teniaPedido ?? false}
               titulo={nota?.tipo === 'correccion' ? 'Corrección guardada correctamente' : nota ? 'Registro de existencias guardado correctamente' : 'Levantamiento guardado'}
               corregible={registroVisible.vigente !== false && !abierta} onElegirOtra={onCambiarCliente}

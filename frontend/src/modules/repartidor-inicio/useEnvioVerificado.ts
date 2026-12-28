@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { anotarDiagnostico, mensajeDeError, resultadoIncierto } from '../../shared/api/errores';
+import { ApiError } from '../../shared/api/request';
 
 /**
  * Estado de un guardado. «Por verificar» son `verificando`, `sin-respuesta`, `no-aparece` y `otra`: no hubo respuesta y
@@ -57,10 +58,11 @@ export function useEnvioVerificado<E, R>(opciones: Opciones<E, R>) {
     } catch (error) {
       anotarDiagnostico(opciones.operacion, error);
       const incierto = resultadoIncierto(error);
-      // El rechazo de un reenvío puede deberse a que el primero sí se guardó.
-      if (incierto || repetido) {
+      // Un 409 no prueba que no se guardó: al cortarse la conexión el navegador puede repetir solo el envío y el conflicto
+      // sería con la primera copia. Lo mismo pasa cuando repite la persona.
+      if (incierto || repetido || (error instanceof ApiError && error.status === 409)) {
         const fase = await verificar(entrada);
-        if (incierto || fase !== 'no-aparece') return;
+        if (incierto || fase === 'listo' || fase === 'sin-respuesta' || (repetido && fase === 'otra')) return;
       }
       setEstado({ fase: 'rechazado', mensaje: mensajeDeError(error) });
       opciones.alRechazar?.();

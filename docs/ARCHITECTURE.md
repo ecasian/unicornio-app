@@ -600,14 +600,16 @@ sesiones revocables, códigos 401/403 y la matriz por endpoint.
      consulta al servidor y solo confirma si lo encontrado sigue a la versión
      que había al abrir y tiene exactamente las mismas cantidades
      (`useEnvioVerificado`). Nunca reenvía solo; repetir es acción de la persona
-     y vuelve a consultar antes.
+     y vuelve a consultar antes. Un 409 también se verifica: si la conexión se
+     corta, el navegador puede repetir por su cuenta el envío y el conflicto es
+     con la primera copia.
    - *Sin mensajes técnicos.* `shared/api/errores.ts` traduce los errores; el
      estado y el id de solicitud solo van a la consola del navegador.
    Límites: no se guarda nada en el equipo, así que se pierde lo no guardado si
    el sistema cierra el navegador por la fuerza, se apaga el celular o vence la
    sesión. Falta la clave de solicitud y la versión esperada (PR 4): una
-   petición atrasada que llega después de que la persona la repitió crea otra
-   versión de la entrega con las mismas cantidades, y dos equipos que capturan
+   petición atrasada, o repetida por el navegador, puede crear otra versión de
+   la entrega con las mismas cantidades (sin otro descuento de inventario), y dos equipos que capturan
    exactamente lo mismo no se distinguen.
 4. El repartidor introduce una cantidad no negativa para **cada** combinación,
    incluidos los ceros.

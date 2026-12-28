@@ -163,7 +163,7 @@ export function EntregaForm({ registro, puedeCorregir = true, vencida = null, pr
           </div>
         ) : entrega ? (
           <div role="status" className="mt-3 space-y-2">
-            {recuperadaId === entrega.id && <p className="rounded-xl border border-green-300 bg-green-50 p-3 text-green-950">Confirmado: se cortó la conexión, pero el sistema tiene guardadas exactamente las cantidades que capturaste.</p>}
+            {recuperadaId === entrega.id && <p className="rounded-xl border border-green-300 bg-green-50 p-3 text-green-950">Confirmado: el sistema tiene guardadas exactamente las cantidades que capturaste.</p>}
             <p className="font-semibold text-green-900">{entrega.corrigeEntregaId ? 'Entrega corregida' : 'Entrega guardada'}: {suma(entrega, 'entregado')} envases entregados, {suma(entrega, 'merma')} retirados.</p>
             {puedeCorregir ? <button type="button" onClick={abrir} className="min-h-11 font-semibold text-fuchsia-800 underline underline-offset-4">Corregir entrega</button>
               : <p className="text-sm text-slate-600">La visita es de un día anterior: si la entrega está mal, avisa a un administrador.</p>}

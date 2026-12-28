@@ -70,7 +70,7 @@ try {
     const base = `/clientes/${tienda.id}`;
     return {
       id: tienda.id, base,
-      llegar: (numeroDelDia, repartidorId = ana.id, cuenta = admin) => pedirCon(cuenta, 'POST', `${base}/visitas`, { repartidorId, ...(numeroDelDia === undefined ? {} : { numeroDelDia }) }),
+      llegar: (numeroDelDia, repartidorId = ana.id, cuenta = admin) => pedirCon(cuenta, 'POST', `${base}/visitas`, { repartidorId, ...(numeroDelDia === undefined ? {} : { numeroDelDia, fecha: hoy.fecha }) }),
       hoy: (repartidorId = ana.id, cuenta = admin) => pedirCon(cuenta, 'GET', `${base}/visitas/hoy?repartidorId=${repartidorId}`),
       contar: (visitaClienteId, cantidad) => pedirCon(admin, 'POST', `${base}/registros-existencias`, { repartidorId: ana.id, visitaClienteId, existencias: [{ ...clave, cantidad }] }),
       corregir: (id, cantidad) => pedirCon(admin, 'POST', `${base}/registros-existencias/${id}/correcciones`, { existencias: [{ ...clave, cantidad }] }),
@@ -190,7 +190,7 @@ try {
     assert.deepEqual([filas[2].id, filas[2].numeroDelDia], [tercera.id, 3]);
   });
 
-  await caso('Una visita de ayer no se retoma y el inicio del día local sí cuenta como hoy', async () => {
+  await caso('Pedir una visita con la fecha de hoy no retoma la de ayer y el inicio del día local sí cuenta como hoy', async () => {
     const t = await escenario();
     const ayer = await prisma.visitaCliente.create({ data: { clienteId: t.id, repartidorId: ana.id, llegadaAt: new Date(hoy.start.getTime() - 1) } });
     assert.deepEqual((await ok(t.hoy(), 200)).visitas, []);

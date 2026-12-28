@@ -82,6 +82,16 @@ reemplaza una captura con cantidades, y salir de ella pide confirmar. Sin respue
 consulta al servidor, solo se confirma si coincide lo enviado y nunca se reenvía solo. Las visitas anteriores a
 estas columnas las conservan en nulo y se numeran por su hora de llegada, sin modificarlas.
 
+Capturas idempotentes: el levantamiento, la entrega y sus correcciones aceptan `claveSolicitud` (UUID v4 que genera la pantalla por
+cada intención de guardar, único en `RegistroExistencias` y `EntregaVisita`). Repetirla con el mismo contenido (operación, tienda,
+visita, repartidor, versión y cantidades, sin importar el orden) devuelve 200 con lo ya guardado, aunque se haya corregido después o
+venciera el plazo; con otro contenido responde 409 sin datos. La clave reconoce reintentos y la versión esperada impide sustituir lo
+que la persona no vio: son independientes. `GET /api/clientes/:id/visitas/:visitaId/solicitudes/:clave` responde `GUARDADA` o
+`SIN_CONFIRMAR`; esto último no prueba que falló (la escritura puede seguir en proceso) y solo es seguro reintentar con la misma
+clave. Los conflictos llevan `codigo` y la versión vigente. Sin clave (pantallas anteriores) se acepta por ahora solo crear lo que
+no existe y corregir existencias; cómo retirarlo está en `docs/ARCHITECTURE.md`. Una corrección pertenece a la misma visita que lo
+que corrige (trigger). La auditoría guarda por cada versión quién la registró (`actorUsuarioId`) y el repartidor de la visita.
+
 Continuidad de madrugada (DN-4): el levantamiento o la entrega que le falten a una visita iniciada antes de medianoche se
 registran hasta las 06:00 del día siguiente en `BUSINESS_TIMEZONE`, siempre con la hora del servidor al guardar: las
 05:59:59.999 cuentan y las 06:00:00.000 ya no (`backend/src/modules/visitas/plazo-visita.ts`). La visita conserva su
@@ -749,16 +759,19 @@ Requisito previo (implementado): entrega real y merma en cada visita a tienda. D
 el repartidor captura por cada combinación contada los envases que dejó (`entregado`) y los que retiró por
 caducidad (`merma`), incluso en cero (`EntregaVisita`, `DetalleEntregaVisita`, `POST/GET
 /api/clientes/:id/visitas/:visitaId/entrega`, permiso `reparto:operate`; un `REPARTIDOR` solo en sus visitas).
-Solo el mismo día de la visita, salvo la entrega faltante de una visita de anoche hasta las 06:00 (DN-4); volver a guardar
-el mismo día crea una corrección versionada y las filas no se modifican
-(trigger). Los agotados son las combinaciones contadas en cero. `/admin/visitas` muestra por visita entregado y
+Solo el mismo día de la visita, salvo la entrega faltante de una visita de anoche hasta las 06:00 (DN-4). Registrar y corregir
+son acciones distintas: si la visita ya tiene entrega, registrar responde un conflicto con la vigente y nunca la corrige; corregir
+(`POST …/entrega/:entregaId/correcciones`, solo el mismo día) indica la versión que sustituye y se rechaza si ya no es la vigente.
+Las filas no se modifican (trigger). Los agotados son las combinaciones contadas en cero. `/admin/visitas` muestra por visita entregado y
 merma en litros equivalentes, agotados y la venta estimada desde la visita anterior de la tienda: existencia
 anterior − merma anterior + entregado anterior − existencia actual (sin dato si falta el levantamiento o la
 entrega de alguna de las dos). La entrega no cambia el pedido. Al guardarla, lo entregado sale del inventario de producción en litros
 equivalentes por sabor (`ENTREGA_TIENDA`; la merma no cuenta); una corrección registra solo la diferencia
 (`AJUSTE_ENTREGA_TIENDA`). Se permite saldo negativo: el yogurt ya se entregó y nunca se bloquea al repartidor.
 Solo descuentan las entregas registradas con el conteo inicial de producción hecho
-(`EntregaVisita.descuentaProduccion`); si la primera versión de una visita no descontó, sus correcciones tampoco.
+(`EntregaVisita.descuentaProduccion`); si la primera versión de una visita no descontó, sus correcciones tampoco, aunque después
+se haya hecho el conteo inicial. Regla de inventario: si descuenta, la suma de movimientos por visita y sabor es el negativo de los
+litros de la entrega vigente; si no, no tiene movimientos. Un conflicto, un rechazo o un reintento nunca genera movimientos.
 Las entregas anteriores a este cambio no se descuentan.
 
 ## Fuera del alcance autorizado

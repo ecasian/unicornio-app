@@ -521,6 +521,10 @@ conservan los hallazgos como se encontraron.
 Al reproducirlos apareció otro caso de V2: si fallaba por señal la revisión de la sesión, toda la página se reemplazaba por
 «No se pudo comprobar la sesión: Failed to fetch» y se perdía la captura. También está corregido.
 
+El recorrido con navegador y servidor reales mostró un caso de V3 que la simulación no cubría: si la conexión se corta,
+Chrome puede **repetir por su cuenta** el envío. La primera copia se guardó y la segunda recibió 409 a los 24 ms, así que
+la pantalla habría dicho «No se guardó». Por eso un 409 también se verifica antes de informar.
+
 **Límite exacto.** Cuenta la hora del servidor al guardar, en `BUSINESS_TIMEZONE`: 05:59:59.999 se acepta y 06:00:00.000
 ya no. La visita, su número y su pedido conservan el día original; levantamiento, entrega y movimientos guardan su instante
 real. De madrugada solo se registra lo que falta: una entrega ya guardada no se corrige al día siguiente. La corrección
@@ -543,8 +547,7 @@ Propuesta para el PR 6, sin programar:
 
 La verificación por cantidades cubre la respuesta perdida, pero no sustituye una clave de solicitud ni una versión esperada:
 
-- Una petición atrasada que llega después de que la persona la repitió crea otra versión de la entrega con las mismas
-  cantidades. El inventario no se descuenta dos veces.
+- Una petición atrasada, o repetida por el navegador, puede crear otra versión de la entrega con las mismas cantidades. El inventario no se descuenta dos veces.
 - Si otro equipo guarda una entrega distinta entre la última consulta y el envío, el servidor la toma como una corrección
   de esa. Se conservan ambas versiones.
 - Dos equipos que capturan exactamente lo mismo no se distinguen: se confirma que esas cantidades están registradas.

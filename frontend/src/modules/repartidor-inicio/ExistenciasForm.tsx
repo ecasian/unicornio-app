@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { ExistenciaItem, RegistroExistencias } from '../../shared/api/existencias';
 import type { StockObjetivo } from '../../shared/api/stock-objetivo';
+import { useRecuperarFoco } from '../../shared/foco';
 
 const key = (item: Pick<StockObjetivo, 'saborId' | 'presentacionId'>) => `${item.saborId}:${item.presentacionId}`;
 const signature = (stock: StockObjetivo[]) => stock.map((item) => `${key(item)}:${item.cantidad}`).join('|');
@@ -36,6 +37,8 @@ export function ExistenciasForm({ initialStock, currentStock, isSaving, isStockU
   const [validation, setValidation] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [reviewing, setReviewing] = useState(false);
+  const botonPrincipal = useRef<HTMLButtonElement>(null);
+  useRecuperarFoco(() => botonPrincipal.current, `${reviewing}-${Object.keys(fieldErrors).join()}`);
   const changed = correctionDetails ? !sameCombinations(correctionDetails, currentStock)
     : signature(initialStock) !== signature(currentStock);
   const errorChanged = saveError?.includes('surtido operativo cambió');
@@ -103,7 +106,7 @@ export function ExistenciasForm({ initialStock, currentStock, isSaving, isStockU
       {validation && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-900">{validation}</p>}
       {!errorChanged && aviso?.(complete, values)}
       {reviewing && <button type="button" disabled={isSaving || isBlocked} onClick={() => setReviewing(false)} className="min-h-12 w-full rounded-full border border-slate-400 bg-white px-6 font-bold">Volver a editar</button>}
-      <button type="submit" disabled={isSaving || isBlocked || isStockUnavailable || changed || Boolean(errorChanged)}
+      <button ref={botonPrincipal} type="submit" disabled={isSaving || isBlocked || isStockUnavailable || changed || Boolean(errorChanged)}
         className="min-h-12 w-full rounded-full bg-fuchsia-700 px-6 font-bold text-white disabled:opacity-50">
         {isSaving ? 'Guardando registro…' : reviewing ? submitLabel ?? 'Confirmar y guardar registro' : 'Revisar registro'}
       </button>

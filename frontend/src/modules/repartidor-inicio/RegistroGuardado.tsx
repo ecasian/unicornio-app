@@ -29,19 +29,20 @@ type Props = {
   onCorregir: () => void;
 };
 
-/** Levantamiento vigente y el pedido que generó. */
+/** Levantamiento y el pedido que generó. Si ya lo corrigieron y no se pudo cargar el vigente, se muestra como versión anterior. */
 export function RegistroGuardado({ registro, titulo, timezone, fechaVisita, teniaPedido, corregible, onElegirOtra, onCorregir }: Props) {
   const pedido = registro.pedidoProduccion;
+  const anterior = registro.vigente === false;
   return (
-    <div role="status" className="rounded-2xl border border-green-200 bg-green-50 p-5 text-green-950">
-      <p className="text-lg font-bold">{titulo}</p>
+    <div role="status" className={`rounded-2xl border p-5 ${anterior ? 'border-slate-300 bg-slate-50 text-slate-800' : 'border-green-200 bg-green-50 text-green-950'}`}>
+      <p className="text-lg font-bold">{anterior ? 'Versión anterior: ya no es la que vale' : titulo}</p>
       {registro.corrigeRegistroExistenciasId && <p>Corrige el registro #{registro.corrigeRegistroExistenciasId}</p>}
       <p className="mt-2">Tienda: {registro.cliente.nombre}</p>
       <p>Repartidor: {registro.repartidor.nombre}</p>
       <p>Fecha y hora: {new Date(registro.createdAt).toLocaleString('es-MX', { timeZone: timezone })}</p>
       <p className="mb-3">Combinaciones registradas: {registro.detalles.length}</p>
       <ContadoEnRegistro registro={registro} />
-      {pedido ? (
+      {anterior ? <p className="mt-4">Su pedido de producción ya no cuenta: vale el del conteo más reciente.</p> : pedido ? (
         <div className="mt-5 border-t border-green-300 pt-4">
           <p className="font-bold">{teniaPedido ? 'Pedido actualizado para producción' : 'Pedido de producción generado'}</p>
           <p className="mt-1 text-sm">Es lo que falta para llegar al objetivo. No confirma que ya se entregó.</p>
@@ -59,7 +60,7 @@ export function RegistroGuardado({ registro, titulo, timezone, fechaVisita, teni
           )}
         </div>
       ) : <div className="mt-4 font-bold">{teniaPedido && <p>El pedido anterior fue sustituido.</p>}<p>Esta tienda no requiere producción.</p></div>}
-      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button type="button" onClick={onElegirOtra} className={secundario}>Elegir otra tienda</button>
         <Link to="/" className="inline-flex min-h-12 items-center justify-center rounded-full bg-fuchsia-700 px-6 text-center font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-800">Volver al inicio</Link>
         {corregible && <button type="button" onClick={onCorregir} className={secundario}>Corregir existencias</button>}

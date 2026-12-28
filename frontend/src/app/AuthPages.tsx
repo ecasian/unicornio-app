@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,6 +6,7 @@ import { ApiError } from '../shared/api/request';
 import { authApi, type AuthUser } from '../shared/api/auth';
 import { mensajeDeError, resultadoIncierto } from '../shared/api/errores';
 import { antesDeSalir } from '../shared/antes-de-salir';
+import { devolverFoco, sinFoco, useRecuperarFoco } from '../shared/foco';
 import { inicioApi, type Pendiente } from '../shared/api/inicio';
 import { pedidosAnticipadosApi } from '../shared/api/pedidos-anticipados';
 import { itemActual, pestanaDe, pestanasDe, seccionesVisibles, tieneInicio, type SeccionId } from './navigation';
@@ -113,6 +114,38 @@ function Contador({ valor }: { valor: number }) {
 
 const focoClaro = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
 
+/**
+ * Mide lo que tapan la cabecera y la barra inferior y lo publica para `scroll-padding` (styles.css): el navegador deja a la
+ * vista lo que enfoca, sea cual sea el equipo, el texto o la orientación. Si entre las dos ocupan más de un tercio del alto
+ * (celular acostado, texto muy grande), la cabecera deja de quedarse fija.
+ */
+function useBarrasFijas() {
+  const cabecera = useRef<HTMLElement>(null);
+  const barra = useRef<HTMLElement>(null);
+  const [cabeceraFija, setCabeceraFija] = useState(true);
+  useLayoutEffect(() => {
+    const raiz = document.documentElement;
+    const medir = () => {
+      const [arriba, abajo] = [cabecera, barra].map((elemento) => elemento.current?.offsetHeight ?? 0);
+      const fija = arriba + abajo <= raiz.clientHeight / 3;
+      setCabeceraFija(fija);
+      raiz.style.setProperty('--alto-cabecera', `${fija ? arriba : 0}px`);
+      raiz.style.setProperty('--alto-barra', `${abajo}px`);
+    };
+    medir();
+    const observador = new ResizeObserver(medir);
+    for (const { current } of [cabecera, barra]) if (current) observador.observe(current);
+    window.addEventListener('resize', medir);
+    return () => {
+      observador.disconnect();
+      window.removeEventListener('resize', medir);
+      raiz.style.removeProperty('--alto-cabecera');
+      raiz.style.removeProperty('--alto-barra');
+    };
+  }, []);
+  return { cabecera, barra, cabeceraFija };
+}
+
 function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -135,7 +168,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
     mutationFn: authApi.logout,
     onSettled: () => {
       queryClient.clear();
-      navigate('/login', { replace: true });
+      navigate('/login', { replace: true, state: { salida: true } });
     },
   });
   const seccionActual = visibles.find((seccion) => seccion.id === seccionActiva);
@@ -144,9 +177,13 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
   useEffect(() => {
     barraPestanas.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
   }, [location.pathname]);
-  return <div className="min-h-screen bg-slate-50 pb-20 text-slate-900 md:pb-0">
-    <header className="sticky top-0 z-20 bg-slate-900 text-white">
-      <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-2 sm:px-6">
+  const { cabecera, barra, cabeceraFija } = useBarrasFijas();
+  // Al cambiar de página, si lo que se tocó ya no está, el foco empieza en la página nueva.
+  const contenido = useRef<HTMLElement>(null);
+  useRecuperarFoco(() => contenido.current, location.pathname, 'start');
+  return <div className="min-h-screen bg-slate-50 pb-[calc(var(--alto-barra,3.5rem)+1.5rem)] text-slate-900 md:pb-0">
+    <header ref={cabecera} className={`${cabeceraFija ? 'sticky top-0' : 'relative'} z-20 bg-slate-900 pt-[env(safe-area-inset-top)] text-white`}>
+      <div className="mx-auto flex max-w-7xl items-center gap-x-4 gap-y-2 px-4 py-2 max-md:flex-wrap sm:px-6">
         <Link to="/" className={`shrink-0 rounded text-lg font-bold ${focoClaro}`}>Unicornio</Link>
         <nav aria-label="Secciones" className="hidden items-center gap-1 md:flex">
           {conInicio && <Link to="/" aria-current={homeIsActive ? 'page' : undefined} className={`rounded px-3 py-2 text-sm hover:bg-white/10 ${focoClaro} ${homeIsActive ? 'bg-white/15 font-semibold' : 'text-slate-200'}`}>Inicio</Link>}
@@ -154,7 +191,7 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
             {seccion.label}<Contador valor={contadorDe(seccion.id)} />
           </Link>)}
         </nav>
-        <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">
+        <div className="ml-auto flex min-w-0 items-center gap-2 max-md:flex-1 max-md:basis-40 max-md:justify-end sm:gap-3">
           {configuracion && <Link to="/configuracion" aria-current={seccionActiva === 'configuracion' ? 'location' : undefined} className={`hidden items-center gap-1.5 rounded px-3 py-2 text-sm hover:bg-white/10 md:inline-flex ${focoClaro} ${seccionActiva === 'configuracion' ? 'bg-white/15 font-semibold' : 'text-slate-200'}`}>
             <Icono id="configuracion" />Configuración
           </Link>}
@@ -179,8 +216,8 @@ function AppShell({ user, children }: { user: AuthUser; children: ReactNode }) {
         </div>
       </nav>}
     </header>
-    <main id="main-content" className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 sm:py-6">{children}</main>
-    {visibles.length > 0 && <nav aria-label="Secciones en el celular" className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+    <main id="main-content" ref={contenido} className="mx-auto w-full max-w-7xl px-4 py-5 outline-none sm:px-6 sm:py-6">{children}</main>
+    {visibles.length > 0 && <nav ref={barra} aria-label="Secciones en el celular" className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:hidden">
       <div className="flex">
         {[...(conInicio ? [{ id: 'inicio' as const, label: 'Inicio', to: '/', activa: homeIsActive }] : []), ...visibles.map((seccion) => ({ id: seccion.id, label: seccion.id === 'configuracion' ? 'Ajustes' : seccion.label, to: seccion.to, activa: seccionActiva === seccion.id }))].map((entrada) => (
           <Link key={entrada.id} to={entrada.to} aria-current={entrada.activa ? (entrada.id === 'inicio' ? 'page' : 'location') : undefined} className={`relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fuchsia-700 ${entrada.activa ? 'font-semibold text-fuchsia-800' : 'text-slate-600'}`}>
@@ -202,6 +239,9 @@ export function LoginPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const alSalir = (location.state as { salida?: boolean } | null)?.salida === true;
+  useEffect(() => { if (alSalir && sinFoco()) devolverFoco(titulo.current); }, [alSalir]);
   const session = useQuery({ queryKey: ['auth', 'session'], queryFn: authApi.session, retry: false });
   const login = useMutation({
     mutationFn: () => authApi.login(username, password),
@@ -225,7 +265,7 @@ export function LoginPage() {
         <span className="text-xl font-bold tracking-tight">Unicornio</span>
       </div>
       <form className="rounded-2xl border border-slate-200 bg-white p-6 shadow-lg sm:p-8" onSubmit={(event) => { event.preventDefault(); setErrorMessage(''); login.mutate(); }}>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-900">Iniciar sesión</h1>
+        <h1 ref={titulo} className="text-3xl font-bold tracking-tight text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">Iniciar sesión</h1>
         <p className="mt-2 text-sm text-slate-600">Acceso para el equipo Unicornio.</p>
         <label className="mt-6 block text-sm font-semibold text-slate-800" htmlFor="username">Usuario</label>
         <input id="username" type="text" autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} className="mt-2 min-h-12 w-full rounded-lg border border-slate-300 px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700" />

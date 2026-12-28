@@ -95,7 +95,8 @@ se consulta al servidor: al recargar, reconectar o volver a la tienda el mismo
 día se retoma la visita en el paso pendiente, sin registrar otra llegada. Lo que
 falte de una visita iniciada antes de medianoche se termina antes de las 06:00.
 Una segunda visita se registra aparte, con «Registrar otra visita» y su
-confirmación. Salir con cantidades sin guardar pide confirmar; si el celular se
+confirmación. Si otro equipo ya guardó la visita, la pantalla compara ambas
+cantidades y no reemplaza nada sin una corrección explícita. Salir con cantidades sin guardar pide confirmar; si el celular se
 apaga, el sistema cierra el navegador o vence la sesión, se pierden.
 
 ## Producción D-1

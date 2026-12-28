@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
 
-/** Puede tener el foco: sigue en la página, está habilitado y a la vista. */
+/** Puede tener el foco: sigue en la página, está habilitado y se muestra (`checkVisibility` falta en iOS anterior a 17.4). */
 const utilizable = (elemento: Element | null | undefined): elemento is HTMLElement => elemento instanceof HTMLElement
-  && elemento !== document.body && elemento.isConnected && !elemento.matches(':disabled') && elemento.checkVisibility();
+  && elemento !== document.body && elemento.isConnected && !elemento.matches(':disabled') && elemento.getClientRects().length > 0;
 
 /** Nadie tiene el foco o lo tiene un control que ya no se puede usar: el siguiente Tab empezaría desde el inicio de la página. */
 export const sinFoco = () => !utilizable(document.activeElement);

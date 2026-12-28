@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -1105,6 +1105,15 @@ describe('UX-03: el foco vuelve a donde estaba', () => {
     await usar('Salir y descartar');
     expect(ubicacion()).toBe('/login');
     expect(enfocado()).toBe('Iniciar sesión');
+  });
+
+  it('si cerrar sesión se queda en espera por falta de señal, la captura y el foco siguen aquí', async () => {
+    onlineManager.setOnline(false);
+    try {
+      await usar('Cerrar sesión'); await usar('Salir y descartar'); await esperar(40);
+      expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+      expect(enfocado()).toBe('resumen-surtido');
+    } finally { onlineManager.setOnline(true); }
   });
 
   it('guardar, corregir y registrar otra visita tampoco pierden el foco', async () => {

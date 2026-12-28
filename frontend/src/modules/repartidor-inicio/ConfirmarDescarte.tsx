@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { devolverFoco } from '../../shared/foco';
+import { devolverFoco, sinFoco } from '../../shared/foco';
 
 type Props = {
   titulo: string;
@@ -25,7 +25,12 @@ export function ConfirmarDescarte({ titulo, detalle, tocado, respaldo, onSeguir,
     seguir.current?.focus();
     return () => {
       d?.close();
-      if (descartado.current) { (document.activeElement as HTMLElement | null)?.blur(); return; }
+      if (descartado.current) {
+        (document.activeElement as HTMLElement | null)?.blur();
+        // Si la salida no ocurre (cerrar sesión sin señal), la captura sigue aquí y el foco también.
+        requestAnimationFrame(() => { if (sinFoco()) devolverFoco(alternativa); });
+        return;
+      }
       devolverFoco(origen, tocadoAntes, alternativa);
       window.scrollTo(scrollX, scrollY);
     };

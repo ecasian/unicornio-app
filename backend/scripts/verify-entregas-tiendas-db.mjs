@@ -52,10 +52,11 @@ try {
   const otro = await prisma.repartidor.create({ data: { nombre: `Otro ${s}` } });
   await rechaza(entregas.registrar(tienda.id, v1.id, { repartidorId: otro.id, detalles: [entrega(fresa, 6, 1), entrega(nuez, 5, 0)] }), /no corresponde al repartidor/, 'Otro repartidor');
 
-  // Se capturó 5 envases de Fresa por error y se corrige a 6 el mismo día: queda una versión nueva.
+  // Se capturó 5 envases de Fresa por error y se corrige a 6 el mismo día: queda una versión nueva. Volver a registrar no corrige.
   const original = await entregas.registrar(tienda.id, v1.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 5, 1), entrega(nuez, 5, 0)] });
-  const corregida = await entregas.registrar(tienda.id, v1.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 6, 1), entrega(nuez, 5, 0)] });
+  const corregida = await entregas.corregir(tienda.id, v1.id, original.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 6, 1), entrega(nuez, 5, 0)] });
   assert.equal(corregida.corrigeEntregaId, original.id);
+  await rechaza(entregas.registrar(tienda.id, v1.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 5, 1), entrega(nuez, 5, 0)] }), /ya tiene una entrega registrada/, 'Registrar no convierte en corrección');
   const vigente = (await entregas.vigente(tienda.id, v1.id)).entrega;
   const porSabor = new Map(vigente.detalles.map((d) => [d.saborId, [d.entregado, d.merma]]));
   assert.deepEqual([vigente.id, porSabor.get(fresa.id), porSabor.get(nuez.id)], [corregida.id, [6, 1], [5, 0]]);
@@ -65,7 +66,7 @@ try {
   // Segunda visita: venta estimada = (4 − 1 + 6 − 7) + (0 − 0 + 5 − 3) = 4 L.
   const v2 = await visita(0.1);
   await existencias.create(tienda.id, { visitaClienteId: v2.id, repartidorId: repartidor.id, existencias: [fila(fresa, 7), fila(nuez, 3)] });
-  await entregas.registrar(tienda.id, v2.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 3, 0), entrega(nuez, 2, 1)] });
+  const deV2 = await entregas.registrar(tienda.id, v2.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 3, 0), entrega(nuez, 2, 1)] });
   const { visitas } = await visitasAdmin.get({ clienteId: tienda.id });
   const porId = new Map(visitas.map((v) => [v.id, v]));
   assert.deepEqual(porId.get(v1.id).entrega, { entregadoLitros: 11, mermaLitros: 1 });
@@ -84,7 +85,7 @@ try {
   const operador = await prisma.usuarioInterno.create({ data: { nombre: `Operador ${s}`, username: `verif-entregas-op-${s}`, passwordHash: '!sin-acceso', activo: false } });
   const actor = { id: operador.id, username: operador.username, nombre: operador.nombre, repartidorId: null, roles: ['OPERADOR_PRODUCCION'], permissions: [] };
   await prisma.conteoProduccion.create({ data: { actorUsuarioId: operador.id, movimientos: { create: [{ saborId: fresa.id, tipo: 'CONTEO', litros: 5 }] } } });
-  const sinDescuento = await entregas.registrar(tienda.id, v2.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 4, 0), entrega(nuez, 2, 1)] }, actor);
+  const sinDescuento = await entregas.corregir(tienda.id, v2.id, deV2.id, { repartidorId: repartidor.id, detalles: [entrega(fresa, 4, 0), entrega(nuez, 2, 1)] }, actor);
   assert.equal(sinDescuento.descuentaProduccion, false, 'La corrección de una entrega que no descontó tampoco descuenta');
   assert.equal(await prisma.movimientoInventarioProduccion.count({ where: { entregaVisitaId: { not: null } } }), 0);
 
@@ -114,9 +115,9 @@ try {
   assert.deepEqual([await saldo(fresa), await saldo(nuez)], ['-0.5', '-2'], 'Se permite saldo negativo');
 
   // Corrección: solo la diferencia (Fresa ½ L de 3 a 1 regresa 1 L); Nuez sin cambio no registra nada.
-  const correccion = await entregas.registrar(tienda2.id, v3.id, { repartidorId: repartidor.id, detalles: e3(4, 1, 2) }, actor);
+  const correccion = await entregas.corregir(tienda2.id, v3.id, primera.id, { repartidorId: repartidor.id, detalles: e3(4, 1, 2) }, actor);
   assert.deepEqual(await movs(correccion.id), [['AJUSTE_ENTREGA_TIENDA', fresa.id, '1', operador.id]]);
-  const igual = await entregas.registrar(tienda2.id, v3.id, { repartidorId: repartidor.id, detalles: e3(4, 1, 2) }, actor);
+  const igual = await entregas.corregir(tienda2.id, v3.id, correccion.id, { repartidorId: repartidor.id, detalles: e3(4, 1, 2) }, actor);
   assert.deepEqual(await movs(igual.id), [], 'Una corrección igual no mueve producción');
   assert.deepEqual([await saldo(fresa), await saldo(nuez)], ['0.5', '-2']);
   const { movimientos } = await new InventarioProduccionService(prisma).consultar();

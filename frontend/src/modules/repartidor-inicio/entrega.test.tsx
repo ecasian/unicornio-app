@@ -37,7 +37,7 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body));
-      return json({ id: 30, visitaClienteId: 9, corrigeEntregaId: null, createdAt: '', vigente: true, detalles: body.detalles.map((d: object) => ({ ...d, sabor: 'x', presentacion: '1 litro' })) }, 201);
+      return json({ id: 30, visitaClienteId: 9, corrigeEntregaId: null, createdAt: '2026-12-24T16:15:00.000Z', vigente: true, detalles: body.detalles.map((d: object) => ({ ...d, sabor: 'x', presentacion: '1 litro' })) }, 201);
     }
     expect(String(input)).toBe('/api/clientes/2/visitas/9/entrega');
     return json({ entrega: null });
@@ -48,7 +48,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlo
 
 describe('Entrega y merma de la visita', () => {
   it('captura entregado y merma de cada combinación del levantamiento y los envía', async () => {
-    await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><EntregaForm registro={registro} /></QueryClientProvider>); });
+    await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><EntregaForm registro={registro} timezone="America/Mexico_City" /></QueryClientProvider>); });
     await flush();
     await act(async () => { boton('Registrar entrega y merma').click(); });
     expect(container.textContent).toContain('para el objetivo faltan 6');
@@ -61,7 +61,7 @@ describe('Entrega y merma de la visita', () => {
     await flush();
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
     expect(String(post[0])).toBe('/api/clientes/2/visitas/9/entrega');
-    expect(JSON.parse(String(post[1]!.body))).toEqual({ repartidorId: 3, detalles: [
+    expect(JSON.parse(String(post[1]!.body))).toEqual({ repartidorId: 3, claveSolicitud: expect.stringMatching(/^[0-9a-f-]{36}$/), detalles: [
       { saborId: 1, presentacionId: 1, entregado: 6, merma: 1 }, { saborId: 2, presentacionId: 1, entregado: 5, merma: 0 },
     ] });
     expect(container.textContent).toContain('Entrega guardada: 11 envases entregados, 1 retirados.');

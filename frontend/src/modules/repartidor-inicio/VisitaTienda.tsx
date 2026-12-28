@@ -4,16 +4,18 @@ import type { Cliente } from '../../shared/api/clientes';
 import { anotarDiagnostico, mensajeDeError, resultadoIncierto } from '../../shared/api/errores';
 import { existenciasApi, type ExistenciaItem, type RegistroExistencias } from '../../shared/api/existencias';
 import type { Repartidor } from '../../shared/api/repartidores';
+import { consultarSolicitud } from '../../shared/api/solicitudes';
 import { stockObjetivoApi, type StockObjetivo } from '../../shared/api/stock-objetivo';
 import { visitasApi, type VisitaHoy, type VisitasHoy } from '../../shared/api/visitas';
 import { useCambiosSinGuardar } from '../../shared/useCambiosSinGuardar';
-import { AvisoConflicto, AvisoEnvio } from './AvisoEnvio';
+import { AvisoEnvio } from './AvisoEnvio';
+import { AvisoConflicto, AvisoCorreccion } from './Comparacion';
 import { ConfirmarDescarte } from './ConfirmarDescarte';
 import { EntregaForm } from './EntregaForm';
 import { ExistenciasForm } from './ExistenciasForm';
-import { ContadoEnRegistro, RegistroGuardado } from './RegistroGuardado';
+import { RegistroGuardado } from './RegistroGuardado';
 import { FlowHeader, Notice } from './componentes';
-import { diaYMes, soloHora } from './fechas';
+import { diaYMes, fechaYHora, soloHora } from './fechas';
 import { useEnvioVerificado } from './useEnvioVerificado';
 import { useVisitasDeTienda } from './useVisitasDeTienda';
 import { VisitasDeHoy } from './VisitasDeHoy';
@@ -67,8 +69,10 @@ type Captura =
 type CapturaExistencias = Exclude<Captura, { tipo: 'entrega' }>;
 
 const baseDe = (captura: CapturaExistencias) => (captura.tipo === 'correccion' ? captura.registro.id : null);
-const mismasCantidades = (registro: RegistroExistencias, items: ExistenciaItem[]) => registro.detalles.length === items.length
-  && items.every((item) => registro.detalles.some((d) => d.saborId === item.saborId && d.presentacionId === item.presentacionId && d.cantidad === item.cantidad));
+const comparar = (registro: RegistroExistencias, escrito: Record<string, string>) => registro.detalles.map((d) => {
+  const id = `${d.saborId}:${d.presentacionId}`;
+  return { id, nombre: `${d.sabor.nombre} · ${d.presentacion.nombre}`, campos: [{ etiqueta: 'Había', mio: escrito[id] ?? '', sistema: d.cantidad }] };
+});
 
 /**
  * Una tienda y sus visitas. El avance (llegada, levantamiento, entrega) se lee siempre del servidor: recargar,
@@ -78,7 +82,7 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
   const queryClient = useQueryClient();
   const [visitaElegidaId, setVisitaElegidaId] = useState<number | null>(null);
   const [captura, setCaptura] = useState<Captura | null>(null);
-  const [resultado, setResultado] = useState<{ registroId: number; tipo: Captura['tipo']; recuperado: boolean; teniaPedido: boolean } | null>(null);
+  const [resultado, setResultado] = useState<{ registroId: number; tipo: Captura['tipo']; recuperado: boolean; corregidoDespues: boolean; teniaPedido: boolean } | null>(null);
   const surtidoHeading = useRef<HTMLHeadingElement>(null);
   const llegadaHeading = useRef<HTMLHeadingElement>(null);
   const llegadaPendiente = useRef(false);
@@ -128,31 +132,32 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
     onSettled: () => { llegadaPendiente.current = false; },
   });
 
+  /** El conteo que el servidor acaba de informar como vigente. */
+  async function mostrarVigente(nuevo: RegistroExistencias) {
+    queryClient.setQueryData(registroKey(nuevo.id), nuevo);
+    await actualizarVisitas((lista) => lista.map((item) => (item.id !== nuevo.visitaClienteId ? item
+      : { ...item, registroVigenteId: nuevo.id, estado: item.estado === 'ENTREGADA' ? item.estado : 'LEVANTADA' })));
+  }
+
   const envio = useEnvioVerificado<{ captura: CapturaExistencias; items: ExistenciaItem[] }, RegistroExistencias>({
     operacion: 'levantamiento',
-    enviar: ({ captura: c, items }) => (c.tipo === 'correccion' ? existenciasApi.correct(cliente.id, c.registro.id, items)
-      : existenciasApi.create(cliente.id, repartidor.id, c.visita.id, items)),
-    consultar: async ({ captura: c }) => {
-      const nuevos = await visitasApi.hoy(cliente.id, repartidor.id);
-      await queryClient.cancelQueries({ queryKey: hoyKey });
-      queryClient.setQueryData(hoyKey, nuevos);
-      const actual = [...nuevos.visitas, ...nuevos.diaAnterior.visitas].find((item) => item.id === c.visita.id);
-      if (!actual) throw new Error('La visita ya no está entre las de hoy ni las de ayer');
-      if (actual.registroVigenteId === null || actual.registroVigenteId === baseDe(c)) return null;
-      const encontrado = await existenciasApi.get(cliente.id, actual.registroVigenteId);
-      queryClient.setQueryData(registroKey(encontrado.id), encontrado);
-      return encontrado;
+    identidad: ({ captura: c, items }) => [c.visita.id, baseDe(c), items],
+    enviar: ({ captura: c, items }, clave) => (c.tipo === 'correccion' ? existenciasApi.correct(cliente.id, c.registro.id, items, clave)
+      : existenciasApi.create(cliente.id, repartidor.id, c.visita.id, items, clave)),
+    consultar: async ({ captura: c }, clave) => {
+      const solicitud = await consultarSolicitud(cliente.id, c.visita.id, clave);
+      return solicitud.estado === 'GUARDADA' ? solicitud.existencias : null;
     },
-    coincide: (encontrado, { captura: c, items }) => encontrado.corrigeRegistroExistenciasId === baseDe(c) && mismasCantidades(encontrado, items),
     alConfirmar: async (nuevo, recuperado) => {
-      queryClient.setQueryData(registroKey(nuevo.id), nuevo);
       const teniaPedido = captura?.tipo === 'correccion' && Boolean(captura.registro.pedidoProduccion);
-      setResultado({ registroId: nuevo.id, tipo: captura?.tipo ?? 'levantamiento', recuperado, teniaPedido });
-      await actualizarVisitas((lista) => lista.map((item) => (item.id !== nuevo.visitaClienteId ? item
-        : { ...item, registroVigenteId: nuevo.id, estado: item.estado === 'ENTREGADA' ? item.estado : 'LEVANTADA' })));
+      // Se guardó, pero después alguien lo corrigió: el que vale lo dice el servidor.
+      const sustituido = nuevo.vigente === false && (await hoy.refetch()).isSuccess;
+      if (!sustituido) await mostrarVigente(nuevo);
+      setResultado({ registroId: nuevo.id, tipo: captura?.tipo ?? 'levantamiento', recuperado, corregidoDespues: nuevo.vigente === false, teniaPedido });
       setCaptura(null);
       if (captura?.tipo === 'correccion') void stock.refetch();
     },
+    alConflicto: mostrarVigente,
     alRechazar: () => { void hoy.refetch(); },
   });
 
@@ -164,7 +169,8 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
   const intacta = !cambios.sucio && envio.estado.fase === 'listo';
   const abierta = captura !== null && !((conflicto || vencida) && intacta) ? captura : null;
   const existencias = abierta && abierta.tipo !== 'entrega' ? abierta : null;
-  const registroVisible = abierta?.tipo === 'entrega' ? abierta.registro : registro;
+  // Con la entrega abierta, el conteo solo cambia por otro ya cargado y vigente: la captura nunca se queda sin él.
+  const registroVisible = abierta?.tipo === 'entrega' && (!registro || registro.vigente === false) ? abierta.registro : registro;
   const enCurso = llegada.isPending || envio.enCurso;
 
   const pedida = llegada.variables;
@@ -196,6 +202,12 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
   const limite = datos ? soloHora(datos.diaAnterior.limite, datos.timezone) : '';
   const textoVencida = (falta: string) => visita && `El plazo para terminar la visita del ${diaYMes(visita.fecha)} venció a las ${limite} y ya no se puede registrar ${falta}. Lo que ya estaba guardado se conserva. ${captura ? 'Anota las cantidades que ves aquí y avisa' : 'Avisa'} a un administrador. Para trabajar hoy en la tienda, registra una llegada nueva.`;
   const titulo = existencias?.tipo === 'levantamiento' ? `Levantamiento de ${cliente.nombre}` : registroVisible || registroId !== null ? 'Existencias guardadas' : `Surtido de ${cliente.nombre}`;
+  async function entregaGuardada(visitaId: number, entregaId: number, conteoId: number | null) {
+    // Si el conteo cambió mientras se capturaba, se carga antes de mostrarlo para no perder el aviso. Sin señal se verá después.
+    const conteo = conteoId !== null && conteoId !== registroId
+      ? await queryClient.fetchQuery({ queryKey: registroKey(conteoId), queryFn: () => existenciasApi.get(cliente.id, conteoId) }).catch(() => null) : null;
+    await cambiarVisita(visitaId, { entregaVigenteId: entregaId, estado: 'ENTREGADA', ...(conteo && { registroVigenteId: conteo.id }) });
+  }
   const enlace = 'min-h-11 underline underline-offset-4 disabled:opacity-50';
 
   return (
@@ -238,6 +250,7 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
             {existencias.tipo === 'correccion' && <>
               <h3 className="text-lg font-bold">Corregir existencias del registro #{existencias.registro.id}</h3>
               <p className="text-sm text-slate-600">Se conservará el registro original y se recalculará el pedido con las cantidades corregidas.</p>
+              {!existencias.propuestas && <p className="text-sm text-slate-600">Conteo que vas a corregir: guardado el {fechaYHora(existencias.registro.createdAt, datos.timezone)}</p>}
             </>}
             {stock.isError && <Notice message={`No pudimos comprobar el surtido actual. ${mensajeDeError(stock.error)} Tus cantidades siguen aquí.`} onRetry={() => { void stock.refetch(); }} />}
             <ExistenciasForm key={`${existencias.tipo}-${existencias.visita.id}-${baseDe(existencias) ?? 'nuevo'}`}
@@ -247,15 +260,17 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
               isSaving={envio.enCurso} isStockUnavailable={stock.isPending || stock.isFetching || stock.isError}
               isBlocked={conflicto || envio.pendiente || (vencida && existencias.tipo === 'levantamiento')}
               saveError={envio.estado.fase === 'rechazado' ? envio.estado.mensaje : null}
-              aviso={(cantidades) => (conflicto ? (registro ? (
-                <AvisoConflicto titulo={envio.estado.fase === 'otra' ? 'Por verificar: el sistema tiene otro conteo de esta visita' : 'Otro equipo guardó un conteo de esta visita'}
-                  guardado={<ContadoEnRegistro registro={registro} />} onConservarGuardado={() => proteger(cerrarCaptura)}
-                  onUsarMias={cantidades ? () => { envio.limpiar(); setCaptura({ tipo: 'correccion', visita: existencias.visita, registro, propuestas: cantidades }); } : undefined}>
-                  {!cantidades && <p className="mt-2">Para corregirlo con tus cantidades, primero completa las que faltan.</p>}
-                </AvisoConflicto>
-              ) : consultaRegistro.isError ? <Notice message={`Otro equipo guardó un conteo de esta visita y no pudimos cargarlo. ${mensajeDeError(consultaRegistro.error)} Tus cantidades siguen aquí.`} onRetry={() => { void consultaRegistro.refetch(); }} />
-                : <p role="status">Otro equipo guardó un conteo de esta visita. Cargándolo…</p>
-              ) : vencida && existencias.tipo === 'levantamiento' && !envio.pendiente ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">{textoVencida('el levantamiento')}</p>
+              aviso={(cantidades, escrito) => (conflicto ? (registro ? (
+                <AvisoConflicto titulo={existencias.tipo === 'levantamiento' ? 'Esta visita ya tiene un conteo guardado' : 'El conteo cambió mientras lo corregías'} que="el conteo"
+                  fecha={fechaYHora(registro.createdAt, datos.timezone)} renglones={comparar(registro, escrito)} enfocar={envio.estado.fase === 'conflicto'}
+                  onConservar={() => proteger(cerrarCaptura)} onContinuar={cerrarCaptura}
+                  onCorregir={cantidades ? () => { envio.limpiar(); setCaptura({ tipo: 'correccion', visita: existencias.visita, registro, propuestas: cantidades }); } : undefined}
+                  sinCorregir="Para corregirlo con tus cantidades, primero completa las que faltan." />
+              ) : consultaRegistro.isError ? <Notice message={`Esta visita ya tiene otro conteo guardado y no pudimos cargarlo. ${mensajeDeError(consultaRegistro.error)} Tus cantidades siguen aquí.`} onRetry={() => { void consultaRegistro.refetch(); }} />
+                : <p role="status">Esta visita ya tiene otro conteo guardado. Cargándolo…</p>
+              ) : existencias.tipo === 'correccion' && existencias.propuestas && envio.estado.fase === 'listo' ? <AvisoCorreccion titulo={`Vas a corregir el conteo guardado el ${fechaYHora(existencias.registro.createdAt, datos.timezone)}`}
+                  consecuencias="Al guardar, valdrán estas cantidades y se recalculará el pedido. El conteo anterior se conserva en el historial." renglones={comparar(existencias.registro, escrito)} />
+                : vencida && existencias.tipo === 'levantamiento' && !envio.pendiente ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">{textoVencida('el levantamiento')}</p>
                 : <AvisoEnvio estado={envio.estado} que={existencias.tipo === 'correccion' ? 'tu corrección' : 'tu levantamiento'} guardado={existencias.tipo === 'correccion' ? 'guardada' : 'guardado'}
                     onRevisar={() => { void envio.revisar(); }} onRepetir={() => { void envio.repetir(); }} />)}
               onDirtyChange={marcar}
@@ -264,15 +279,17 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
           </>
         ) : registroVisible ? (
           <>
-            {nota?.recuperado && <p role="status" className="rounded-xl border border-green-300 bg-green-50 p-4 text-green-950">Confirmado: el sistema tiene guardadas exactamente las cantidades que capturaste.</p>}
+            {resultado?.corregidoDespues && <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">Tu conteo sí se guardó, pero después se corrigió. {registroVisible.vigente === false ? 'Abajo ves el tuyo: no pudimos consultar el que vale ahora. Recarga la página para verlo.' : 'Abajo está el que vale ahora.'}</p>}
+            {nota?.recuperado && !nota.corregidoDespues && <p role="status" className="rounded-xl border border-green-300 bg-green-50 p-4 text-green-950">Confirmado: el sistema tiene guardadas exactamente las cantidades que capturaste.</p>}
             <RegistroGuardado registro={registroVisible} timezone={datos.timezone} fechaVisita={visita?.fecha ?? datos.fecha} teniaPedido={nota?.teniaPedido ?? false}
               titulo={nota?.tipo === 'correccion' ? 'Corrección guardada correctamente' : nota ? 'Registro de existencias guardado correctamente' : 'Levantamiento guardado'}
               corregible={registroVisible.vigente !== false && !abierta} onElegirOtra={onCambiarCliente}
               onCorregir={() => { if (visita) abrirCaptura({ tipo: 'correccion', visita, registro: registroVisible }); void stock.refetch(); }} />
-            {registroVisible.vigente !== false && visita && <EntregaForm key={`entrega-${visita.id}`} registro={registroVisible} puedeCorregir={visita.fecha === datos.fecha}
+            {(registroVisible.vigente !== false || abierta?.tipo === 'entrega') && visita && <EntregaForm key={`entrega-${visita.id}`} registro={registroVisible} timezone={datos.timezone} puedeCorregir={visita.fecha === datos.fecha}
               vencida={fueraDePlazo ? textoVencida('la entrega') : null} proteger={proteger} onDirtyChange={marcar}
               onAbierta={(si) => { if (si) abrirCaptura({ tipo: 'entrega', visita, registro: registroVisible }); else setCaptura(null); }}
-              onGuardada={(entregaId) => cambiarVisita(visita.id, { entregaVigenteId: entregaId, estado: 'ENTREGADA' })} />}
+              onRechazada={() => { void hoy.refetch(); }}
+              onGuardada={(entregaId, registroVigenteId) => entregaGuardada(visita.id, entregaId, registroVigenteId)} />}
           </>
         ) : registroId !== null ? (
           consultaRegistro.isError ? <Notice message={`No pudimos cargar el levantamiento guardado. ${mensajeDeError(consultaRegistro.error)}`} onRetry={() => { void consultaRegistro.refetch(); }} />

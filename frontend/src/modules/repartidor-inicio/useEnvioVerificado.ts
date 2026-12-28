@@ -1,75 +1,76 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { anotarDiagnostico, mensajeDeError, resultadoIncierto } from '../../shared/api/errores';
-import { ApiError } from '../../shared/api/request';
+import { conflictoDeVersion, nuevaClave } from '../../shared/api/solicitudes';
 
 /**
- * Estado de un guardado. «Por verificar» son `verificando`, `sin-respuesta`, `no-aparece` y `otra`: no hubo respuesta y
- * solo el servidor sabe qué pasó.
+ * Estado de un guardado. «Por verificar» son `verificando`, `sin-respuesta` y `no-aparece`: no hubo respuesta y solo el
+ * servidor sabe qué pasó. En `conflicto` el servidor aseguró que no guardó porque ya hay otra versión.
  */
 export type EstadoEnvio =
-  | { fase: 'listo' | 'guardando' | 'verificando' | 'sin-respuesta' | 'no-aparece' | 'otra' }
+  | { fase: 'listo' | 'guardando' | 'verificando' | 'sin-respuesta' | 'no-aparece' }
+  | { fase: 'conflicto'; correccionPermitida: boolean }
   | { fase: 'rechazado'; mensaje: string };
 
 type Opciones<E, R> = {
   operacion: string;
-  enviar: (entrada: E) => Promise<R>;
-  /** Lo que el servidor tiene además de lo que ya había antes de enviar; nulo si no hay nada nuevo. */
-  consultar: (entrada: E) => Promise<R | null>;
-  /** Evidencia de que lo encontrado es lo enviado: mismas cantidades sobre la misma versión anterior. */
-  coincide: (encontrado: R, entrada: E) => boolean;
+  /** Lo que hace única a esta intención: operación, versión que se corrige y cantidades. */
+  identidad: (entrada: E) => unknown;
+  enviar: (entrada: E, clave: string) => Promise<R & { repetida?: boolean }>;
+  /** Lo que el servidor guardó con esa clave, o nulo si todavía no lo confirma. */
+  consultar: (entrada: E, clave: string) => Promise<R | null>;
   alConfirmar: (resultado: R, recuperado: boolean) => void | Promise<void>;
+  alConflicto: (vigente: R) => void | Promise<void>;
   alRechazar?: () => void;
 };
 
 /**
- * Guarda y, si la respuesta se pierde, pregunta al servidor antes de afirmar algo. Nunca reenvía por su cuenta: repetir
- * es siempre una acción de la persona y vuelve a consultar primero. Al recuperar la señal solo se consulta.
+ * Guarda con una clave por intención y, si la respuesta se pierde, pregunta por ella antes de afirmar algo. Nunca reenvía
+ * por su cuenta: repetir es siempre una acción de la persona y usa la misma clave, así que no se duplica aunque el primer
+ * envío siga en camino. Otra cantidad u otra versión es otra intención y lleva otra clave.
  */
 export function useEnvioVerificado<E, R>(opciones: Opciones<E, R>) {
   const [estado, setEstado] = useState<EstadoEnvio>({ fase: 'listo' });
   const ocupado = useRef(false);
-  const ultima = useRef<E | null>(null);
+  const ultimo = useRef<{ entrada: E; identidad: string; clave: string } | null>(null);
 
-  async function verificar(entrada: E): Promise<EstadoEnvio['fase']> {
+  async function confirmar(resultado: R, recuperado: boolean) {
+    await opciones.alConfirmar(resultado, recuperado);
+    setEstado({ fase: 'listo' });
+  }
+
+  async function verificar(entrada: E, clave: string) {
     setEstado({ fase: 'verificando' });
     let encontrado: R | null;
     try {
-      encontrado = await opciones.consultar(entrada);
+      encontrado = await opciones.consultar(entrada, clave);
     } catch (error) {
       anotarDiagnostico(`${opciones.operacion}: verificar`, error);
       setEstado({ fase: 'sin-respuesta' });
-      return 'sin-respuesta';
+      return;
     }
-    if (encontrado !== null && opciones.coincide(encontrado, entrada)) {
-      await opciones.alConfirmar(encontrado, true);
-      setEstado({ fase: 'listo' });
-      return 'listo';
-    }
-    const fase = encontrado === null ? 'no-aparece' : 'otra';
-    setEstado({ fase });
-    return fase;
+    if (encontrado === null) setEstado({ fase: 'no-aparece' });
+    else await confirmar(encontrado, true);
   }
 
-  async function mandar(entrada: E, repetido: boolean) {
+  async function mandar(entrada: E, clave: string) {
     setEstado({ fase: 'guardando' });
-    let resultado: R;
+    let resultado: R & { repetida?: boolean };
     try {
-      resultado = await opciones.enviar(entrada);
+      resultado = await opciones.enviar(entrada, clave);
     } catch (error) {
       anotarDiagnostico(opciones.operacion, error);
-      const incierto = resultadoIncierto(error);
-      // Un 409 no prueba que no se guardó: al cortarse la conexión el navegador puede repetir solo el envío y el conflicto
-      // sería con la primera copia. Lo mismo pasa cuando repite la persona.
-      if (incierto || repetido || (error instanceof ApiError && error.status === 409)) {
-        const fase = await verificar(entrada);
-        if (incierto || fase === 'listo' || fase === 'sin-respuesta' || (repetido && fase === 'otra')) return;
+      if (resultadoIncierto(error)) { await verificar(entrada, clave); return; }
+      const conflicto = conflictoDeVersion<R>(error);
+      if (conflicto) {
+        await opciones.alConflicto(conflicto.vigente);
+        setEstado({ fase: 'conflicto', correccionPermitida: conflicto.correccionPermitida });
+        return;
       }
       setEstado({ fase: 'rechazado', mensaje: mensajeDeError(error) });
       opciones.alRechazar?.();
       return;
     }
-    await opciones.alConfirmar(resultado, false);
-    setEstado({ fase: 'listo' });
+    await confirmar(resultado, resultado.repetida === true);
   }
 
   async function aSolas(tarea: () => Promise<unknown>) {
@@ -77,9 +78,10 @@ export function useEnvioVerificado<E, R>(opciones: Opciones<E, R>) {
     ocupado.current = true;
     try { await tarea(); } finally { ocupado.current = false; }
   }
-  const conUltima = (tarea: (entrada: E) => Promise<unknown>) => aSolas(async () => { if (ultima.current !== null) await tarea(ultima.current); });
+  const conUltimo = (tarea: (entrada: E, clave: string) => Promise<unknown>) =>
+    aSolas(async () => { if (ultimo.current) await tarea(ultimo.current.entrada, ultimo.current.clave); });
 
-  const revisar = () => conUltima(verificar);
+  const revisar = () => conUltimo(verificar);
   const porVerificar = estado.fase === 'sin-respuesta' || estado.fase === 'no-aparece';
   const alVolver = useEffectEvent(() => { if (document.visibilityState !== 'hidden') void revisar(); });
   useEffect(() => {
@@ -94,9 +96,14 @@ export function useEnvioVerificado<E, R>(opciones: Opciones<E, R>) {
     /** Hay un envío sin desenlace conocido: no se edita ni se envía otra cosa. */
     pendiente: porVerificar || estado.fase === 'guardando' || estado.fase === 'verificando',
     enCurso: estado.fase === 'guardando' || estado.fase === 'verificando',
-    guardar: (entrada: E) => aSolas(async () => { ultima.current = entrada; await mandar(entrada, false); }),
+    guardar: (entrada: E) => aSolas(async () => {
+      const identidad = JSON.stringify(opciones.identidad(entrada));
+      const clave = ultimo.current?.identidad === identidad ? ultimo.current.clave : nuevaClave();
+      ultimo.current = { entrada, identidad, clave };
+      await mandar(entrada, clave);
+    }),
     revisar,
-    repetir: () => conUltima(async (entrada) => { if ((await verificar(entrada)) === 'no-aparece') await mandar(entrada, true); }),
-    limpiar: () => { ultima.current = null; setEstado({ fase: 'listo' }); },
+    repetir: () => conUltimo(mandar),
+    limpiar: () => { ultimo.current = null; setEstado({ fase: 'listo' }); },
   };
 }

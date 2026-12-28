@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayNotEmpty, IsArray, IsInt, Max, Min, ValidateNested } from 'class-validator';
+import { ClaveSolicitud } from '../../visitas/solicitud-reparto.js';
 
 export class ExistenciaItemDto {
   @ApiProperty({ example: 1 })
@@ -37,4 +38,7 @@ export class CreateRegistroExistenciasDto {
   @ValidateNested({ each: true })
   @Type(() => ExistenciaItemDto)
   existencias!: ExistenciaItemDto[];
+
+  @ClaveSolicitud()
+  claveSolicitud?: string;
 }

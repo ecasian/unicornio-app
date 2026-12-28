@@ -6,6 +6,7 @@ import { recordMutationSucceededInTransaction } from '../autenticacion/audit-tra
 import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE, StockObjetivoService } from '../stock-objetivo/stock-objetivo.service.js';
 import { mensajeVencida, plazoDeVisita, plazoVisitas } from '../visitas/plazo-visita.js';
+import { conflictoReparto, solicitudRepetida, versionAuditada, type IntencionReparto } from '../visitas/solicitud-reparto.js';
 import { CreateRegistroExistenciasDto } from './dto/create-registro-existencias.dto.js';
 import { CreateCorreccionExistenciasDto } from './dto/create-correccion-existencias.dto.js';
 
@@ -108,11 +109,11 @@ export class ExistenciasService {
   private async saveSnapshot(transaction: Prisma.TransactionClient, clienteId: number, repartidorId: number,
     visitaClienteId: number, existencias: Existencia[],
     operativo: Awaited<ReturnType<StockObjetivoService['getOperativoInTransaction']>>,
-    corrigeRegistroExistenciasId?: number) {
+    corrigeRegistroExistenciasId: number | null, claveSolicitud: string | undefined) {
       const createdAt = new Date();
       const registro = await transaction.registroExistencias.create({
         data: {
-          clienteId, repartidorId, visitaClienteId, corrigeRegistroExistenciasId, createdAt,
+          clienteId, repartidorId, visitaClienteId, corrigeRegistroExistenciasId, claveSolicitud: claveSolicitud ?? null, createdAt,
           detalles: { create: existencias.map(({ saborId, presentacionId, cantidad }) => ({ saborId, presentacionId, cantidad })) },
         },
         include: { detalles: true },
@@ -156,14 +157,34 @@ export class ExistenciasService {
       return await this.createOriginal(clienteId, data, keys);
     } catch (error) {
       if (isLevantamientoDuplicado(error)) {
-        throw new ConflictException(LEVANTAMIENTO_DUPLICADO);
+        throw conflictoReparto('YA_REGISTRADA', LEVANTAMIENTO_DUPLICADO);
       }
       throw error;
     }
   }
 
+  /** Si la solicitud ya se había guardado, su registro y su pedido tal como quedaron: no recalcula nada. */
+  private async repetida(transaction: Prisma.TransactionClient, clave: string | undefined, intencion: IntencionReparto) {
+    const id = await solicitudRepetida(transaction, clave, intencion);
+    if (id === null) return null;
+    const registro = this.toResponse(await transaction.registroExistencias.findUniqueOrThrow({ where: { id }, include: registroDetails }));
+    await recordMutationSucceededInTransaction(transaction, versionAuditada('RegistroExistencias', id, intencion, false));
+    return { ...registro, repetida: true };
+  }
+
+  /** El registro vigente de la visita, para que la pantalla lo compare con lo que se quiso guardar. */
+  private async vigenteDe(transaction: Prisma.TransactionClient, visitaClienteId: number) {
+    const vigente = await transaction.registroExistencias.findFirst({ where: { visitaClienteId, corregidoPor: null }, include: registroDetails });
+    return vigente && this.toResponse(vigente);
+  }
+
   private async createOriginal(clienteId: number, data: CreateRegistroExistenciasDto, keys: string[]) {
+    const intencion: IntencionReparto = {
+      operacion: 'LEVANTAMIENTO', clienteId, visitaId: data.visitaClienteId, repartidorId: data.repartidorId, versionEsperada: null, renglones: data.existencias,
+    };
     return this.prisma.$transaction(async (transaction) => {
+      const repetida = await this.repetida(transaction, data.claveSolicitud, intencion);
+      if (repetida) return repetida;
       await transaction.$executeRaw`SELECT pg_advisory_xact_lock(${STOCK_OBJETIVO_LOCK_NAMESPACE}::integer, ${clienteId}::integer)`;
       const operativo = await this.lockAndGetOperativo(transaction, clienteId, data.repartidorId);
       if (operativo.length === 0) throw new BadRequestException('El cliente no tiene surtido operativo para registrar');
@@ -172,32 +193,36 @@ export class ExistenciasService {
       if (visita.clienteId !== clienteId || visita.repartidorId !== data.repartidorId) {
         throw new BadRequestException('La visita no corresponde al cliente y repartidor seleccionados');
       }
+      // El advisory lock por cliente serializa esta comprobación; el índice único parcial es la última defensa.
+      const vigente = await this.vigenteDe(transaction, visita.id);
+      if (vigente) throw conflictoReparto('YA_REGISTRADA', LEVANTAMIENTO_DUPLICADO, { vigente, correccionPermitida: true });
       // Producción agrupa por el día local de llegada. Fuera del plazo (DN-4) el pedido caería en una fecha ya consultada.
       // La hora se toma con el candado: decide el instante en que se guarda, no el de la petición.
       if (plazoDeVisita(visita.llegadaAt, plazoVisitas(this.timezone, new Date())) === 'VENCIDA') {
-        throw new ConflictException(mensajeVencida('el levantamiento'));
-      }
-      // El advisory lock por cliente serializa esta comprobación; el índice único parcial es la última defensa.
-      const existente = await transaction.registroExistencias.findFirst({
-        where: { visitaClienteId: visita.id, corrigeRegistroExistenciasId: null }, select: { id: true },
-      });
-      if (existente) {
-        throw new ConflictException(LEVANTAMIENTO_DUPLICADO);
+        throw conflictoReparto('PLAZO_VENCIDO', mensajeVencida('el levantamiento'));
       }
       const expected = new Set(operativo.map((item) => `${item.saborId}:${item.presentacionId}`));
       if (keys.length !== expected.size || keys.some((key) => !expected.has(key))) {
         throw new BadRequestException('El surtido operativo cambió. Recarga el levantamiento antes de guardar.');
       }
 
-      const result = await this.saveSnapshot(transaction, clienteId, data.repartidorId, visita.id, data.existencias, operativo);
-      await recordMutationSucceededInTransaction(transaction);
-      return result;
+      const result = await this.saveSnapshot(transaction, clienteId, data.repartidorId, visita.id, data.existencias, operativo, null, data.claveSolicitud);
+      await recordMutationSucceededInTransaction(transaction, versionAuditada('RegistroExistencias', result.id, intencion, true));
+      return { ...result, repetida: false };
     }, { maxWait: 15000, timeout: 15000 });
   }
 
   async correct(clienteId: number, registroId: number, data: CreateCorreccionExistenciasDto) {
     const keys = this.validateKeys(data.existencias);
     return this.prisma.$transaction(async (transaction) => {
+      // Visita y repartidor de un registro no cambian: se leen antes del candado para reconocer un reintento.
+      const corregido = await transaction.registroExistencias.findUnique({ where: { id: registroId }, select: { clienteId: true, visitaClienteId: true, repartidorId: true } });
+      if (!corregido || corregido.clienteId !== clienteId) throw new NotFoundException('Registro de existencias no encontrado');
+      const intencion: IntencionReparto = {
+        operacion: 'CORRECCION_EXISTENCIAS', clienteId, visitaId: corregido.visitaClienteId, repartidorId: corregido.repartidorId, versionEsperada: registroId, renglones: data.existencias,
+      };
+      const repetida = await this.repetida(transaction, data.claveSolicitud, intencion);
+      if (repetida) return repetida;
       await transaction.$executeRaw`SELECT pg_advisory_xact_lock(${STOCK_OBJETIVO_LOCK_NAMESPACE}::integer, ${clienteId}::integer)`;
       await transaction.$queryRaw`SELECT id FROM "RegistroExistencias" WHERE id = ${registroId} AND "clienteId" = ${clienteId} FOR UPDATE`;
       const original = await transaction.registroExistencias.findUnique({
@@ -205,7 +230,11 @@ export class ExistenciasService {
         include: { detalles: true, pedidoProduccion: true, corregidoPor: { select: { id: true } }, visitaCliente: true },
       });
       if (!original || original.clienteId !== clienteId) throw new NotFoundException('Registro de existencias no encontrado');
-      if (original.corregidoPor) throw new ConflictException('Este levantamiento ya fue corregido. Recarga la información antes de continuar.');
+      if (original.corregidoPor) {
+        throw conflictoReparto('VERSION_ANTERIOR', 'Este levantamiento ya fue corregido. Recarga la información antes de continuar.', {
+          vigente: original.visitaClienteId && await this.vigenteDe(transaction, original.visitaClienteId), correccionPermitida: true,
+        });
+      }
       if (!original.visitaClienteId || !original.visitaCliente ||
           original.visitaCliente.clienteId !== clienteId || original.visitaCliente.repartidorId !== original.repartidorId) {
         throw new ConflictException('Este registro histórico no tiene una visita válida para corregir');
@@ -220,17 +249,15 @@ export class ExistenciasService {
         throw new BadRequestException('La corrección debe incluir exactamente las combinaciones del levantamiento original');
       }
       if (original.pedidoProduccion) {
-        if (original.pedidoProduccion.estado !== EstadoPedidoProduccion.VIGENTE) {
-          throw new ConflictException('El pedido del levantamiento ya fue sustituido');
-        }
-        await transaction.pedidoProduccion.update({
-          where: { id: original.pedidoProduccion.id }, data: { estado: EstadoPedidoProduccion.SUSTITUIDO },
+        const { count } = await transaction.pedidoProduccion.updateMany({
+          where: { id: original.pedidoProduccion.id, estado: EstadoPedidoProduccion.VIGENTE }, data: { estado: EstadoPedidoProduccion.SUSTITUIDO },
         });
+        if (count !== 1) throw new ConflictException('El pedido del levantamiento ya fue sustituido');
       }
       const result = await this.saveSnapshot(transaction, clienteId, original.repartidorId, original.visitaClienteId,
-        data.existencias, operativo, original.id);
-      await recordMutationSucceededInTransaction(transaction);
-      return result;
+        data.existencias, operativo, original.id, data.claveSolicitud);
+      await recordMutationSucceededInTransaction(transaction, versionAuditada('RegistroExistencias', result.id, intencion, true));
+      return { ...result, repetida: false };
     }, { maxWait: 15000, timeout: 15000 });
   }
 }

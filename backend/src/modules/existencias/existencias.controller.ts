@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, ParseIntPipe, Post, Res } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiConflictResponse, ApiCreatedResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { CreateCorreccionExistenciasDto } from './dto/create-correccion-existencias.dto.js';
 import { CreateRegistroExistenciasDto } from './dto/create-registro-existencias.dto.js';
 import { RegistroExistenciasResponseDto } from './dto/registro-existencias-response.dto.js';
@@ -14,21 +15,27 @@ export class ExistenciasController {
   @ApiOperation({ summary: 'Guardar existencias y generar automáticamente un pedido cuando haya faltantes' })
   @ApiCreatedResponse({ type: RegistroExistenciasResponseDto })
   @ApiBadRequestResponse({ description: 'Visita inconsistente, captura incompleta, surtido cambiado o catálogo inactivo' })
-  @ApiConflictResponse({ description: 'La visita ya tiene un levantamiento o su llegada no es del día local' })
+  @ApiOkResponse({ type: RegistroExistenciasResponseDto, description: 'La misma solicitud ya se había guardado y se devuelve su resultado (repetida: true)' })
+  @ApiConflictResponse({ description: 'La visita ya tiene un levantamiento (se devuelve el vigente), venció el plazo o la clave se usó con otro contenido' })
   @ApiNotFoundResponse({ description: 'Cliente, repartidor o visita no encontrado' })
-  create(@Param('clienteId', ParseIntPipe) clienteId: number, @Body() data: CreateRegistroExistenciasDto) {
-    return this.existencias.create(clienteId, data);
+  async create(@Param('clienteId', ParseIntPipe) clienteId: number, @Body() data: CreateRegistroExistenciasDto, @Res({ passthrough: true }) response: Response) {
+    const registro = await this.existencias.create(clienteId, data);
+    if (registro.repetida) response.status(HttpStatus.OK);
+    return registro;
   }
 
   @Post(':id/correcciones')
   @ApiOperation({ summary: 'Crear una corrección versionada del último registro de existencias' })
   @ApiCreatedResponse({ type: RegistroExistenciasResponseDto })
   @ApiBadRequestResponse({ description: 'Captura incompleta, duplicada o inválida' })
-  @ApiConflictResponse({ description: 'Registro ya corregido o surtido operativo cambiado' })
+  @ApiOkResponse({ type: RegistroExistenciasResponseDto, description: 'La misma solicitud ya se había guardado y se devuelve su resultado (repetida: true)' })
+  @ApiConflictResponse({ description: 'Registro ya corregido (se devuelve el vigente), surtido operativo cambiado o clave usada con otro contenido' })
   @ApiNotFoundResponse({ description: 'Registro no encontrado para este cliente' })
-  correct(@Param('clienteId', ParseIntPipe) clienteId: number, @Param('id', ParseIntPipe) id: number,
-    @Body() data: CreateCorreccionExistenciasDto) {
-    return this.existencias.correct(clienteId, id, data);
+  async correct(@Param('clienteId', ParseIntPipe) clienteId: number, @Param('id', ParseIntPipe) id: number,
+    @Body() data: CreateCorreccionExistenciasDto, @Res({ passthrough: true }) response: Response) {
+    const registro = await this.existencias.correct(clienteId, id, data);
+    if (registro.repetida) response.status(HttpStatus.OK);
+    return registro;
   }
 
   @Get(':id')

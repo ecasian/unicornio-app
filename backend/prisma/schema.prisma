@@ -567,6 +567,8 @@ model RegistroExistencias {
   repartidorId                 Int
   visitaClienteId              Int?
   corrigeRegistroExistenciasId Int?                 @unique
+  /// UUID que genera la pantalla por cada intención de guardar: repetirla devuelve este mismo registro.
+  claveSolicitud               String?              @unique @db.Uuid
   createdAt                    DateTime             @default(now())
   cliente                      Cliente              @relation(fields: [clienteId], references: [id], onDelete: Restrict)
   repartidor                   Repartidor           @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
@@ -1601,6 +1603,8 @@ model EntregaVisita {
   id                    Int                              @id @default(autoincrement())
   visitaClienteId       Int
   corrigeEntregaId      Int?                             @unique
+  /// UUID que genera la pantalla por cada intención de guardar: repetirla devuelve esta misma entrega.
+  claveSolicitud        String?                          @unique @db.Uuid
   /// Si lo entregado se descuenta del inventario de producción (entregas nuevas con conteo inicial).
   descuentaProduccion   Boolean                          @default(false)
   createdAt             DateTime                         @default(now())

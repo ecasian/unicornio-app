@@ -67,6 +67,29 @@ La vista Repartidor requiere seleccionar un repartidor activo antes de registrar
 la llegada o existencias. Su ID se conserva en visitas, registros y movimientos.
 No eliminar repartidores físicamente.
 
+## Visitas a tiendas externas
+
+Una visita se identifica por tienda, repartidor, día local (`BUSINESS_TIMEZONE`) y número dentro del día
+(`VisitaCliente.fechaLocal` y `numeroDelDia`, con índice único). Repetir una llegada por recarga, reconexión, doble toque o
+respuesta perdida devuelve la visita ya registrada; nunca crea otra. Una segunda visita legítima el mismo día se registra
+pidiendo de forma explícita el número siguiente y solo si la anterior ya tiene levantamiento. Todas se conservan. El
+avance (llegada, levantada, entregada) se deriva del levantamiento y la entrega vigentes; no se guarda. El repartidor
+recupera el avance de hoy con `GET /api/clientes/:id/visitas/hoy` (permiso `reparto:operate`; una cuenta `REPARTIDOR`
+solo consulta sus propias visitas). Una visita sin terminar se
+continúa de madrugada (DN-4, abajo). Las visitas anteriores a
+estas columnas las conservan en nulo y se numeran por su hora de llegada, sin modificarlas.
+
+Continuidad de madrugada (DN-4): el levantamiento o la entrega que le falten a una visita iniciada antes de medianoche se
+registran hasta las 06:00 del día siguiente en `BUSINESS_TIMEZONE`, siempre con la hora del servidor al guardar: las
+05:59:59.999 cuentan y las 06:00:00.000 ya no (`backend/src/modules/visitas/plazo-visita.ts`). La visita conserva su
+`fechaLocal`, su número y el día de su pedido; el levantamiento, la entrega y sus movimientos guardan su instante real. Solo
+alcanza a lo pendiente: una entrega ya registrada se corrige únicamente el día de la visita y el levantamiento conserva su
+regla de corrección. `visitas/hoy` devuelve aparte las visitas del día anterior (`diaAnterior`, con su `limite`), también
+vencidas, para explicar qué quedó sin terminar; nunca se borran. `numeroDelDia` viaja con su `fecha`: repetir después de
+medianoche una llegada de anoche devuelve la misma visita, y si nunca se guardó responde 409; no se crea otra. Durante la
+madrugada se puede registrar una visita nueva de hoy de forma explícita. Un pedido de madrugada se agrega al día original sin
+modificar los que ya existían; avisar a producción o separarlo cuando ese día ya se planificó depende de DN-2 (PR 6).
+
 ## Clientes
 
 Cada cliente representa una tienda externa.
@@ -506,7 +529,8 @@ Cada registro de existencias es un snapshot completo de las existencias del
 cliente en ese momento. Debe incluir todas las combinaciones operables, con
 cantidades explícitas en cero cuando corresponda. Los registros históricos
 nunca se sobrescriben. Cada `VisitaCliente` admite un solo levantamiento
-original, con llegada del día local actual; los errores se resuelven con
+original, con llegada del día local actual o de la noche anterior hasta las 06:00
+(DN-4, ver «Visitas a tiendas externas»); los errores se resuelven con
 correcciones versionadas, nunca con un segundo levantamiento.
 
 ## Reposición
@@ -722,7 +746,8 @@ Requisito previo (implementado): entrega real y merma en cada visita a tienda. D
 el repartidor captura por cada combinación contada los envases que dejó (`entregado`) y los que retiró por
 caducidad (`merma`), incluso en cero (`EntregaVisita`, `DetalleEntregaVisita`, `POST/GET
 /api/clientes/:id/visitas/:visitaId/entrega`, permiso `reparto:operate`; un `REPARTIDOR` solo en sus visitas).
-Solo el mismo día de la visita; volver a guardar crea una corrección versionada y las filas no se modifican
+Solo el mismo día de la visita, salvo la entrega faltante de una visita de anoche hasta las 06:00 (DN-4); volver a guardar
+el mismo día crea una corrección versionada y las filas no se modifican
 (trigger). Los agotados son las combinaciones contadas en cero. `/admin/visitas` muestra por visita entregado y
 merma en litros equivalentes, agotados y la venta estimada desde la visita anterior de la tienda: existencia
 anterior − merma anterior + entregado anterior − existencia actual (sin dato si falta el levantamiento o la

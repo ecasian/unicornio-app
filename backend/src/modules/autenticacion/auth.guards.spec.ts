@@ -68,6 +68,7 @@ describe('permission matrix', () => {
     ['POST', '/api/clientes/12/registros-existencias', 'reparto:operate'],
     ['POST', '/api/clientes/12/registros-existencias/4/correcciones', 'reparto:operate'],
     ['POST', '/api/clientes/12/visitas', 'reparto:operate'],
+    ['GET', '/api/clientes/12/visitas/hoy', 'reparto:operate'],
     ['GET', '/api/sabores', 'catalogo:read'],
     ['GET', '/api/sabores/3', 'catalogo:read'],
     ['POST', '/api/sabores', 'catalogo:manage'],
@@ -151,6 +152,12 @@ describe('permission matrix', () => {
     // La entrada del proveedor se retiró: las entradas de insumos llegan por Compras.
     expect(resolveRequiredPermission('POST', '/api/inventario-insumos/entradas')).toBeUndefined();
     expect(resolveRequiredPermission('DELETE', '/api/compras/12')).toBeUndefined();
+    // Reparto: una variante de la ruta se deniega en lugar de saltarse la comprobación de propiedad.
+    for (const [method, path] of [
+      ['POST', '/api/clientes/9/visitas/'], ['GET', '/api/clientes/9/visitas/hoy/'], ['GET', '/api/clientes/9/visitas'],
+      ['GET', '/api/clientes/9/registros-existencias/4/'], ['GET', '/api/clientes/9/registros-existencias/%34'],
+      ['POST', '/api/clientes/9/registros-existencias/4/correcciones/'], ['POST', '/api/clientes/9/visitas/%33/entrega'],
+    ] as const) expect(resolveRequiredPermission(method, path)).toBeUndefined();
     // Las rutas de la terminal no tienen permiso por cookie: solo las abre PosTerminalGuard.
     expect(resolveRequiredPermission('GET', '/api/pos/terminal/catalogo')).toBeUndefined();
     expect(resolveRequiredPermission('POST', '/api/pos/terminal/sesiones')).toBeUndefined();
@@ -205,7 +212,7 @@ describe('permission matrix', () => {
   it('blocks another Repartidor ID and permits only matching assigned records', async () => {
     const assigned = { id: 7, permissions: ['repartidores:read', 'reparto:operate'], roles: ['REPARTIDOR'], repartidorId: 5 };
     const build = (path: string, method: string, record?: { repartidorId: number; clienteId: number }, bodyRepartidorId = 6) => {
-      const request = { originalUrl: path, method, authUser: assigned, body: { repartidorId: bodyRepartidorId } };
+      const request = { originalUrl: path, method, authUser: assigned, body: { repartidorId: bodyRepartidorId }, query: Object.fromEntries(new URL(path, 'http://local').searchParams) };
       const prisma = {
         repartidor: { findUnique: vi.fn().mockResolvedValue({ activo: true }) },
         registroExistencias: { findUnique: vi.fn().mockResolvedValue(record) },
@@ -220,6 +227,12 @@ describe('permission matrix', () => {
     await expect(otherRepartidor.guard.canActivate(otherRepartidor.execution)).rejects.toBeInstanceOf(ForbiddenException);
     const spoofedVisit = build('/api/clientes/9/visitas', 'POST');
     await expect(spoofedVisit.guard.canActivate(spoofedVisit.execution)).rejects.toBeInstanceOf(ForbiddenException);
+    const otherVisits = build('/api/clientes/9/visitas/hoy?repartidorId=6', 'GET');
+    await expect(otherVisits.guard.canActivate(otherVisits.execution)).rejects.toBeInstanceOf(ForbiddenException);
+    const everyVisit = build('/api/clientes/9/visitas/hoy', 'GET');
+    await expect(everyVisit.guard.canActivate(everyVisit.execution)).rejects.toBeInstanceOf(ForbiddenException);
+    const ownVisits = build('/api/clientes/9/visitas/hoy?repartidorId=5', 'GET');
+    await expect(ownVisits.guard.canActivate(ownVisits.execution)).resolves.toBe(true);
     const otherRecord = build('/api/clientes/9/registros-existencias/11', 'GET', { repartidorId: 6, clienteId: 9 });
     await expect(otherRecord.guard.canActivate(otherRecord.execution)).rejects.toBeInstanceOf(ForbiddenException);
     const ownRecord = build('/api/clientes/9/registros-existencias/12', 'GET', { repartidorId: 5, clienteId: 9 });

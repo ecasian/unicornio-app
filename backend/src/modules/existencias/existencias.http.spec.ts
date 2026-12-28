@@ -192,7 +192,7 @@ describe('RegistroExistencias HTTP', () => {
   it('rejects a visit whose arrival is not from the current local day', async () => {
     const response = await post([item(4, 0), item(5, 0)], 2, 1, 13);
     expect(response.status).toBe(409);
-    expect((await response.json()).message).toContain('no es de hoy');
+    expect((await response.json()).message).toContain('venció a las 6:00 a. m.');
     expect(registros).toHaveLength(0);
     expect(pedidos).toHaveLength(0);
   });

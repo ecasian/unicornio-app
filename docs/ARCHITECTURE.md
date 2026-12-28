@@ -141,7 +141,7 @@ movimientos, sin ventas contables.
 | `Presentacion` | `id`, `nombre`, `litrosEquivalentes`, `createdAt`, `updatedAt` | Valores iniciales: 1 litro (`1`) y 1/2 litro (`0.5`); no se crean otros tamaños en el MVP. |
 | `SaborPresentacion` | `saborId`, `presentacionId`, `habilitada`, `createdAt`, `updatedAt` | Una combinación única por sabor y presentación. |
 | `StockObjetivo` | `clienteId`, `saborId`, `presentacionId`, `cantidad`, `createdAt`, `updatedAt` | Una combinación única por cliente, sabor y presentación; su existencia define el surtido configurado. |
-| `VisitaCliente` | `id`, `clienteId`, `repartidorId`, `llegadaAt` | Llegada con hora generada por la BD; admite un solo snapshot original y sus correcciones versionadas. No registra salida ni ubicación. |
+| `VisitaCliente` | `id`, `clienteId`, `repartidorId`, `llegadaAt`, `fechaLocal`, `numeroDelDia` (nulos en las anteriores) | Llegada con hora generada por el servidor. Única por tienda, repartidor, día local y número del día; un CHECK exige que día y número vayan juntos. Admite un solo snapshot original y sus correcciones versionadas. No registra salida ni ubicación. |
 | `RegistroExistencias` | `id`, `clienteId`, `repartidorId`, `visitaClienteId`, `corrigeRegistroExistenciasId`, `createdAt` | Cabecera inmutable de un snapshot; la referencia nullable y única enlaza una corrección con su versión anterior sin permitir ramas. La visita es obligatoria en escrituras nuevas y nullable en BD para conservar históricos previos. |
 | `DetalleExistencias` | `registroExistenciasId`, `saborId`, `presentacionId`, `cantidad` | Una fila por combinación operable; hereda la fecha/hora de su cabecera. |
 | `PedidoProduccion` | `id`, `clienteId`, `repartidorId`, `registroExistenciasId`, `estado`, `createdAt` | Referencia obligatoria y única al snapshot que lo originó; tiene detalles. Solo se crea si existe algún faltante positivo. `estado` es `VIGENTE` o `SUSTITUIDO`; los pedidos anteriores se conservan. |
@@ -176,16 +176,32 @@ entidades porque su resultado se calcula y no se persiste.
    Una cantidad de cero se registra explícitamente; una combinación omitida
    hace incompleto el snapshot. Los snapshots anteriores no se modifican.
 4. Las cantidades son enteros no negativos. Antes de un levantamiento operativo
-   se registra una visita del mismo cliente y repartidor. La BD fija
-   `llegadaAt`; el celular no la envía. No hay salida, GPS, rutas ni tracking.
+   se registra una visita del mismo cliente y repartidor. El servidor
+   fija `llegadaAt`; el celular no la envía. No hay salida, GPS, rutas ni tracking.
    Cada visita admite un solo levantamiento original: un segundo POST con la
    misma visita responde 409 y no crea snapshot ni pedido; un error se resuelve
    con una corrección versionada. El índice único parcial
    `RegistroExistencias_visita_original_key` lo garantiza en PostgreSQL. La
-   llegada debe pertenecer al día calendario actual de `BUSINESS_TIMEZONE`;
-   una visita de otro día responde 409 y exige registrar una llegada nueva,
-   para que el pedido no caiga en una fecha de Producción ya consultada. Las
-   correcciones conservan la visita y el día originales.
+   llegada debe pertenecer al día calendario actual de `BUSINESS_TIMEZONE` o,
+   hasta las 06:00, al anterior (DN-4); cualquier otra responde 409 y exige
+   registrar una llegada nueva. Las correcciones conservan la visita y el día
+   originales. `visitas/plazo-visita.ts` es el único lugar que define el plazo;
+   lo usan `visitas/hoy`, la llegada, el levantamiento y la entrega. Las
+   escrituras lo evalúan después de tomar el candado por cliente, así que
+   decide el instante en que se guarda.
+   `POST /clientes/:id/visitas` es idempotente: toma el candado por cliente y,
+   si la visita pedida ya existe hoy, la devuelve con 200 y `retomada: true`;
+   solo responde 201 al registrar una llegada nueva. `numeroDelDia` es la
+   posición de la visita en el día: pedir el siguiente registra otra visita
+   legítima y responde 409 si la anterior no tiene levantamiento o si se salta
+   un número. El número viaja con la `fecha` que informó `visitas/hoy`: si ya
+   cambió el día, devuelve la visita de anoche dentro del plazo o responde 409,
+   sin registrar otra. Sin número ni fecha (pantallas anteriores) se retoma la
+   más reciente de hoy o, dentro del plazo, la de ayer sin terminar.
+   `GET /clientes/:id/visitas/hoy` devuelve `ahora` y `terminaAt` del servidor,
+   las visitas del día con su avance derivado y los ids del levantamiento y la
+   entrega vigentes y, aparte, `diaAnterior` con las de ayer y su `limite`. Dos visitas legítimas siguen generando dos pedidos vigentes; esa
+   regla no cambia en este slice.
 5. Guardar existencias genera automáticamente un pedido si alguna combinación
    necesita producción. Para cada una se calcula
    `cantidadNecesaria = max(stockObjetivo - existenciaActual, 0)`; solo se
@@ -490,8 +506,8 @@ los reemplazos `PUT` de objetivos y presentaciones vuelven a guardar el estado
 completo; confirmaciones inmutables pueden responder conflicto al segundo
 intento; reintentar una captura de existencias con la misma visita responde
 409 sin duplicar el snapshot ni el pedido, y las correcciones crean snapshots
-versionados;
-crear lotes, visitas y propuestas puede crear otro registro/versión; y guardar
+versionados; repetir una llegada devuelve la visita ya registrada;
+crear lotes y propuestas puede crear otro registro/versión; y guardar
 un borrador de inventario o necesidades reemplaza el borrador identificado por
 su clave de negocio. Ante `REQUESTED` sin terminal, primero se consulta el
 estado del recurso para aplicar ese contrato; no se reenvía ciegamente un
@@ -564,12 +580,13 @@ sesiones revocables, códigos 401/403 y la matriz por endpoint.
    permitida para el cliente. Para clientes sin medio litro no muestra ni
    acepta filas de 1/2 litro. Un objetivo de cero sigue apareciendo.
 3. El repartidor pulsa «Llegué a la tienda». El backend valida cliente y
-   repartidor activos y registra `VisitaCliente.llegadaAt` con hora de BD.
-   Cambiar cliente o repartidor exige una nueva llegada.
+   repartidor activos y registra `VisitaCliente.llegadaAt`, o devuelve la visita
+   de hoy si ya existía.
 4. El repartidor introduce una cantidad no negativa para **cada** combinación,
    incluidos los ceros.
 5. El backend valida la visita del mismo cliente y repartidor, que su llegada
-   sea del día local actual, que la visita no tenga ya un levantamiento
+   sea del día local actual o de anoche dentro del plazo de las 06:00 (DN-4),
+   que la visita no tenga ya un levantamiento
    original y que el snapshot sea completo; guarda una nueva cabecera ligada a
    la visita con sus detalles.
    Los registros anteriores a esta entidad conservan `visitaClienteId = null`

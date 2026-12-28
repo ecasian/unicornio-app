@@ -8,8 +8,9 @@ import { PrismaService } from '../../db/prisma.service.js';
 import { recordMutationSucceededInTransaction } from '../autenticacion/audit-transaction.js';
 import { CurrentUser, type AuthenticatedUser } from '../autenticacion/auth.security.js';
 import { lockInventarioProduccion } from '../inventario-produccion/inventario-produccion.ledger.js';
-import { DEFAULT_BUSINESS_TIMEZONE, resolveBusinessDate } from '../produccion/business-date.js';
+import { DEFAULT_BUSINESS_TIMEZONE } from '../produccion/business-date.js';
 import { STOCK_OBJETIVO_LOCK_NAMESPACE } from '../stock-objetivo/stock-objetivo.service.js';
+import { mensajeVencida, plazoDeVisita, plazoVisitas } from './plazo-visita.js';
 
 export class DetalleEntregaDto {
   @ApiProperty() @IsInt() @Min(1) saborId!: number;
@@ -44,6 +45,7 @@ const vista = (e: Prisma.EntregaVisitaGetPayload<{ include: typeof entregaInclud
 /**
  * Entrega real y merma de una visita a tienda (requisito de la predicción de ventas): se capturan después del
  * levantamiento, con sus mismas combinaciones. Volver a registrar el mismo día crea una corrección versionada.
+ * Una visita de anoche registra aquí su entrega faltante hasta las 06:00 (DN-4), pero ya no corrige una registrada.
  * Lo entregado sale del inventario de producción (litros equivalentes por sabor); una corrección registra solo la
  * diferencia. Descuentan las entregas nuevas con el conteo inicial de producción hecho; si la primera versión de
  * una visita no descontó, sus correcciones tampoco. Se permite saldo negativo: el yogurt ya se entregó.
@@ -72,8 +74,8 @@ export class EntregasService {
         const visita = await tx.visitaCliente.findUnique({ where: { id: visitaId } });
         if (!visita || visita.clienteId !== clienteId) throw new NotFoundException('Visita no encontrada');
         if (visita.repartidorId !== data.repartidorId) throw new BadRequestException('La visita no corresponde al repartidor seleccionado');
-        const hoy = resolveBusinessDate(undefined, this.timezone, new Date(), 'today');
-        if (visita.llegadaAt < hoy.start || visita.llegadaAt >= hoy.end) throw new ConflictException('La entrega solo se registra el mismo día de la visita');
+        const plazo = plazoDeVisita(visita.llegadaAt, plazoVisitas(this.timezone, new Date()));
+        if (plazo === 'VENCIDA') throw new ConflictException(mensajeVencida('la entrega'));
         // Se entrega sobre lo contado: exige el levantamiento vigente de la visita y sus mismas combinaciones.
         const levantamiento = await tx.registroExistencias.findFirst({
           where: { visitaClienteId: visitaId, corregidoPor: null }, select: { detalles: { select: { saborId: true, presentacionId: true } } },
@@ -85,6 +87,9 @@ export class EntregasService {
         }
         await tx.$queryRaw`SELECT id FROM "EntregaVisita" WHERE "visitaClienteId" = ${visitaId} FOR UPDATE`;
         const anterior = await tx.entregaVisita.findFirst({ where: { visitaClienteId: visitaId, corregidaPor: null }, select: { id: true, descuentaProduccion: true } });
+        if (anterior && plazo !== 'HOY') {
+          throw new ConflictException('La entrega de esta visita ya está registrada y solo se corrige el mismo día de la visita. Se conserva la que está guardada; si hay un error, avisa a un administrador.');
+        }
         // Siempre después del candado del cliente: candado del inventario de producción.
         await lockInventarioProduccion(tx);
         const conConteoInicial = Boolean(await tx.conteoProduccion.findFirst({ select: { id: true } }));

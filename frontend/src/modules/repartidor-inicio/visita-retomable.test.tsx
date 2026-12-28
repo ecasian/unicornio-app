@@ -140,7 +140,7 @@ let root: Root;
 let router: ReturnType<typeof createMemoryRouter>;
 const ubicacion = () => router.state.location.pathname + router.state.location.search;
 const texto = () => container.textContent ?? '';
-const TECNICO = /failed to fetch|network ?error|internal server|service unavailable|typeerror|\bHTTP\b|\b50\d\b|cannot (get|post)|ADMIN_GENERAL|undefined|null\b|NaN/i;
+const TECNICO = /failed to fetch|network ?error|internal server|service unavailable|typeerror|\bHTTP\b|\b50\d\b|cannot (get|post)|\b4[0-2]\d\b|[a-z]_[a-z]|[0-9a-f]{8}-[0-9a-f]{4}|claveSolicitud|undefined|null\b|NaN/i;
 /** Deja asentar la pantalla. En ningún momento, en ninguna prueba, debe verse un mensaje técnico. */
 const flush = async () => {
   for (let i = 0; i < 8; i++) { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); expect(texto()).not.toMatch(TECNICO); }

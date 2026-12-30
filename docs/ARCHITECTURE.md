@@ -378,8 +378,38 @@ entidades porque su resultado se calcula y no se persiste.
 - No se envía ningún traspaso hasta que exista el conteo inicial de producción.
 - Lo recibido es lo que se acreditará a la sucursal cuando exista su inventario
   esperado (conteo de entrada + traspasos recibidos − ventas), en un slice
-  posterior. Las entregas a tiendas externas todavía no descuentan de
-  producción.
+  posterior. Las entregas a tiendas externas descuentan de producción en
+  litros equivalentes (`ENTREGA_TIENDA`; una corrección registra la diferencia).
+
+### Reparto a tiendas externas (reglas aprobadas, sin implementar)
+
+DN-1 a DN-9 están aprobadas en `AGENTS.md`; su estado y el diseño propuesto, en `docs/FASE-0B-VISITAS.md`. Lo que sigue no
+existe todavía en el código ni en la base. Restricciones que debe respetar quien lo implemente:
+
+| Regla | Restricción de arquitectura |
+|---|---|
+| DN-1 | El faltante de la tienda y la salida real son dos datos. El faltante sustituye al cálculo actual del pedido; no se le suma |
+| DN-2 | Procesado es un hecho con responsable y fecha, no un estado deducido del calendario |
+| DN-3 | Lo pendiente se compara por tienda, sabor y presentación, y disminuye con cada entrega parcial |
+| DN-4 | La ventana hasta las 06:00 se define en un solo lugar y la usan la consulta, el levantamiento y la entrega. La visita conserva su día en consultas y pedidos |
+| DN-5 | La última captura es de la tienda, no del repartidor. El aviso no expone datos de la visita ajena; `RepartidorScopeGuard` no se relaja |
+| DN-6 | Anular agrega un registro; no borra ni modifica. Los movimientos se compensan en el libro del que salieron, una sola vez |
+
+Inventario del repartidor (DN-7 a DN-9):
+
+| Hecho físico | Contabilidad | Origen → destino |
+|---|---|---|
+| Carga confirmada por producción y repartidor | Transferencia | Producción → repartidor |
+| Entrega en tienda | Salida definitiva | Inventario del repartidor → fuera |
+| Devolución diaria del sobrante | Transferencia | Repartidor → producción |
+| Merma retirada de la tienda | Registro, sin entrada al inventario disponible | Tienda → fuera |
+| Corrección | Diferencia entre versiones | El mismo inventario de la versión corregida |
+
+Cada hecho genera un solo movimiento neto. Una entrega mayor que lo registrado se acepta y abre una incidencia de
+conciliación, sin alterar la carga. Hoy la entrega descuenta directamente de producción (`ENTREGA_TIENDA`,
+`AJUSTE_ENTREGA_TIENDA`); ese comportamiento se conserva hasta autorizar la transición y nunca convive con un segundo
+descuento por la misma entrega. Los pedidos especiales serán una entidad aparte: no son `PedidoProduccion` ni
+`PedidoAnticipado` y no generan movimientos de inventario al registrarse.
 
 ## Presencia física por ubicación
 
@@ -398,6 +428,19 @@ entidades porque su resultado se calcula y no se persiste.
   precisiones); nulas cuando opera el administrador. La Geolocation API solo
   funciona con HTTPS (o localhost). Una app que falsifica el GPS puede pasar;
   la presencia fuerte llegará con el equipo fijo por sucursal.
+
+## Experiencia de usuario
+
+`docs/PRINCIPIOS-UX.md` define los estándares de todos los módulos y la definición de terminado de los slices con interfaz.
+Consecuencias para la arquitectura:
+
+- La API responde errores en español que se pueden mostrar. La traducción de fallas de red y de servidor debe quedar en un
+  solo lugar del frontend (`shared/api`); hoy cada pantalla muestra el mensaje recibido.
+- Una escritura sin respuesta es de resultado incierto: la pantalla consulta el estado antes de ofrecer repetirla. Las
+  operaciones nuevas que puedan repetirse necesitan identidad propia (clave de solicitud o clave de negocio única).
+- El avance de un proceso se recupera del servidor, no del almacenamiento del navegador. La cola sin internet de la tablet es
+  la excepción autorizada.
+- Una respuesta con datos estimados, incompletos o por conciliar lo indica en el contrato, para que la pantalla lo muestre.
 
 ## Responsabilidades por vista
 

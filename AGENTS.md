@@ -82,7 +82,10 @@ reemplaza una captura con cantidades, y salir de ella pide confirmar. Sin respue
 consulta al servidor por su clave, solo se confirma si está guardado y nunca se reenvía solo. Si ya hay otra versión, la
 pantalla compara lo escrito con lo guardado y no cambia nada: corregir exige elegirlo y después guardarlo; con cantidades iguales
 explica que ya estaban registradas, sin atribuirlas a nadie. Si el conteo cambia durante la entrega se avisa y se puede registrar
-lo entregado. Las visitas anteriores a
+lo entregado. El encabezado y la captura muestran siempre el mismo avance: lo
+confirmado de una visita solo avanza y una respuesta que llega tarde no lo regresa (`repartidor-inicio/avance.ts`); si no se puede
+cargar la versión vigente, la anterior se presenta como tal. Lo enfocado nunca queda detrás de la cabecera ni de la barra inferior, y
+al cerrar un aviso o cambiar de paso el foco no regresa al inicio de la página (`shared/foco.ts`). Las visitas anteriores a
 estas columnas las conservan en nulo y se numeran por su hora de llegada, sin modificarlas.
 
 Capturas idempotentes: el levantamiento, la entrega y sus correcciones aceptan `claveSolicitud` (UUID v4 que genera la pantalla por

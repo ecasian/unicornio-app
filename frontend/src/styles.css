@@ -2,4 +2,12 @@
 
 :root {
   font-family: system-ui, sans-serif;
+  /* La cabecera y la barra inferior tapan parte de la página: lo enfocado se deja a la vista entre las dos (AppShell las mide). */
+  scroll-padding-block: calc(var(--alto-cabecera, 0px) + 0.75rem) calc(var(--alto-barra, 0px) + 0.75rem);
+}
+
+/* `viewport-fit=cover` usa toda la pantalla: a los lados se respetan la muesca y las esquinas. */
+body {
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
 }

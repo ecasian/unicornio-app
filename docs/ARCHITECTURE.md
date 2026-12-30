@@ -240,6 +240,20 @@ entidades porque su resultado se calcula y no se persiste.
    las visitas del día con su avance derivado y los ids del levantamiento y la
    entrega vigentes y, aparte, `diaAnterior` con las de ayer y su `limite`. Dos visitas legítimas siguen generando dos pedidos vigentes; esa
    regla no cambia en este slice.
+
+   *Estado en la pantalla* (`frontend/src/modules/repartidor-inicio/avance.ts`).
+   El encabezado sale de `visitas/hoy` y la captura de la entrega vigente: dos
+   consultas que pueden responder en momentos distintos. Los ids del conteo y de la
+   entrega de una visita solo crecen y sus versiones no se borran, así que ambas se
+   fusionan (`structuralSharing`) por el id mayor: una respuesta anterior que llega
+   tarde no regresa nada. Si se sabe de una versión más reciente que la cargada, se
+   consulta una vez; mientras no llegue, la cargada se muestra como anterior y no se
+   puede guardar encima. No hay consultas periódicas ni reenvíos.
+
+   *Visibilidad y foco.* `AuthenticatedLayout` mide la cabecera y la barra inferior
+   y las publica como `--alto-cabecera` y `--alto-barra` para `scroll-padding`; si
+   juntas pasan de un tercio del alto, la cabecera deja de quedarse fija.
+   `shared/foco.ts` devuelve el foco cuando el control que se usó ya no está.
 5. Guardar existencias genera automáticamente un pedido si alguna combinación
    necesita producción. Para cada una se calcula
    `cantidadNecesaria = max(stockObjetivo - existenciaActual, 0)`; solo se

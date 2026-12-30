@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useEffectEvent, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import { entregasApi, type DetalleEntrega, type EntregaRecibida, type EntregaVisita } from '../../shared/api/entregas';
 import { mensajeDeError } from '../../shared/api/errores';
 import type { RegistroExistencias } from '../../shared/api/existencias';
 import { consultarSolicitud } from '../../shared/api/solicitudes';
-import { AvisoEnvio } from './AvisoEnvio';
+import { useRecuperarFoco } from '../../shared/foco';
+import { entregaVigenteQuery } from './avance';
+import { AvisoEnvio, botonAviso } from './AvisoEnvio';
 import { AvisoConflicto, AvisoCorreccion, type RenglonComparado } from './Comparacion';
 import { fechaYHora } from './fechas';
 import { useEnvioVerificado } from './useEnvioVerificado';
@@ -24,6 +26,8 @@ type Captura = { base: number | null; conteo: RegistroExistencias; iniciales: Va
 type Props = {
   registro: RegistroExistencias;
   timezone: string;
+  /** Entrega vigente que ya se conoce de la visita; puede ser más reciente que la cargada aquí. */
+  vigenteId?: number | null;
   /** La visita es de hoy; si es de ayer se registra la entrega que falta, pero ya no se corrige. */
   puedeCorregir?: boolean;
   /** Pasó el límite para terminar la visita. */
@@ -34,6 +38,7 @@ type Props = {
   onDirtyChange?: (dirty: boolean | 'enviado') => void;
   /** Recibe también el conteo vigente que informó el servidor. */
   onGuardada?: (entregaId: number, registroVigenteId: number | null) => void | Promise<void>;
+  /** El servidor no guardó: la visita pudo cambiar en otro equipo. */
   onRechazada?: () => void;
 };
 
@@ -42,24 +47,19 @@ type Props = {
  * dejaron en la tienda y los que se retiraron por caducidad. Registrar y corregir son acciones distintas: si otro equipo ya
  * guardó una entrega se comparan las dos, y corregirla es siempre una decisión de la persona.
  */
-export function EntregaForm({ registro, timezone, puedeCorregir = true, vencida = null, proteger = (accion) => accion(), onAbierta, onDirtyChange, onGuardada, onRechazada }: Props) {
+export function EntregaForm({ registro, timezone, vigenteId = null, puedeCorregir = true, vencida = null, proteger = (accion) => accion(), onAbierta, onDirtyChange, onGuardada, onRechazada }: Props) {
   const visitaId = registro.visitaClienteId;
   const queryClient = useQueryClient();
-  const queryKey = ['entrega-visita', visitaId];
-  const vigente = useQuery({
-    queryKey, queryFn: () => entregasApi.vigente(registro.clienteId, visitaId ?? 0), enabled: Boolean(visitaId),
-  });
+  const consultaVigente = entregaVigenteQuery(registro.clienteId, visitaId ?? 0);
+  const vigente = useQuery({ ...consultaVigente, enabled: Boolean(visitaId) });
   const entrega = vigente.data?.entrega ?? null;
   const [captura, setCaptura] = useState<Captura | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Lo que conviene saber de lo que se acaba de guardar. */
   const [nota, setNota] = useState<{ entregaId: number; confirmada: boolean; corregidaDespues: boolean; cambioElConteo: boolean } | null>(null);
 
-  /** Refleja lo que informó el servidor; una consulta que ya iba en camino traería la entrega anterior. */
-  async function mostrar(actual: EntregaVisita) {
-    await queryClient.cancelQueries({ queryKey });
-    queryClient.setQueryData(queryKey, { entrega: actual });
-  }
+  /** Refleja lo que informó el servidor, aquí y en el encabezado de la visita. */
+  const mostrar = (actual: EntregaVisita) => { queryClient.setQueryData(consultaVigente.queryKey, { entrega: actual }); };
 
   const envio = useEnvioVerificado<{ base: number | null; detalles: DetalleEntrega[] }, EntregaRecibida>({
     operacion: 'entrega',
@@ -79,14 +79,14 @@ export function EntregaForm({ registro, timezone, puedeCorregir = true, vencida 
         // Se guardó, pero después alguien la corrigió: la que vale es la vigente.
         actual = (await entregasApi.vigente(registro.clienteId, visitaId ?? 0).catch(() => null))?.entrega ?? guardada;
       }
-      await mostrar(actual);
+      mostrar(actual);
       const conteoVigente = guardada.registroVigenteId ?? null;
       setNota({ entregaId: actual.id, confirmada: recuperado, corregidaDespues: !guardada.vigente,
         cambioElConteo: conteoVigente !== null && conteoVigente !== captura?.conteo.id });
       await onGuardada?.(actual.id, conteoVigente);
       setCaptura(null); onAbierta?.(false);
     },
-    alConflicto: mostrar,
+    alConflicto: (actual) => { mostrar(actual); onRechazada?.(); },
     alRechazar: () => { void vigente.refetch(); onRechazada?.(); },
   });
 
@@ -98,11 +98,21 @@ export function EntregaForm({ registro, timezone, puedeCorregir = true, vencida 
   useEffect(() => { onDirtyChange?.(sucio); }, [sucio, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
-  const conflicto = captura !== null && !envio.pendiente && entrega !== null && entrega.id !== captura.base;
+  /** La vigente según todo lo que se sabe. Si no es la que está cargada, esa es una versión anterior y se consulta otra vez. */
+  const actualId = Math.max(entrega?.id ?? 0, vigenteId ?? 0) || null;
+  const atrasada = vigente.data !== undefined && actualId !== null && (entrega?.id !== actualId || !entrega.vigente);
+  const ponerAlDia = useEffectEvent(() => { void vigente.refetch(); });
+  useEffect(() => { if (atrasada) ponerAlDia(); }, [atrasada, actualId]);
+
+  const conflicto = captura !== null && !envio.pendiente && actualId !== null && actualId !== captura.base;
   // Sin nada escrito aquí no hay conflicto que resolver: se muestra lo que guardó el otro equipo.
   const reemplazada = conflicto && !cambio && envio.estado.fase === 'listo';
   const avisarCierre = useEffectEvent(() => onAbierta?.(false));
   useEffect(() => { if (reemplazada) avisarCierre(); }, [reemplazada]);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const botonGuardar = useRef<HTMLButtonElement>(null);
+  useRecuperarFoco(() => titulo.current, captura && !reemplazada ? 'captura' : 'guardada');
+  useRecuperarFoco(() => botonGuardar.current, error ?? '');
 
   if (!visitaId) return null;
   const faltante = new Map((registro.pedidoProduccion?.detalles ?? []).map((d) => [clave(d), d.cantidadSolicitada]));
@@ -160,9 +170,17 @@ export function EntregaForm({ registro, timezone, puedeCorregir = true, vencida 
     void envio.guardar({ base: captura.base, detalles });
   }
 
+  const avisoMasReciente = (
+    <div role={vigente.isFetching ? 'status' : 'alert'} className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+      <p className="font-bold">Esta visita tiene una entrega guardada más reciente</p>
+      <p className="mt-1">{vigente.isFetching ? 'Cargándola…' : `No pudimos cargarla.${captura && !reemplazada ? ' Tus cantidades siguen aquí.' : ''}`}</p>
+      {!vigente.isFetching && <button type="button" onClick={() => { void vigente.refetch(); }} className={`${botonAviso} mt-3 border border-amber-900 bg-white`}>Consultar la que vale ahora</button>}
+    </div>
+  );
+
   return (
     <section aria-labelledby="entrega-titulo" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h3 id="entrega-titulo" className="text-lg font-bold">Entrega y merma</h3>
+      <h3 id="entrega-titulo" ref={titulo} tabIndex={-1} className="text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">Entrega y merma</h3>
       <p className="mt-1 text-sm text-slate-600">Registra lo que dejaste en la tienda y lo que retiraste por caducidad.</p>
       {captura && !reemplazada ? (
         <form onSubmit={enviar} noValidate className="mt-4 space-y-3">
@@ -201,7 +219,7 @@ export function EntregaForm({ registro, timezone, puedeCorregir = true, vencida 
             })}
           </ul>
           {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-900">{error}</p>}
-          {conflicto ? (
+          {conflicto && (atrasada || !entrega) ? avisoMasReciente : conflicto && entrega ? (
             <AvisoConflicto titulo={captura.base === null ? 'Esta visita ya tiene una entrega guardada' : 'La entrega cambió mientras la corregías'} que="la entrega"
               fecha={guardadaEl} renglones={comparar()} enfocar={envio.estado.fase === 'conflicto'} onConservar={() => proteger(cerrar)} onContinuar={cerrar}
               onCorregir={corregible ? () => { envio.limpiar(); setError(null); setCaptura({ ...captura, base: entrega.id, comparada: true }); } : undefined}
@@ -209,9 +227,9 @@ export function EntregaForm({ registro, timezone, puedeCorregir = true, vencida 
           ) : vencida && !envio.pendiente ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">{vencida}</p>
             : <AvisoEnvio estado={envio.estado} que="tu entrega" guardado="guardada" onRevisar={() => { void envio.revisar(); }} onRepetir={() => { void envio.repetir(); }} />}
           {!puedeCorregir && !conflicto && !vencida && envio.estado.fase === 'listo' && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">Revisa bien las cantidades: como la visita es de ayer, después de guardar ya no podrás corregirlas.</p>}
-          {!conflicto && <div className="grid gap-3 sm:grid-cols-2">
+          {!conflicto && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button type="button" disabled={envio.enCurso} onClick={() => proteger(cerrar)} className="min-h-12 rounded-full border border-slate-400 bg-white px-6 font-bold disabled:opacity-50">Cancelar</button>
-            <button type="submit" disabled={envio.pendiente || Boolean(vencida)} className="min-h-12 rounded-full bg-fuchsia-700 px-6 font-bold text-white disabled:opacity-50">
+            <button ref={botonGuardar} type="submit" disabled={envio.pendiente || Boolean(vencida)} className="min-h-12 rounded-full bg-fuchsia-700 px-6 font-bold text-white disabled:opacity-50">
               {envio.estado.fase === 'guardando' ? 'Guardando entrega…' : captura.base !== null ? 'Guardar corrección' : 'Guardar entrega'}
             </button>
           </div>}
@@ -222,9 +240,18 @@ export function EntregaForm({ registro, timezone, puedeCorregir = true, vencida 
             <p>No pudimos consultar la entrega. {mensajeDeError(vigente.error)}</p>
             <button type="button" onClick={() => { void vigente.refetch(); }} className="mt-3 min-h-11 rounded-full bg-red-800 px-5 font-semibold text-white">Reintentar</button>
           </div>
+        ) : atrasada ? (
+          <div className="mt-3 space-y-3">
+            {nota?.corregidaDespues && <p role="status">Tu entrega sí se guardó, pero después se corrigió.</p>}
+            {avisoMasReciente}
+            {entrega && <div className="rounded-xl border border-slate-300 bg-slate-50 p-3 text-sm text-slate-700">
+              <p className="font-bold">Versión anterior: ya no es la que vale</p>
+              <p className="mt-1">{suma(entrega, 'entregado')} envases entregados, {suma(entrega, 'merma')} retirados · {guardadaEl}</p>
+            </div>}
+          </div>
         ) : entrega ? (
           <div role="status" className="mt-3 space-y-2">
-            {nota?.corregidaDespues ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950">Tu entrega sí se guardó, pero después se corrigió. {entrega.vigente ? 'Abajo está la que vale ahora.' : 'Abajo ves la tuya: no pudimos consultar la que vale ahora. Recarga la página para verla.'}</p>
+            {nota?.corregidaDespues ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950">Tu entrega sí se guardó, pero después se corrigió. Abajo está la que vale ahora.</p>
               : nota?.confirmada && nota.entregaId === entrega.id && <p className="rounded-xl border border-green-300 bg-green-50 p-3 text-green-950">Confirmado: el sistema tiene guardadas exactamente las cantidades que capturaste.</p>}
             {nota?.cambioElConteo && nota.entregaId === entrega.id && <p className="rounded-xl border border-sky-300 bg-sky-50 p-3 text-sky-950">El conteo de la tienda cambió mientras capturabas. Tu entrega se guardó con las cantidades que escribiste; arriba está el conteo que vale ahora.</p>}
             <p className="font-semibold text-green-900">{entrega.corrigeEntregaId ? 'Entrega corregida' : 'Entrega guardada'}: {suma(entrega, 'entregado')} envases entregados, {suma(entrega, 'merma')} retirados.</p>

@@ -1,5 +1,6 @@
-import { useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import type { EstadoVisita, VisitaHoy } from '../../shared/api/visitas';
+import { useRecuperarFoco } from '../../shared/foco';
 import { diaYMes, fechaYHora, soloHora } from './fechas';
 
 const ESTADOS: Record<EstadoVisita, { hecho: string; falta: string | null }> = {
@@ -34,6 +35,9 @@ type Props = {
 /** Qué visita está abierta, de qué día es, en qué va y cuáles otras hay. Retomar no registra nada; otra visita se confirma. */
 export function VisitasDeHoy({ tienda, timezone, hoy, limite, visitas, deAyer, actual, recienRegistrada, guardando, capturando, headingRef, onRetomar, onRegistrarOtra }: Props) {
   const [confirmando, setConfirmando] = useState(false);
+  const pregunta = useRef<HTMLParagraphElement>(null);
+  const otraVisita = useRef<HTMLButtonElement>(null);
+  useRecuperarFoco(() => pregunta.current ?? otraVisita.current, String(confirmando));
   const hora = (visita: VisitaHoy) => fechaYHora(visita.llegadaAt, timezone);
   /** «2 de hoy» o «1 del 24 de diciembre». */
   const cual = (visita: VisitaHoy) => `${visita.numeroDelDia} ${visita.fecha === hoy ? 'de hoy' : `del ${diaYMes(visita.fecha)}`}`;
@@ -67,19 +71,19 @@ export function VisitasDeHoy({ tienda, timezone, hoy, limite, visitas, deAyer, a
 
       {ultima?.estado !== 'LLEGADA' && !guardando && !capturando && (confirmando ? (
         <div role="group" aria-labelledby="confirmar-otra-visita" className="mt-4 rounded-xl border border-slate-300 bg-white p-4 text-slate-900">
-          <p id="confirmar-otra-visita" className="font-bold">¿Volviste a {tienda}?</p>
+          <p id="confirmar-otra-visita" ref={pregunta} tabIndex={-1} className="font-bold">¿Volviste a {tienda}?</p>
           <p className="mt-2 text-sm">Se registrará la visita {siguiente} de hoy con una llegada nueva y tendrás que contar otra vez. Su pedido se suma al de la visita anterior.</p>
           {pendienteAyer
             ? <p className="mt-2 text-sm font-semibold text-amber-900">La visita {cual(pendienteAyer)} sigue sin terminar. Si es la misma visita, cancela y termínala.</p>
             : <p className="mt-2 text-sm">Si solo quieres cambiar cantidades, cancela y corrige la visita que ya tienes.</p>}
           {ultima?.estado === 'LEVANTADA' && <p className="mt-2 text-sm font-semibold text-amber-900">La visita {ultima.numeroDelDia} no tiene entrega registrada. Si dejaste producto, regístrala antes.</p>}
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button type="button" onClick={() => setConfirmando(false)} className="min-h-12 rounded-full border border-slate-400 bg-white px-6 font-bold">Cancelar</button>
             <button type="button" onClick={() => { setConfirmando(false); onRegistrarOtra(siguiente); }} className="min-h-12 rounded-full bg-fuchsia-700 px-6 font-bold text-white">Sí, registrar la visita {siguiente} de hoy</button>
           </div>
         </div>
       ) : (
-        <button type="button" onClick={() => setConfirmando(true)} className="mt-3 min-h-11 font-semibold text-fuchsia-800 underline underline-offset-4">{ultima ? 'Registrar otra visita' : 'Registrar una visita nueva de hoy'}</button>
+        <button ref={otraVisita} type="button" onClick={() => setConfirmando(true)} className="mt-3 min-h-11 font-semibold text-fuchsia-800 underline underline-offset-4">{ultima ? 'Registrar otra visita' : 'Registrar una visita nueva de hoy'}</button>
       ))}
     </section>
   );

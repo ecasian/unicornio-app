@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { Cliente } from '../../shared/api/clientes';
 import { anotarDiagnostico, mensajeDeError, resultadoIncierto } from '../../shared/api/errores';
 import { existenciasApi, type ExistenciaItem, type RegistroExistencias } from '../../shared/api/existencias';
@@ -7,8 +7,10 @@ import type { Repartidor } from '../../shared/api/repartidores';
 import { consultarSolicitud } from '../../shared/api/solicitudes';
 import { stockObjetivoApi, type StockObjetivo } from '../../shared/api/stock-objetivo';
 import { visitasApi, type VisitaHoy, type VisitasHoy } from '../../shared/api/visitas';
+import { useRecuperarFoco } from '../../shared/foco';
 import { useCambiosSinGuardar } from '../../shared/useCambiosSinGuardar';
-import { AvisoEnvio } from './AvisoEnvio';
+import { avanzar, entregaVigenteQuery } from './avance';
+import { AvisoEnvio, botonAviso } from './AvisoEnvio';
 import { AvisoConflicto, AvisoCorreccion } from './Comparacion';
 import { ConfirmarDescarte } from './ConfirmarDescarte';
 import { EntregaForm } from './EntregaForm';
@@ -85,6 +87,8 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
   const [resultado, setResultado] = useState<{ registroId: number; tipo: Captura['tipo']; recuperado: boolean; corregidoDespues: boolean; teniaPedido: boolean } | null>(null);
   const surtidoHeading = useRef<HTMLHeadingElement>(null);
   const llegadaHeading = useRef<HTMLHeadingElement>(null);
+  const correccionHeading = useRef<HTMLHeadingElement>(null);
+  const botonLlegada = useRef<HTMLButtonElement>(null);
   const llegadaPendiente = useRef(false);
 
   const { queryKey: hoyKey, consulta: hoy, datos, enPlazo } = useVisitasDeTienda(cliente.id, repartidor.id);
@@ -93,9 +97,12 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
   const pendientesDeAyer = enPlazo ? deAyer.filter((item) => item.estado !== 'ENTREGADA') : [];
   const sinTerminar = datos && !enPlazo ? deAyer.filter((item) => item.estado !== 'ENTREGADA') : [];
   const elegida = [...deHoy, ...deAyer].find((item) => item.id === visitaElegidaId && (item.fecha === datos?.fecha || enPlazo || item.estado === 'ENTREGADA'));
-  const visita: VisitaHoy | null = captura
+  const consultada: VisitaHoy | null = captura
     ? [...deHoy, ...deAyer].find((item) => item.id === captura.visita.id) ?? captura.visita
     : elegida ?? deHoy.at(-1) ?? pendientesDeAyer.at(-1) ?? null;
+  // Una entrega puede conocerse antes por su propia consulta (`EntregaForm`): el encabezado y la captura siempre dicen lo mismo.
+  const entregaId = useQuery({ ...entregaVigenteQuery(cliente.id, consultada?.id ?? 0), enabled: false }).data?.entrega?.id ?? null;
+  const visita = consultada && avanzar(consultada, { entregaVigenteId: entregaId });
 
   const registroId = visita?.registroVigenteId ?? null;
   const registroKey = (id: number | null) => ['registro-existencias', id];
@@ -107,23 +114,25 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
     queryKey: ['surtido-operativo', cliente.id], queryFn: () => stockObjetivoApi.getOperativo(cliente.id), refetchOnMount: 'always',
   });
 
-  /** Refleja lo que el servidor acaba de confirmar; cancela una consulta en curso que traería el estado anterior. */
-  async function actualizarVisitas(cambio: (visitas: VisitaHoy[], fecha: string) => VisitaHoy[]) {
-    await queryClient.cancelQueries({ queryKey: hoyKey });
+  /** Anota lo que el servidor acaba de confirmar. Una respuesta anterior que llegue después no lo borra (`fusionarVisitas`). */
+  function actualizarVisitas(cambio: (visitas: VisitaHoy[], fecha: string) => VisitaHoy[]) {
     queryClient.setQueryData<VisitasHoy>(hoyKey, (previo) => previo && {
       ...previo, visitas: cambio(previo.visitas, previo.fecha),
       diaAnterior: { ...previo.diaAnterior, visitas: cambio(previo.diaAnterior.visitas, previo.diaAnterior.fecha) },
     });
   }
-  const cambiarVisita = (id: number | null, cambio: Partial<VisitaHoy>) =>
-    actualizarVisitas((lista) => lista.map((item) => (item.id === id ? { ...item, ...cambio } : item)));
+  const anotarAvance = (id: number | null, sabido: Parameters<typeof avanzar>[1]) =>
+    actualizarVisitas((lista) => lista.map((item) => (item.id === id ? avanzar(item, sabido) : item)));
+  // Queda anotada en las visitas del día, también para cuando se abra otra.
+  const anotarEntrega = useEffectEvent(() => { if (visita && consultada?.entregaVigenteId !== visita.entregaVigenteId) anotarAvance(visita.id, { entregaVigenteId: entregaId }); });
+  useEffect(() => { if (entregaId !== null) anotarEntrega(); }, [entregaId]);
 
   const llegada = useMutation({
     // Sin señal falla de inmediato en lugar de quedar en espera: repetirla no duplica la visita.
     networkMode: 'always',
     mutationFn: ({ fecha, numero }: { fecha: string; numero: number }) => visitasApi.registrarLlegada(cliente.id, repartidor.id, fecha, numero),
-    onSuccess: async (nueva) => {
-      await actualizarVisitas((lista, fecha) => (fecha !== nueva.fecha ? lista
+    onSuccess: (nueva) => {
+      actualizarVisitas((lista, fecha) => (fecha !== nueva.fecha ? lista
         : [...lista.filter((item) => item.id !== nueva.id), nueva].sort((a, b) => a.numeroDelDia - b.numeroDelDia)));
       setVisitaElegidaId(nueva.id);
     },
@@ -133,10 +142,9 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
   });
 
   /** El conteo que el servidor acaba de informar como vigente. */
-  async function mostrarVigente(nuevo: RegistroExistencias) {
+  function mostrarVigente(nuevo: RegistroExistencias) {
     queryClient.setQueryData(registroKey(nuevo.id), nuevo);
-    await actualizarVisitas((lista) => lista.map((item) => (item.id !== nuevo.visitaClienteId ? item
-      : { ...item, registroVigenteId: nuevo.id, estado: item.estado === 'ENTREGADA' ? item.estado : 'LEVANTADA' })));
+    anotarAvance(nuevo.visitaClienteId, { registroVigenteId: nuevo.id });
   }
 
   const envio = useEnvioVerificado<{ captura: CapturaExistencias; items: ExistenciaItem[] }, RegistroExistencias>({
@@ -152,12 +160,13 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
       const teniaPedido = captura?.tipo === 'correccion' && Boolean(captura.registro.pedidoProduccion);
       // Se guardó, pero después alguien lo corrigió: el que vale lo dice el servidor.
       const sustituido = nuevo.vigente === false && (await hoy.refetch()).isSuccess;
-      if (!sustituido) await mostrarVigente(nuevo);
+      if (!sustituido) mostrarVigente(nuevo);
       setResultado({ registroId: nuevo.id, tipo: captura?.tipo ?? 'levantamiento', recuperado, corregidoDespues: nuevo.vigente === false, teniaPedido });
       setCaptura(null);
       if (captura?.tipo === 'correccion') void stock.refetch();
     },
-    alConflicto: mostrarVigente,
+    // El otro equipo pudo registrar también la entrega: se consulta una vez cómo va la visita.
+    alConflicto: (vigente) => { mostrarVigente(vigente); void hoy.refetch(); },
     alRechazar: () => { void hoy.refetch(); },
   });
 
@@ -183,6 +192,10 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
     if (paso === 4) llegadaHeading.current?.focus();
     else surtidoHeading.current?.focus();
   }, [paso]);
+  // Si el control que se usó ya no está, el foco sigue en lo que apareció en su lugar y no al inicio de la página.
+  useRecuperarFoco(() => llegadaHeading.current, String(visita?.id));
+  useRecuperarFoco(() => correccionHeading.current ?? surtidoHeading.current, existencias ? `${existencias.tipo}-${baseDe(existencias)}` : String(abierta !== null));
+  useRecuperarFoco(() => botonLlegada.current, String(llegada.isPending || comprobandoLlegada));
 
   const { proteger, marcar } = cambios;
   const cerrarCaptura = () => { setCaptura(null); envio.limpiar(); };
@@ -206,14 +219,14 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
     // Si el conteo cambió mientras se capturaba, se carga antes de mostrarlo para no perder el aviso. Sin señal se verá después.
     const conteo = conteoId !== null && conteoId !== registroId
       ? await queryClient.fetchQuery({ queryKey: registroKey(conteoId), queryFn: () => existenciasApi.get(cliente.id, conteoId) }).catch(() => null) : null;
-    await cambiarVisita(visitaId, { entregaVigenteId: entregaId, estado: 'ENTREGADA', ...(conteo && { registroVigenteId: conteo.id }) });
+    anotarAvance(visitaId, { entregaVigenteId: entregaId, registroVigenteId: conteo?.id });
   }
   const enlace = 'min-h-11 underline underline-offset-4 disabled:opacity-50';
 
   return (
     <>
       <FlowHeader step={paso} />
-      {cambios.confirmando && <ConfirmarDescarte onSeguir={cambios.seguir} onDescartar={cambios.descartar}
+      {cambios.confirmando && <ConfirmarDescarte onSeguir={cambios.seguir} onDescartar={cambios.descartar} tocado={cambios.tocado} respaldo={surtidoHeading}
         titulo={cambios.porVerificar ? '¿Salir sin saber si se guardó?' : '¿Salir sin guardar?'}
         detalle={cambios.porVerificar ? `Todavía no confirmamos si lo que enviaste de ${cliente.nombre} se guardó. Si sales, dejarás de ver tus cantidades; lo que ya se haya guardado no se cancela.`
           : `Las cantidades que escribiste en ${cliente.nombre} todavía no se confirman en el sistema. Si sales, se pierden de esta pantalla.`} />}
@@ -234,6 +247,13 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
             recienRegistrada={llegada.data?.id === visita.id && !llegada.data.retomada} guardando={enCurso} capturando={abierta !== null}
             headingRef={llegadaHeading} onRetomar={(id) => proteger(() => retomar(id))} onRegistrarOtra={registrarLlegada} />
         )}
+        {visita && datos && (hoy.isError || hoy.fetchStatus === 'paused') && (
+          <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+            <p>No pudimos comprobar si esta visita cambió. Lo que ves es lo último que confirmó el sistema{abierta && '; tus cantidades siguen aquí'}.</p>
+            {hoy.fetchStatus !== 'paused' && <button type="button" disabled={hoy.isFetching} className="mt-1 min-h-11 font-semibold underline underline-offset-4 disabled:opacity-50"
+              onClick={() => { void hoy.refetch().then(({ isSuccess }) => { if (isSuccess) llegadaHeading.current?.focus(); }); }}>Comprobar ahora</button>}
+          </div>
+        )}
         {!visita && sinTerminar.length > 0 && <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
           Tu visita del {diaYMes(sinTerminar[0].fecha)} a esta tienda quedó sin {sinTerminar.some((item) => item.estado === 'LLEGADA') ? 'levantamiento' : 'entrega registrada'}. El plazo para terminarla venció a las {limite} y ya no se puede completar. Lo guardado se conserva; si dejaste producto y no lo registraste, avisa a un administrador.</p>}
         {llegadaConfirmada && visita?.estado === 'LLEGADA' && !abierta && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 text-green-950">Confirmado: tu llegada sí quedó registrada. Continúa con la visita.</p>}
@@ -248,7 +268,7 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
           <>
             <button type="button" disabled={envio.enCurso} onClick={() => proteger(cerrarCaptura)} className="min-h-11 font-semibold text-fuchsia-800 underline underline-offset-4 disabled:opacity-50">{existencias.tipo === 'correccion' ? '← Volver al registro' : '← Volver al surtido'}</button>
             {existencias.tipo === 'correccion' && <>
-              <h3 className="text-lg font-bold">Corregir existencias del registro #{existencias.registro.id}</h3>
+              <h3 ref={correccionHeading} tabIndex={-1} className="text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">Corregir existencias del registro #{existencias.registro.id}</h3>
               <p className="text-sm text-slate-600">Se conservará el registro original y se recalculará el pedido con las cantidades corregidas.</p>
               {!existencias.propuestas && <p className="text-sm text-slate-600">Conteo que vas a corregir: guardado el {fechaYHora(existencias.registro.createdAt, datos.timezone)}</p>}
             </>}
@@ -279,13 +299,16 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
           </>
         ) : registroVisible ? (
           <>
-            {resultado?.corregidoDespues && <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">Tu conteo sí se guardó, pero después se corrigió. {registroVisible.vigente === false ? 'Abajo ves el tuyo: no pudimos consultar el que vale ahora. Recarga la página para verlo.' : 'Abajo está el que vale ahora.'}</p>}
+            {resultado?.corregidoDespues && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+              <p>Tu conteo sí se guardó, pero después se corrigió. {registroVisible.vigente === false ? 'Abajo ves el tuyo: no pudimos consultar el que vale ahora.' : 'Abajo está el que vale ahora.'}</p>
+              {registroVisible.vigente === false && <button type="button" disabled={hoy.isFetching} onClick={() => { void hoy.refetch(); }} className={`${botonAviso} mt-3 border border-amber-900 bg-white disabled:opacity-50`}>Consultar el que vale ahora</button>}
+            </div>}
             {nota?.recuperado && !nota.corregidoDespues && <p role="status" className="rounded-xl border border-green-300 bg-green-50 p-4 text-green-950">Confirmado: el sistema tiene guardadas exactamente las cantidades que capturaste.</p>}
             <RegistroGuardado registro={registroVisible} timezone={datos.timezone} fechaVisita={visita?.fecha ?? datos.fecha} teniaPedido={nota?.teniaPedido ?? false}
               titulo={nota?.tipo === 'correccion' ? 'Corrección guardada correctamente' : nota ? 'Registro de existencias guardado correctamente' : 'Levantamiento guardado'}
               corregible={registroVisible.vigente !== false && !abierta} onElegirOtra={onCambiarCliente}
               onCorregir={() => { if (visita) abrirCaptura({ tipo: 'correccion', visita, registro: registroVisible }); void stock.refetch(); }} />
-            {(registroVisible.vigente !== false || abierta?.tipo === 'entrega') && visita && <EntregaForm key={`entrega-${visita.id}`} registro={registroVisible} timezone={datos.timezone} puedeCorregir={visita.fecha === datos.fecha}
+            {(registroVisible.vigente !== false || abierta?.tipo === 'entrega') && visita && <EntregaForm key={`entrega-${visita.id}`} registro={registroVisible} timezone={datos.timezone} puedeCorregir={visita.fecha === datos.fecha} vigenteId={visita.entregaVigenteId}
               vencida={fueraDePlazo ? textoVencida('la entrega') : null} proteger={proteger} onDirtyChange={marcar}
               onAbierta={(si) => { if (si) abrirCaptura({ tipo: 'entrega', visita, registro: registroVisible }); else setCaptura(null); }}
               onRechazada={() => { void hoy.refetch(); }}
@@ -300,7 +323,7 @@ export function VisitaTienda({ repartidor, cliente, onCambiarCliente, onCambiarR
             <>
               <SurtidoResumen stock={stock.data} />
               {!visita && (
-                <button type="button" disabled={llegada.isPending || comprobandoLlegada} onClick={() => registrarLlegada(1)}
+                <button ref={botonLlegada} type="button" disabled={llegada.isPending || comprobandoLlegada} onClick={() => registrarLlegada(1)}
                   className="min-h-12 w-full rounded-full bg-fuchsia-700 px-6 font-bold text-white disabled:opacity-50">
                   {llegada.isPending ? 'Registrando llegada…' : comprobandoLlegada ? 'Comprobando tu llegada…' : 'Llegué a la tienda'}
                 </button>

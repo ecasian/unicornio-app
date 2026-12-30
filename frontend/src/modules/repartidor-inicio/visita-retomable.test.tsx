@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -735,21 +735,37 @@ describe('V6: dos equipos en la misma visita', () => {
     expect(texto()).toContain('Entrega corregida: 7 envases');
   });
 
-  it('T02: con la consulta de A sin terminar tampoco se sustituye nada', async () => {
-    await capturarEntrega('7');
-    nuevaEntrega(visitas[0]!, 8);
-    const original = fetch; let soltar = () => {};
+  /** Detiene las consultas (GET) que coinciden hasta soltarlas; así el orden de las respuestas no depende del equipo. */
+  function detener(ruta: RegExp) {
+    const original = fetch; const enEspera: (() => void)[] = []; let detenidas = true;
     vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
-      if (String(args[0]).endsWith('/entrega') && !args[1]?.method) await new Promise<void>((r) => { soltar = r; });
+      if (detenidas && !args[1]?.method && ruta.test(String(args[0]))) await new Promise<void>((r) => { enEspera.push(r); });
       return original(...args);
     });
-    await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
+    return async () => { detenidas = false; for (const soltar of enEspera) soltar(); await flush(); };
+  }
+
+  it('T02: con las consultas de A sin terminar tampoco se sustituye nada', async () => {
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8);
+    const soltar = detener(/\/visitas\/hoy|\/entrega$/); await volverALaPantalla();
     await guardarEntrega();
-    expect(versiones()).toEqual([[8, 0]]);
-    expect(comparado()[0]).toBe(V6);
-    soltar(); await flush();
+    const revisar = () => { expect(versiones()).toEqual([[8, 0]]); expect(comparado()[0]).toBe(V6); expect(campo('entrega-7-1-entregado')?.value).toBe('7'); };
+    revisar();
+    await soltar();
+    revisar();
+  });
+
+  it('T02: si ya se sabe que hay otra entrega y todavía no carga, espera a compararla y no deja guardar', async () => {
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8);
+    const soltar = detener(/\/entrega$/); await volverALaPantalla();
+    expect(texto()).toContain('Esta visita tiene una entrega guardada más recienteCargándola…');
+    expect(buscar('Guardar entrega')).toBeUndefined();
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    await soltar();
     expect(comparado()[0]).toBe(V6);
     expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    expect(versiones()).toEqual([[8, 0]]);
+    expect(envios).toHaveLength(0);
   });
 
   it('dejar lo del sistema conserva la vigente y pide confirmar antes de perder lo escrito', async () => {
@@ -823,8 +839,15 @@ describe('V6: dos equipos en la misma visita', () => {
       try { return await original(...args); } catch (error) { nuevaEntrega(visitas[0]!, 3); corregida = true; throw error; }
     });
     await guardarEntrega();
-    expect(texto()).toContain('Abajo ves la tuya: no pudimos consultar la que vale ahora');
-    expect(texto()).not.toContain('Abajo está la que vale ahora');
+    expect(texto()).toContain('Tu entrega sí se guardó, pero después se corrigió');
+    expect(texto()).toContain('No pudimos cargarla');
+    expect(texto()).toContain('Versión anterior: ya no es la que vale8 envases entregados');
+    expect(texto()).not.toMatch(/Abajo está la que vale ahora|Entrega guardada: 8/);
+    expect(buscar('Corregir entrega')).toBeUndefined();
+    corregida = false;
+    await tocar('Consultar la que vale ahora');
+    expect(texto()).toContain('Entrega corregida: 3 envases');
+    expect(texto()).not.toContain('Versión anterior');
   });
 
   it('T12: lo mismo con el conteo', async () => {
@@ -906,5 +929,237 @@ describe('V6: dos equipos en la misma visita', () => {
     expect(comparado()).toEqual(['Había Diferente: escribiste 5 menos | 4 | 9']);
     await tocar('Revisar registro'); await tocar('Guardar corrección');
     expect(visitas[0]!.registros.map((r) => r.cantidad)).toEqual([2, 9, 4]);
+  });
+});
+
+describe('UX-01: el encabezado y la captura dicen lo mismo', () => {
+  beforeEach(async () => { nuevoRegistro(nuevaVisita(3), 2); await irA('Punto Fresco'); });
+  const encabezado = () => container.querySelector('[aria-labelledby="visita-actual"]')?.textContent ?? '';
+  const ENTREGADA = /Entrega registrada/; const PENDIENTE = /Falta la entrega/;
+  /** Intercepta las consultas (GET) que coinciden; `accion` decide qué pasa con cada una. */
+  function interceptar(ruta: RegExp, accion: (pedir: () => Promise<Response>) => Promise<Response>) {
+    const original = fetch;
+    vi.stubGlobal('fetch', (...args: Parameters<typeof fetch>) => (!args[1]?.method && ruta.test(String(args[0])) ? accion(() => original(...args)) : original(...args)));
+  }
+  const sinSenal = () => Promise.reject(new TypeError('Failed to fetch'));
+
+  it('si otro equipo ya registró la entrega, intentar guardar actualiza el encabezado sin recargar ni cambiar nada', async () => {
+    expect(encabezado()).toMatch(PENDIENTE);
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8); await guardarEntrega();
+    expect(encabezado()).toMatch(ENTREGADA);
+    expect(texto()).not.toMatch(PENDIENTE);
+    expect(comparado()[0]).toBe('Entregado Diferente: escribiste 1 menos | 7 | 8');
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    expect([envios.length, visitas[0]!.entregas.length]).toEqual([1, 1]);
+    await tocar('Dejar lo del sistema'); await tocar('Salir y descartar');
+    expect(encabezado()).toMatch(ENTREGADA);
+    expect(texto()).toContain('Entrega guardada: 8 envases');
+  });
+
+  it('al volver a la pantalla, lo escrito se conserva y el encabezado y la comparación ya muestran la del otro equipo', async () => {
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8); await volverALaPantalla();
+    expect(encabezado()).toMatch(ENTREGADA);
+    expect(comparado()[0]).toBe('Entregado Diferente: escribiste 1 menos | 7 | 8');
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    expect(envios).toHaveLength(0);
+  });
+
+  it('si solo responde la consulta de la entrega, el encabezado también cambia y avisa que no pudo comprobar la visita', async () => {
+    nuevaEntrega(visitas[0]!, 8); fallarHoy = true; await volverALaPantalla();
+    expect(texto()).toContain('Entrega guardada: 8 envases');
+    expect(encabezado()).toMatch(ENTREGADA);
+  });
+
+  it('si las visitas no responden, distingue lo último confirmado y se puede comprobar otra vez', async () => {
+    fallarHoy = true; await volverALaPantalla();
+    expect(texto()).toContain('Lo que ves es lo último que confirmó el sistema');
+    fallarHoy = false; nuevaEntrega(visitas[0]!, 8);
+    await tocar('Comprobar ahora');
+    expect(texto()).not.toContain('lo último que confirmó');
+    expect(encabezado()).toMatch(ENTREGADA);
+    expect(document.activeElement?.id).toBe('visita-actual');
+  });
+
+  it('si se sabe de una entrega más reciente que no carga, no ofrece registrar otra ni presenta la anterior como vigente', async () => {
+    nuevaEntrega(visitas[0]!, 5); await recargar();
+    expect(texto()).toContain('Entrega guardada: 5 envases');
+    let falla = true;
+    interceptar(/\/entrega$/, (pedir) => (falla ? sinSenal() : pedir()));
+    nuevaEntrega(visitas[0]!, 8); await volverALaPantalla();
+    expect(alerta()).toContain('Esta visita tiene una entrega guardada más reciente');
+    expect(texto()).toContain('Versión anterior: ya no es la que vale5 envases entregados');
+    expect(texto()).not.toContain('Entrega guardada: 5');
+    expect(buscar('Registrar entrega y merma') ?? buscar('Corregir entrega')).toBeUndefined();
+    falla = false; await tocar('Consultar la que vale ahora');
+    expect(texto()).toContain('Entrega corregida: 8 envases');
+    expect(texto()).not.toContain('Versión anterior');
+  });
+
+  it('con una captura abierta y la vigente sin cargar, conserva lo escrito y no deja guardar encima', async () => {
+    await capturarEntrega('7');
+    let falla = true;
+    interceptar(/\/entrega$/, (pedir) => (falla ? sinSenal() : pedir()));
+    nuevaEntrega(visitas[0]!, 8); await volverALaPantalla();
+    expect(encabezado()).toMatch(ENTREGADA);
+    expect(alerta()).toContain('No pudimos cargarla. Tus cantidades siguen aquí.');
+    expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    expect(buscar('Guardar entrega')).toBeUndefined();
+    falla = false; await tocar('Consultar la que vale ahora');
+    expect(comparado()[0]).toBe('Entregado Diferente: escribiste 1 menos | 7 | 8');
+    expect(envios).toHaveLength(0);
+  });
+
+  it('una respuesta anterior que llega tarde no regresa el encabezado ni la entrega', async () => {
+    await capturarEntrega('7');
+    const soltar: (() => void)[] = [];
+    // El servidor respondió antes de la entrega del otro equipo, pero la respuesta viene en camino.
+    interceptar(/\/visitas\/hoy|\/entrega$/, async (pedir) => { const vieja = await pedir(); await new Promise<void>((r) => { soltar.push(r); }); return vieja; });
+    await volverALaPantalla();
+    expect(soltar).toHaveLength(2);
+    nuevaEntrega(visitas[0]!, 8); await guardarEntrega();
+    const revisar = () => { expect(encabezado()).toMatch(ENTREGADA); expect(comparado()[0]).toBe('Entregado Diferente: escribiste 1 menos | 7 | 8'); };
+    revisar();
+    for (const r of soltar) r();
+    await flush();
+    revisar();
+  });
+
+  it('si otro equipo hizo el conteo y la entrega, el conflicto del conteo ya no dice que falta la entrega', async () => {
+    await tocar('← Cambiar tienda'); await irA('Punto Sur'); await tocar('Llegué a la tienda');
+    await tocar('Continuar al levantamiento'); await escribir('existencia-7-1', '3'); await tocar('Revisar registro');
+    nuevoRegistro(visitas[1]!, 5); nuevaEntrega(visitas[1]!, 6);
+    await tocar('Confirmar y guardar registro');
+    expect(comparado()).toEqual(['Había Diferente: escribiste 2 menos | 3 | 5']);
+    expect(encabezado()).toMatch(ENTREGADA);
+    expect(texto()).not.toMatch(PENDIENTE);
+    expect(campo('existencia-7-1')?.value).toBe('3');
+  });
+
+  it('una entrega recuperada por su clave también actualiza el encabezado', async () => {
+    perderRespuesta = /\/entrega$/; fallarHoy = true;
+    await entregar('8');
+    expect(texto()).toContain('Confirmado: el sistema tiene guardadas exactamente las cantidades');
+    expect(encabezado()).toMatch(ENTREGADA);
+    expect(envios).toHaveLength(1);
+  });
+
+  it('al pasar a otra visita, la anterior conserva lo que ya se supo de ella', async () => {
+    nuevoRegistro(nuevaVisita(3), 4); await recargar();
+    await tocar('Retomar visita 1 de hoy');
+    nuevaEntrega(visitas[0]!, 8); fallarHoy = true; await volverALaPantalla();
+    expect(encabezado()).toMatch(ENTREGADA);
+    await tocar('Retomar visita 2 de hoy');
+    expect(container.querySelector('[aria-label="Otras visitas a esta tienda"]')?.textContent).toMatch(ENTREGADA);
+  });
+
+  it('no consulta por su cuenta mientras nadie toca nada', async () => {
+    let consultas = 0;
+    interceptar(/./, (pedir) => { consultas += 1; return pedir(); });
+    await esperar(400);
+    expect(consultas).toBe(0);
+    await capturarEntrega('7'); nuevaEntrega(visitas[0]!, 8); await guardarEntrega();
+    const trasConflicto = consultas;
+    await esperar(400);
+    expect(consultas).toBe(trasConflicto);
+    expect(envios).toHaveLength(1);
+  });
+});
+
+describe('UX-03: el foco vuelve a donde estaba', () => {
+  beforeEach(async () => { nuevoRegistro(nuevaVisita(3), 2); await irA('Punto Fresco'); await capturarEntrega('7'); });
+  const enfocado = () => (document.activeElement ? document.activeElement.id || nombreDe(document.activeElement) : '');
+  /** Como un teclado o un toque en Chrome: el control recibe el foco y luego se activa. */
+  async function usar(nombre: string) { await act(async () => { buscar(nombre)?.focus(); }); await tocar(nombre); }
+  const escape = async () => { await act(async () => { dialogo()?.dispatchEvent(new Event('cancel', { cancelable: true })); }); await flush(); };
+
+  it.each(['Cancelar', '← Cambiar tienda', 'Cerrar sesión'])('«%s»: al seguir capturando o con Escape regresa al mismo botón con los valores', async (nombre) => {
+    for (const seguir of [() => tocar('Seguir capturando'), escape]) {
+      await usar(nombre);
+      expect(enfocado()).toBe('Seguir capturando');
+      await seguir();
+      expect(dialogo()).toBeNull();
+      expect(enfocado()).toBe(nombre);
+      expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+    }
+  });
+
+  it('con Atrás regresa al campo que se estaba llenando', async () => {
+    await act(async () => { campo('entrega-7-1-merma')?.focus(); });
+    await act(async () => { await router.navigate(-1); }); await flush();
+    await escape();
+    expect(enfocado()).toBe('entrega-7-1-merma');
+    expect(ubicacion()).toContain('tienda=3');
+  });
+
+  it('si el navegador no enfoca los botones al tocarlos, usa lo último que se tocó', async () => {
+    await act(async () => { (document.activeElement as HTMLElement | null)?.blur(); });
+    await tocar('Cancelar'); await tocar('Seguir capturando');
+    expect(enfocado()).toBe('Cancelar');
+  });
+
+  it('si lo que abrió el diálogo ya no se puede usar, enfoca el título de la pantalla', async () => {
+    await usar('Cancelar');
+    await act(async () => { const b = buscar('Cancelar'); if (b) b.disabled = true; });
+    await escape();
+    expect(enfocado()).toBe('resumen-surtido');
+  });
+
+  it('conserva el punto de la página', async () => {
+    const mover = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 640 });
+    try { await usar('Cancelar'); await escape(); expect(mover).toHaveBeenLastCalledWith(0, 640); } finally { Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 }); }
+  });
+
+  it('al descartar, el foco queda en el destino', async () => {
+    await usar('Cancelar'); await usar('Salir y descartar');
+    expect(enfocado()).toBe('entrega-titulo');
+    await capturarEntrega('7'); await usar('← Cambiar tienda'); await usar('Salir y descartar');
+    expect(enfocado()).toBe('seleccionar-cliente');
+    await irA('Punto Fresco'); await capturarEntrega('7'); await usar('Cerrar sesión');
+    const original = fetch;
+    vi.stubGlobal('fetch', (...args: Parameters<typeof fetch>) => (String(args[0]).endsWith('/auth/session') ? Promise.resolve(json({ message: 'Sin sesión' }, 401)) : original(...args)));
+    await usar('Salir y descartar');
+    expect(ubicacion()).toBe('/login');
+    expect(enfocado()).toBe('Iniciar sesión');
+  });
+
+  it('si cerrar sesión se queda en espera por falta de señal, la captura y el foco siguen aquí', async () => {
+    onlineManager.setOnline(false);
+    try {
+      await usar('Cerrar sesión'); await usar('Salir y descartar'); await esperar(40);
+      expect(campo('entrega-7-1-entregado')?.value).toBe('7');
+      expect(enfocado()).toBe('resumen-surtido');
+    } finally { onlineManager.setOnline(true); }
+  });
+
+  it('guardar, corregir y registrar otra visita tampoco pierden el foco', async () => {
+    await usar('Guardar entrega');
+    expect(enfocado()).toBe('entrega-titulo');
+    await usar('Registrar otra visita');
+    expect(enfocado()).toBe('confirmar-otra-visita');
+    await usar('Cancelar');
+    expect(enfocado()).toBe('Registrar otra visita');
+    await usar('Corregir existencias');
+    expect(enfocado()).toContain('Corregir existencias del registro');
+    await usar('Revisar registro');
+    expect(enfocado()).toBe('Guardar corrección');
+    await usar('Volver a editar');
+    expect(enfocado()).toBe('Revisar registro');
+    await usar('← Volver al registro');
+    expect(enfocado()).toBe('resumen-surtido');
+  });
+
+  it('un rechazo o un envío por verificar llevan el foco al aviso', async () => {
+    perderPeticion = /\/entrega$/; await usar('Guardar entrega');
+    expect(enfocado()).toContain('Por verificar: no sabemos si tu entrega quedó guardada');
+    await usar('Revisar ahora');
+    expect(enfocado()).toContain('Por verificar');
+  });
+
+  it('no le quita el foco a quien está escribiendo cuando cambia el servidor', async () => {
+    await act(async () => { campo('entrega-7-1-entregado')?.focus(); });
+    nuevaEntrega(visitas[0]!, 8); await volverALaPantalla();
+    expect(comparado()).toHaveLength(2);
+    expect(enfocado()).toBe('entrega-7-1-entregado');
   });
 });

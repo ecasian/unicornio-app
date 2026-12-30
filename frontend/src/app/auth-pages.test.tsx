@@ -243,3 +243,43 @@ describe('inicio de sesión', () => {
     expect(api.login).not.toHaveBeenCalled();
   });
 });
+
+describe('UX-02: lo enfocado se ve completo entre la cabecera y la barra inferior', () => {
+  const raiz = document.documentElement;
+  const variable = (nombre: string) => raiz.style.getPropertyValue(nombre);
+  /** Mide como el navegador: cada barra con su alto real y la pantalla con el suyo. */
+  function medidas(alto: { pantalla: number; cabecera: number; barra: number }) {
+    vi.spyOn(raiz, 'clientHeight', 'get').mockImplementation(() => alto.pantalla);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'HEADER' ? alto.cabecera : this.getAttribute('aria-label') === 'Secciones en el celular' ? alto.barra : 0;
+    });
+    return alto;
+  }
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('publica el alto real de las dos barras y lo actualiza si cambia el texto o la orientación', async () => {
+    const alto = medidas({ pantalla: 812, cabecera: 98, barra: 57 });
+    await renderRoute('/inventario-sucursales/vivo');
+    expect([variable('--alto-cabecera'), variable('--alto-barra')]).toEqual(['98px', '57px']);
+    expect(container.querySelector('header')?.className).toContain('sticky');
+    Object.assign(alto, { pantalla: 915, cabecera: 130, barra: 91 });
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    expect([variable('--alto-cabecera'), variable('--alto-barra')]).toEqual(['130px', '91px']);
+  });
+
+  it('con poco alto, la cabecera deja de quedarse fija para no tapar lo que se captura', async () => {
+    const alto = medidas({ pantalla: 320, cabecera: 98, barra: 57 });
+    await renderRoute('/inventario-sucursales/vivo');
+    expect(container.querySelector('header')?.className).not.toContain('sticky');
+    expect([variable('--alto-cabecera'), variable('--alto-barra')]).toEqual(['0px', '57px']);
+    alto.pantalla = 812;
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    expect(container.querySelector('header')?.className).toContain('sticky');
+  });
+
+  it('la hoja de estilos reserva ese espacio al enfocar y la página usa toda la pantalla', async () => {
+    const { readFileSync } = await vi.importActual<{ readFileSync: (ruta: string, codigo: string) => string }>('node:fs');
+    expect(readFileSync('src/styles.css', 'utf8')).toMatch(/scroll-padding-block: calc\(var\(--alto-cabecera, 0px\) \+ [\d.]+rem\) calc\(var\(--alto-barra, 0px\) \+ [\d.]+rem\)/);
+    expect(readFileSync('index.html', 'utf8')).toContain('viewport-fit=cover');
+  });
+});

@@ -5,6 +5,7 @@ import type { AuthUser } from '../../shared/api/auth';
 import { clientesApi, type Cliente } from '../../shared/api/clientes';
 import { mensajeDeError } from '../../shared/api/errores';
 import { repartidoresApi, type Repartidor } from '../../shared/api/repartidores';
+import { useRecuperarFoco } from '../../shared/foco';
 import { FlowHeader, Notice } from './componentes';
 import { VisitaTienda } from './VisitaTienda';
 
@@ -20,6 +21,7 @@ export function RepartidorInicioPage() {
   const repartidorId = isScopedCourier ? user.repartidorId : idEnUrl('repartidor');
   const clienteId = idEnUrl('tienda');
   const clienteHeading = useRef<HTMLHeadingElement>(null);
+  const repartidorHeading = useRef<HTMLHeadingElement>(null);
   const repartidores = useQuery({
     queryKey: ['repartidores', 'activos', isScopedCourier ? user.id : 'all'], queryFn: repartidoresApi.listActive,
     enabled: !isScopedCourier || Boolean(user.repartidorId), refetchOnMount: 'always',
@@ -38,10 +40,11 @@ export function RepartidorInicioPage() {
   const eligiendoCliente = Boolean(repartidor) && !visita;
 
   useEffect(() => { if (eligiendoCliente) clienteHeading.current?.focus(); }, [eligiendoCliente]);
+  useRecuperarFoco(() => repartidorHeading.current, String(Boolean(repartidor)));
 
   if (visita) {
     return (
-      <section className="space-y-5 text-slate-900">
+      <section className="space-y-5 wrap-break-word text-slate-900">
         <VisitaTienda key={`${visita.repartidor.id}:${visita.cliente.id}`} {...visita}
           onCambiarCliente={() => setParams(repartidorEnUrl)} onCambiarRepartidor={isScopedCourier ? undefined : () => setParams({})} />
       </section>
@@ -49,7 +52,7 @@ export function RepartidorInicioPage() {
   }
 
   return (
-    <section className="space-y-5 text-slate-900">
+    <section className="space-y-5 wrap-break-word text-slate-900">
       <FlowHeader step={repartidor ? 2 : 1} />
       <div className="mx-auto w-full max-w-3xl space-y-4">
         {isScopedCourier && !user.repartidorId ? <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950" role="alert">
@@ -61,7 +64,7 @@ export function RepartidorInicioPage() {
         {isScopedCourier && user.repartidorId && repartidores.data && !repartidor ? <p role="alert" className="rounded-2xl bg-amber-50 p-5 text-amber-950">La ficha vinculada no está disponible para operar. Avisa a un administrador.</p> : null}
         {!isScopedCourier && !repartidor ? (
           <section aria-labelledby="seleccionar-repartidor" className="space-y-4">
-            <h2 id="seleccionar-repartidor" className="text-2xl font-bold">¿Quién realiza la visita?</h2>
+            <h2 id="seleccionar-repartidor" ref={repartidorHeading} tabIndex={-1} className="text-2xl font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-700">¿Quién realiza la visita?</h2>
             <p className="text-slate-600">Selecciona tu nombre para continuar.</p>
             {repartidores.isPending ? <p role="status">Cargando repartidores…</p>
               : !repartidores.data ? <Notice message={`No pudimos cargar los repartidores. ${mensajeDeError(repartidores.error)}`} onRetry={() => { void repartidores.refetch(); }} />
